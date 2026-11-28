@@ -134,7 +134,7 @@ test("headless export: filters, a secret and a bad id are errors from the core",
 test("no node and no mod: export refuses cleanly", async () => {
   const e = await cli(["agents", "export"], NO_NODE);
   assert.notEqual(e.code, 0);
-  assert.match(e.stderr, /no Drover Tasks, Board or Wakeups mod is open/);
+  assert.match(e.stderr, /no Drover Tasks, Needs you, Board or Wakeups mod is open/);
 });
 
 test("--out: a file created while the export waits is never overwritten; a symlink is refused; a good file is 0600", async () => {

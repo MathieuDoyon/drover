@@ -58,7 +58,7 @@ A Working card whose run has a live line (`drover line <T-…> "<text>" [--progr
 
 `drover-todos` (editor), `drover-agents` (▶ picker). The CLI needs `bash`, `python3`, and `hc` for wakeups.
 
-Works alone: Lists and filters tasks alone. Without an open Tasks, Board or Wakeups mod, CLI writes stay `queued`.
+Works alone: Lists and filters tasks alone. Without an open Tasks, Needs you, Board or Wakeups mod, CLI writes stay `queued`.
 
 ## Limits
 

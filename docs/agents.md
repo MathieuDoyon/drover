@@ -50,7 +50,7 @@ Squads → **Export…** and **Import…**, or `drover agents export` and `drove
 
 **CLI.** `drover agents import <file>` is a dry run that prints the plan and a token. `--confirm <token>` applies it, only if the file and your herd are unchanged. The CLI adds, skips and keeps yours; copy and overwrite are in the Squads screen. It needs Drover mods with protocol 4.
 
-**`queued` is not restored.** When no Tasks, Board or Wakeups mod is open (a headless machine), an import answers `queued:` and applies later, when a mod opens, and not at all after 1 hour or if the herd changed. Check `drover squads` before you call it done.
+**`queued` is not restored.** When no Tasks, Needs you, Board or Wakeups mod is open (a headless machine), an import answers `queued:` and applies later, when a mod opens, and not at all after 1 hour or if the herd changed. Check `drover squads` before you call it done.
 
 **A headless machine** (for example a Linux box over `hc`): see [Headless machine over hc](guides/share-a-herd.md#headless-machine-over-hc). Set the machine up first: [Remote machines](guides/remote-machines.md).
 
@@ -71,7 +71,7 @@ Squads → **Export…** and **Import…**, or `drover agents export` and `drove
 | `config`, `config max-parallel [<n>]` | List, show or set the parallel-runs limit (1-10); the owner's call, see [Runs](mods/runs.md#parallel-runs); protocol 5 |
 | `wake <t\|T-…> <when> "<msg>"`, `wake … every <30m\|2h\|1d> "<msg>"`, `wakes`, `wake off\|on\|rm <W-…>` | Wakeups |
 
-Reads come from `shared.json`. Writes go to `<home>/data/drover-inbox`; an open Tasks, Board or Wakeups mod applies them (otherwise: `queued`).
+Reads come from `shared.json`. Writes go to `<home>/data/drover-inbox`; an open Tasks, Needs you, Board or Wakeups mod applies them (otherwise: `queued`).
 
 ## The work folder
 

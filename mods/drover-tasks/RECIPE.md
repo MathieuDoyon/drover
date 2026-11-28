@@ -20,12 +20,12 @@ A 300px column (`place: right`, `size: 300`) titled `Tasks`, with a filter icon,
 
 - Mod `drover-tasks`, `place: right`, `size: 300`, `main.js` (about 180 lines), `bin/drover` (the agents' CLI) and `board.svg`.
 - `herdr` imports: `agents`, `terminals`, `run`, `theme`, `shared`, `setShared`.
-- `bin/drover` is a bash + python3 script: reads from `<home>/shared.json`, writes by dropping a JSON request in `<home>/data/drover-inbox`; an open Tasks, Board or Wakeups mod applies it and the script prints `ok:` or `error:`.
+- `bin/drover` is a bash + python3 script: reads from `<home>/shared.json`, writes by dropping a JSON request in `<home>/data/drover-inbox`; an open Tasks, Needs you, Board or Wakeups mod applies it and the script prints `ok:` or `error:`.
 
 ## Watch out
 
 - Shared state keys are named in `_lib/store.js` (`drover.tasks`, `drover.projects`), `_lib/wake.js` (`drover.wakeups`) and `_lib/runs.js` (`drover.agents`, `drover.runs`). `mods/install.sh` copies the `_lib` files listed in `_lib/copies.txt` next to `main.js`; a copy of the mod alone must carry them.
-- Hard dependencies: `drover-todos` (editor) and `drover-agents` (▶ picker). The `drover` CLI answers "queued" until Tasks, Board or Wakeups is open.
+- Hard dependencies: `drover-todos` (editor) and `drover-agents` (▶ picker). The `drover` CLI answers "queued" until Tasks, Needs you, Board or Wakeups is open.
 - Meant for the `drover` layout's right column, below `drover-room`; as a bare tab it works but is narrow.
 - Needs `python3` and `bash` for `bin/drover`, and `hc` for wakeup delivery.
 - Colors, borders and radii come from `theme()`; no hex value is hard coded. Every screen has an `enabled` switch in Drover Config (off hides the screen only; the data and the `drover` CLI stay).

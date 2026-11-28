@@ -27,7 +27,7 @@ A card is rounded and bordered: id and priority on the top row (P1 blue), the ti
 
 - Shared state keys are named in `_lib/store.js` (`drover.tasks`, `drover.projects`), `_lib/wake.js` (`drover.wakeups`) and `_lib/runs.js` (`drover.agents`, `drover.runs`). `mods/install.sh` copies the `_lib` files listed in `_lib/copies.txt` next to `main.js`; a copy of the mod alone must carry them.
 - Hard dependencies: `drover-todos` (editor and New dialog) and `drover-agents` (the ▶ picker). Without them those buttons open nothing.
-- The CLI inbox is applied by whichever of Tasks, Board or Wakeups is open; with none open `drover move` stays queued.
+- The CLI inbox is applied by whichever of Tasks, Needs you, Board or Wakeups is open; with none open `drover move` stays queued.
 - Hiding a column never changes data: the CLI and other screens still see all six.
 - Colors, borders and radii come from `theme()`; no hex value is hard coded. Every screen has an `enabled` switch in Drover Config (off hides the screen only; the data and the `drover` CLI stay).
 

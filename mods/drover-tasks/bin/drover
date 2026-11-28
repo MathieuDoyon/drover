@@ -163,7 +163,7 @@ send() {  # body, seconds to wait for the answer, optional name suffix
       sleep 0.25
     done
   fi
-  echo "queued: no Drover Tasks, Board or Wakeups mod is open; it applies when one opens"
+  echo "queued: no Drover Tasks, Needs you, Board or Wakeups mod is open; it applies when one opens"
 }
 # Agents export/import: this script only carries text. Validation, the secret scan and the merge rules live in the consuming mod (JS).
 # The probe first: a Drover without protocol 4 is refused cleanly (an old consumer would answer the new ops with "Unknown drover command").
@@ -192,7 +192,7 @@ config() {
     *) usage ;;
   esac
   rc=0; protocol_need 5 "drover config" cleanup || rc=$?
-  if [ "$rc" -eq 2 ]; then echo "error: no Drover mod is open, nothing changed (open Drover, then run it again)" >&2; exit 1; fi
+  if [ "$rc" -eq 2 ]; then echo "error: no Drover mod is open, nothing changed (open Needs you, Tasks, Board or Wakeups, then run it again)" >&2; exit 1; fi
   [ "$rc" -eq 0 ] || exit 1
   rc=0; res="$(send "$body" "${DROVER_CONFIG_WAIT:-5}" -config)" || rc=$?
   case "$res" in queued:*) echo "error: no answer from Drover; the change is not confirmed (it may still apply; the request expires 60 s after it was sent). Check: drover config max-parallel" >&2; exit 1 ;; esac
@@ -260,7 +260,7 @@ agents() {
       if [ "$nrc" -ne 0 ]; then
         body="$(agents_cmd export "$ag" "$sq")" || exit 1
         rc=0; protocol4 || rc=$?
-        if [ "$rc" -eq 2 ]; then echo "error: no node on this machine and no Drover Tasks, Board or Wakeups mod is open; an export needs one of them (nothing was exported)" >&2; exit 1; fi
+        if [ "$rc" -eq 2 ]; then echo "error: no node on this machine and no Drover Tasks, Needs you, Board or Wakeups mod is open; an export needs one of them (nothing was exported)" >&2; exit 1; fi
         [ "$rc" -eq 0 ] || exit 1
         res="$(send "$body" "${DROVER_AGENTS_WAIT:-10}" -export)" || { printf '%s\n' "$res" >&2; exit 1; }
       fi

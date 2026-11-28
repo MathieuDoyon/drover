@@ -58,7 +58,7 @@ function setup(tasks, { wakes = [], dismissed, remote = null, agentsList = [], t
   const host = {
     props: {}, notified, home: "/h", appHome: "/nowhere", state: raw, focused: { terminal: "t1", cwd: "/x", space: null }, spaces: [], panes: [], layout: null,
     exec: async () => ({ code: 1, stdout: "", stderr: "" }), hc: async (argv) => { hcCalls.push(argv); return { code: hcCode, stdout: "", stderr: hcCode ? "boom" : "" }; },
-    readTextFile: async () => null, writeTextFile: async () => {}, watchFolder: async () => {},
+    readTextFile: async () => null, writeTextFile: async () => {}, watchFolder: () => new Promise(() => {}), // blocks like the real one: watchInbox loops on it
     run: (...a) => { runs.push(a); }, openOverlay: (o) => { overlays.push(o); return "ov"; },
     agents: agentsList, terminals: terminalsList,
   };
@@ -76,6 +76,7 @@ function setup(tasks, { wakes = [], dismissed, remote = null, agentsList = [], t
     return Object.assign(c, { stop_propagation() { live("stop_propagation"); stopped++; }, notify() { live("notify"); }, spawn(f) { live("spawn"); spawned.push(Promise.resolve().then(() => f(acx))); } });
   };
   const v = new Needs(); v.init({}, cx);
+  spawned.length = 0; // init starts the inbox reader (T-MWXS8V0B2HJ), a loop that never ends: settle() must not wait on it
   return { v, cx, raw, runs, overlays, hcCalls, notified, fresh, violations, tick: () => timers.forEach((f) => f(cx)), settle: () => Promise.all(spawned.splice(0)), stopped: () => stopped };
 }
 const rec = (v, cx) => { globalThis.__rec = { ids: [], texts: [] }; try { const root = v.render(cx); return { root: root[NODE], ...globalThis.__rec }; } finally { globalThis.__rec = undefined; } };

@@ -127,7 +127,7 @@ test("DROVER_WRITE_WAIT unset, empty or invalid keeps the 5 s default: 20 polls 
       const before = queued().length;
       const { r, calls } = await sleepCalls(env, args);
       assert.equal(r.code, 0, `${label} ${args[0]}: ${r.stderr}`);
-      assert.match(r.stdout, /^queued: no Drover Tasks, Board or Wakeups mod is open; it applies when one opens$/m, `${label} ${args[0]}`);
+      assert.match(r.stdout, /^queued: no Drover Tasks, Needs you, Board or Wakeups mod is open; it applies when one opens$/m, `${label} ${args[0]}`);
       assert.equal(queued().length, before + 1, `${label} ${args[0]}`);
       assert.deepEqual(calls, Array(20).fill("0.25"), `${label} ${args[0]}`);
     }

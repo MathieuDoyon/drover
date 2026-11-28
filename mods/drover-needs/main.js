@@ -3,12 +3,13 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, theme, shared, spaces, panes } from "herdr";
-import { loadProjects, startNeeds, edit, watchWakes, pick, resumeSquad, dismissNeed, restoreNeed, removeWake, retryWakeNow, sendHelp } from "./io.js";
+import { loadProjects, startNeeds, edit, watchWakes, watchInbox, pick, resumeSquad, dismissNeed, restoreNeed, removeWake, retryWakeNow, sendHelp } from "./io.js";
 import { projectOf } from "./store.js";
 import { runPage } from "./needsnav.js";
 
 export default class Needs extends View {
   init(_props, cx) {
+    watchInbox(cx); // the CLI inbox needs a reader while this page is the only one open (T-MWXS8V0B2HJ); the seen list stops a double apply with Tasks, Board, Wakeups
     watchWakes(cx); // a cold persisted Needs page may be the only open view: it delivers/expires wakeups itself (the "sending" claim stops a double send)
     this.showHidden = false; // the Dismissed list
     this.sendFor = null; // key of the row whose "send to agent" picker is open

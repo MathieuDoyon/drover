@@ -107,7 +107,7 @@ test("an old consumer (protocol 4) is refused cleanly: the set is never sent, an
 test("no Drover mod open: nothing changed, and no request (not even the probe) is left to apply later", async () => {
   const r = await cli(["config", "max-parallel", "4"], { DROVER_CONFIG_WAIT: "1" });
   assert.notEqual(r.code, 0);
-  assert.match(r.stderr, /no Drover mod is open, nothing changed/);
+  assert.match(r.stderr, /no Drover mod is open, nothing changed \(open Needs you, Tasks, Board or Wakeups/);
   assert.deepEqual(jsonFiles(), []);
 });
 
