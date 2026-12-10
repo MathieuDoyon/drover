@@ -12,7 +12,7 @@ import { localSoulHashes, envIdsFor, saveExport, readImportFile, exportsDir, loa
 
 const LAST = "drover.agents.last";
 const close = () => closeOverlay(props().overlay);
-const dialog = (p, wide) => openOverlay({ mod: "drover-agents", kind: "dialog", width: wide ? 680 : 520, ...(wide ? { height: 0.8 } : {}), props: p });
+const dialog = (p, wide, tall = wide) => openOverlay({ mod: "drover-agents", kind: "dialog", width: wide ? 680 : 520, ...(tall ? { height: 0.8 } : {}), props: p });
 
 function commit(result, cx, self) {
   if (result.error) { self.error = result.error; return cx.notify(); }
@@ -148,6 +148,7 @@ class AgentEditor {
   render(cx) {
     const t = theme(), u = ui(t), a = this.agent;
     return u.frame(a ? `Agent ${a.id} · v${a.version}` : "New agent",
+      v_flex().id("agent-editor-body").flex_1().min_h(0).overflow_y_scrollbar().gap(2).children([
       u.label("Name"), u.field(Input.new(this.name).h(34)),
       u.label("Command (no shell quoting)"), u.field(Input.new(this.command).h(34)),
       ...(a?.soul ? [u.label("Soul (sent first; edit the file to change it)"),
@@ -161,9 +162,10 @@ class AgentEditor {
         .child(u.button("open-lessons", "Open lessons", false, () => this.openLessons()).opacity(this.lessonsReady() ? 1 : 0.5))
         .when(!this.lessonsReady(), (e) => e.child(div().id("lessons-note").text_size(12).text_color(t.muted).child(a ? "none yet" : "none yet (save the agent first)"))),
       this.error ? div().pt(10).text_size(12).text_color(t.blocked).child(this.error) : div(),
-      h_flex().pt(18).gap(8)
+      ]),
+      h_flex().flex_none().pt(18).gap(8)
         .when(Boolean(a), (el) => el.child(u.button("del", "Delete", false, (_e, cx) => this.remove(cx))))
-        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close)).child(u.button("save", "Save", true, (_e, cx) => this.save(cx))));
+        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close)).child(u.button("save", "Save", true, (_e, cx) => this.save(cx)))).h_full();
   }
 }
 
@@ -185,6 +187,7 @@ class SquadEditor {
       members: [...this.roles].map(([agent, role]) => ({ agent, role: role.value() })),
     }), cx, this);
     return u.frame(s ? `Squad ${s.id} · v${s.version}` : "New squad",
+      v_flex().id("squad-editor-body").flex_1().min_h(0).overflow_y_scrollbar().gap(2).children([
       u.label("Name"), u.field(Input.new(this.name).h(34)),
       u.label("Leader (gets the task, drives the members)"),
       h_flex().gap(6).flex_wrap().children(agents.map((a) => u.chip(`l-${a.id}`, a.name, this.leader === a.id, (_e, cx) => { this.leader = a.id; cx.notify(); }))),
@@ -197,9 +200,10 @@ class SquadEditor {
         .child(div().w(90).truncate().text_size(12).text_color(t.muted).child(agents.find((a) => a.id === id)?.name ?? id))
         .child(u.field(Input.new(role).flex_1().h(30))))),
       this.error ? div().pt(10).text_size(12).text_color(t.blocked).child(this.error) : div(),
-      h_flex().pt(18).gap(8)
+      ]),
+      h_flex().flex_none().pt(18).gap(8)
         .when(Boolean(s), (el) => el.child(u.button("del", "Delete", false, (_e, cx) => commit(removeFrom(loadConfig(), "squads", s.id), cx, this))))
-        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close)).child(u.button("save", "Save", true, save)));
+        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close)).child(u.button("save", "Save", true, save))).h_full();
   }
 }
 
@@ -530,10 +534,10 @@ export default class Agents extends View {
           cx.notify();
         })))
       .child(opensIn)
-      .child(section("Agents", u.button("add-agent", "+ Agent", false, () => dialog({ agent: null })),
-        cfg.agents.map((a) => row(`a-${a.id}`, a.name, (a.soul ? `soul ${a.soul} · ` : "") + a.command + (a.instructions ? " · instructions" : "") + (envs[a.id] ? ` · ${envs[a.id]} env` : ""), a.version, () => dialog({ agent: a.id }), startNow("agent", a.id)))))
-      .child(section("Squads", u.button("add-squad", "+ Squad", false, () => dialog({ squad: null })),
-        cfg.squads.map((s) => row(`s-${s.id}`, s.name, names(s), s.version, () => dialog({ squad: s.id }), startNow("squad", s.id)))))
+      .child(section("Agents", u.button("add-agent", "+ Agent", false, () => dialog({ agent: null }, false, true)),
+        cfg.agents.map((a) => row(`a-${a.id}`, a.name, (a.soul ? `soul ${a.soul} · ` : "") + a.command + (a.instructions ? " · instructions" : "") + (envs[a.id] ? ` · ${envs[a.id]} env` : ""), a.version, () => dialog({ agent: a.id }, false, true), startNow("agent", a.id)))))
+      .child(section("Squads", u.button("add-squad", "+ Squad", false, () => dialog({ squad: null }, false, true)),
+        cfg.squads.map((s) => row(`s-${s.id}`, s.name, names(s), s.version, () => dialog({ squad: s.id }, false, true), startNow("squad", s.id)))))
       .child(section("Share", div(), [
         div().px(10).text_size(11.5).text_color(t.dim).child("Move your agents and squads to another machine or a friend. Environment variables are never exported."),
         h_flex().px(10).pt(4).gap(8)

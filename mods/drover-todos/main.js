@@ -144,8 +144,8 @@ export class Editor {
   // Source card and pull requests: a failed refresh keeps the last good data and adds an error row. No run is fine.
   refreshContext(cx) {
     if (!this.task || this.closing || this.ctxLoading || !cx.spawn) return;
-    const stored = load().find((x) => x.id === this.task.id) ?? this.task;
-    const run = linkedRun(stored, loadRuns());
+    const stored = this.cards().find((x) => x.id === this.task.id) ?? this.task;
+    const run = linkedRun(stored, this.runsNow());
     this.ctxRun = run?.id ?? null;
     this.ctxLoading = true;
     const gen = this.ctxGen ?? 0;
@@ -239,7 +239,7 @@ export class Editor {
   }
 
   // Saved tags plus the draft's own: a new tag stays pickable (and removable) before the task exists.
-  labelChoices() { return this.remote ? allTags([{ tags: this.remoteChoices().tags }, { tags: this.labels }]) : allTags([...load(), { tags: this.labels }]); }
+  labelChoices() { return this.remote ? allTags([{ tags: this.remoteChoices().tags }, { tags: this.labels }]) : allTags([...this.cards(), { tags: this.labels }]); }
 
   // Edit: a label pick saves at once as a tags patch. Create: it only changes the draft.
   toggleLabel(tag, cx) {
@@ -421,8 +421,8 @@ export class Editor {
   // Delete this session's pasted files that no saved task links (archived too), then close.
   // The linked run's squad rows, as the Run section shows them.
   runRows() {
-    const all = loadRuns();
-    const stored = load().find((x) => x.id === this.task?.id) ?? this.task;
+    const all = this.runsNow();
+    const stored = this.cards().find((x) => x.id === this.task?.id) ?? this.task;
     const r = stored && linkedRun(stored, all);
     if (!r) return [];
     const live = liveStatuses(agents(), terminals());
@@ -786,12 +786,20 @@ export class Editor {
     if (this.sendNote(cx)) this.noteSentAt = Date.now();
   }
 
-  aliveSet() { return new Set(terminals().map((x) => x.address)); }
+  aliveSet() { return this.snap ? this.snap.alive : new Set(terminals().map((x) => x.address)); }
+
+  // The store's cards. During a render: one read of the whole store (load + note hashing), shared by every caller of that render
+  // (the host interrupts a render over its time budget). The snapshot lives for one render only.
+  cards() { return this.snap ? this.snap.tasks : load(); }
+  runsNow() { return this.snap ? this.snap.runs : loadRuns(); }
 
   // The live agent a note would reach (task.agent, else the linked run's leader), or null.
   liveTarget() {
-    const stored = load().find((x) => x.id === this.task?.id) ?? this.task;
-    return stored ? liveAgent(stored, loadRuns(), this.aliveSet()) : null;
+    if (this.snap && this.snap.target !== undefined) return this.snap.target;
+    const stored = this.cards().find((x) => x.id === this.task?.id) ?? this.task;
+    const to = stored ? liveAgent(stored, this.runsNow(), this.aliveSet()) : null;
+    if (this.snap) this.snap.target = to;
+    return to;
   }
 
   // What a send does: "none" (save only), a {kind, id} to start, or {kind: "live"} (a live agent gets it).
@@ -804,8 +812,8 @@ export class Editor {
   // Name of the live recipient: its name in the linked run, else its address.
   liveName() {
     const to = this.liveTarget();
-    const stored = load().find((x) => x.id === this.task?.id) ?? this.task;
-    return to ? taskRuns(stored, loadRuns()).flatMap((r) => r.terminals ?? []).find((m) => m.address === to)?.name ?? to : null;
+    const stored = this.cards().find((x) => x.id === this.task?.id) ?? this.task;
+    return to ? taskRuns(stored, this.runsNow()).flatMap((r) => r.terminals ?? []).find((m) => m.address === to)?.name ?? to : null;
   }
 
   // The picker's choices. A live agent: send to it, or just save. Otherwise the assignee first, then the rest, then Don't start.
@@ -1047,7 +1055,7 @@ export class Editor {
   // moved since the editor last saw it; an assignee this editor holds that differs from the stored one (a pick that did not save) stays.
   adoptAssignee() {
     if (!this.task || this.fixedRemote || this.closing) return;
-    const stored = normAssignee(load().find((x) => x.id === this.task.id)?.assignee);
+    const stored = normAssignee(this.cards().find((x) => x.id === this.task.id)?.assignee);
     const key = stored ? `${stored.kind}:${stored.id}` : "";
     if (this.seenAssignee === key) return;
     this.seenAssignee = key;
@@ -1055,6 +1063,11 @@ export class Editor {
   }
 
   render(cx) {
+    this.snap = { tasks: load(), runs: loadRuns(), alive: this.aliveSet() };
+    try { return this.renderBody(cx); } finally { this.snap = null; }
+  }
+
+  renderBody(cx) {
     const t = theme();
     this.adoptAssignee();
     const field = (el) => el.px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(13).text_color(t.foreground);
@@ -1091,7 +1104,7 @@ export class Editor {
           current: this.assignee?.kind === c.kind && this.assignee.id === c.id, on: (cx) => this.setProp("assignee", { kind: c.kind, id: c.id }, cx) }))],
       agent: () => agentChoices(loadConfig()).map((c) => ({ key: c.id, glyph: "●", color: t.muted, text: c.name, current: c.id === this.runner, on: () => (this.runner = c.id) })),
       parent: () => [{ key: "none", glyph: "–", color: t.muted, text: "Clear parent", current: !this.parent, on: (cx) => this.setProp("parent", null, cx) },
-        ...filterParents(RC ? RC.parents : this.task ? parentChoices(load(), this.task.id) : [], this.parentSearch.value()).map((p) => ({ key: p.id, glyph: "↑", color: t.muted, text: parentLabel(p), hint: p.id, current: p.id === this.parent, on: (cx) => this.setProp("parent", p.id, cx) }))],
+        ...filterParents(RC ? RC.parents : this.task ? parentChoices(this.cards(), this.task.id) : [], this.parentSearch.value()).map((p) => ({ key: p.id, glyph: "↑", color: t.muted, text: parentLabel(p), hint: p.id, current: p.id === this.parent, on: (cx) => this.setProp("parent", p.id, cx) }))],
       send: () => this.sendOptions(t),
       project: () => [{ id: null, name: "No project" }, ...filterProjects(projects, this.projSearch.value())]
         .map((p) => ({ key: p.id ?? "none", glyph: p.id ? "◆" : "–", color: t.muted, text: projLabel(p), current: p.id === this.project, disabled: projTip(p), on: (cx) => this.setProp("project", p.id, cx) })),
@@ -1183,7 +1196,7 @@ export class Editor {
     const cardBg = mix(t.popover, t.background, 0.30), cardBorder = mix(t.popover, t.border, 0.30); // a touch darker than the dialog, a soft edge
     const avatar = (id, name, size = 22) => div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded_full().bg(t.raised).border_1().border_color(t.border)
       .text_size(size < 20 ? 9.5 : 10.5).text_color(t.muted).child(initialOf(name));
-    const curParent = this.task && this.parent ? load().find((x) => x.id === this.parent) ?? null : null; // a deleted parent reads as none
+    const curParent = this.task && this.parent ? this.cards().find((x) => x.id === this.parent) ?? null : null; // a deleted parent reads as none
     const R = this.remote, w = R ? this.gstate() : null; // w: the banner (freshness, writes, clock). Each control below uses its own op's gate.
     const wArchive = R ? this.wstate("archive") : null, wSend = R ? this.wstate(R.new ? "add" : "note") : null, wMove = R ? this.wstate("move") : null, wEdit = R ? this.wstate("edit") : null;
     const fsr = R ? (!R.new && this.inflight() ? { on: false, tip: this.inflightTip() } : this.fstate()) : null; // the field controls: on only when the remote's probe said protocol 3
@@ -1346,7 +1359,7 @@ export class Editor {
             .child(this.starting ? "Starting…" : agentMode ? "Create" : R && !R.new ? "Save" : "Create task").child(keycap(t, "command", ready)).child(keycap(t, "corner-down-left", ready))));
     }
     // Edit: the create shell. Text on the left, a fixed empty sidebar slot on the right (properties arrive there).
-    const notes = [...(load().find((x) => x.id === this.task.id)?.notes ?? [])]; // oldest first, like a thread
+    const notes = [...(this.cards().find((x) => x.id === this.task.id)?.notes ?? [])]; // oldest first, like a thread
     const iconBtn = (id, icon, action) => h_flex().id(id).size(28).items_center().justify_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(action).child(svg(I(icon)).size(16).text_color(t.muted));
     const moreMenu = () => v_flex().id("ed-more-menu").gap(6).p(8).rounded(8).bg(t.raised).border_1().border_color(t.input)
@@ -1359,10 +1372,10 @@ export class Editor {
         : button(t, "ed-archive", archived ? "Restore" : "Archive", false, (_e, cx) => this.askArchive(cx)));
     const noteReady = this.noteReady();
     const now = Date.now();
-    const allRuns = loadRuns();
+    const allRuns = this.runsNow();
     const live = liveStatuses(agents(), terminals());
-    const alive = new Set(terminals().map((x) => x.address));
-    const stored = load().find((x) => x.id === this.task.id) ?? this.task; // task.run changes under the open editor
+    const alive = this.aliveSet();
+    const stored = this.cards().find((x) => x.id === this.task.id) ?? this.task; // task.run changes under the open editor
     const current = linkedRun(stored, allRuns);
     if (this.ctxRun === undefined || this.ctxRun !== (current?.id ?? null)) this.refreshContext(cx); // first open, or the run link changed
     const ctx = contextRows(this.ctx, now);
@@ -1446,7 +1459,7 @@ export class Editor {
       ...(this.historyOpen ? endedWakes.slice(0, cfg("drover-todos", "wake_cap")).map(wakeRow) : []),
       ...(wakes.length === 0 ? [div().text_size(12).text_color(t.dim).child("No wakeups for this task.")] : []),
     ];
-    const subs = subIssues(stored, load());
+    const subs = subIssues(stored, this.cards());
     const pickChoice = this.sendChoice(), liveNow = Boolean(this.liveTarget());
     const pickName = pickChoice !== "none" && pickChoice.kind !== "live" ? (runnerChoices(loadConfig()).find((c) => c.kind === pickChoice.kind && c.id === pickChoice.id)?.name ?? pickChoice.id) : null;
     const sendOpen = this.menu === "send";
