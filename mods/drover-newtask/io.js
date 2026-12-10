@@ -160,7 +160,7 @@ export const remote = {
   retry: (machine, projectId) => execRemote.retry(machine, projectId),
   view: (machine, projectId) => execRemote.view(machine, projectId),
 };
-export const loadProjects = () => (Array.isArray(shared(PROJECTS_KEY)) ? shared(PROJECTS_KEY) : []);
+export const loadProjects = () => { const v = shared(PROJECTS_KEY); return Array.isArray(v) ? v : []; };
 
 // Local cards plus the cached cards of every remote-bound project (read-only; see remote.js). { tasks, remotes } where remotes carry each banner.
 export const loadMerged = () => { const ps = loadProjects(); return remoteBindings(ps).length ? mergeRemote(load(), ps, remote.view) : { tasks: load(), remotes: [] }; };
@@ -397,7 +397,7 @@ export function resetRemoteWriter() { execWriter = null; }
 export const takeRemoteOutcomes = () => [];
 // The Retry control: a read now, then a repaint.
 export const retryRemote = (machine, projectId, cx) => cx.spawn(async (cx) => { await remote.retry(machine, projectId); cx.notify(); });
-export const loadRuns = () => (Array.isArray(shared(RUNS_KEY)) ? shared(RUNS_KEY) : []);
+export const loadRuns = () => { const v = shared(RUNS_KEY); return Array.isArray(v) ? v : []; };
 
 // terminal.park can answer { pending: true } and fail later: wait (tries x ms) for the pane to leave its tab.
 export const parkSettle = { tries: 10, ms: 300 };

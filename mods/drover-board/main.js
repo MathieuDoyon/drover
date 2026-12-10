@@ -91,8 +91,10 @@ export default class Board extends View {
     return visible.includes("todo") ? "todo" : COLUMNS.find(([id]) => visible.includes(id))[0];
   }
 
-  filterCtx(projects = loadProjects()) {
-    return { now: Date.now(), projects, runs: loadRuns(), config: loadConfig(), tasks: load(), agentsByAddress: liveAgents(agents(), terminals()) };
+  // `tasks`: the render passes the local cards it already read (no second store read).
+  // `live`: the render's live-agent map, read once.
+  filterCtx(projects = loadProjects(), tasks = load(), live = liveAgents(agents(), terminals())) {
+    return { now: Date.now(), projects, runs: loadRuns(), config: loadConfig(), tasks, agentsByAddress: live };
   }
 
   // Popover reports every open change; the archive confirmation never outlives its menu.
@@ -179,7 +181,8 @@ export default class Board extends View {
     const t = theme();
     { const g = gated("drover-board"); if (g) return g; } // the board has no work of its own: no timer, no fetch
     if (!this.remoteOn) { this.remoteOn = true; watchRemote(cx, () => isEnabled("drover-board")); watchTasks(cx, () => isEnabled("drover-board")); } // only while the screen is on: reads each remote-bound project every 15 s
-    const live = liveAgents(agents(), terminals());
+    const agentList = agents(), terminalList = terminals(); // read once per render: the cards, the filters and the slot line share them
+    const live = liveAgents(agentList, terminalList);
     const icon = (id, name, action, size = 13) => div().id(id).w(22).h(22).flex().items_center().justify_center().rounded(5)
       .text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); this.dismissPops(); action(cx); }).child(svg(I(name)).size(size));
@@ -195,7 +198,7 @@ export default class Board extends View {
     // It lives only in this call. The write gate of a remote project is display-only and computed once per project (it reads the projects, the cache and the pending list).
     const gates = new Map();
     const gateOf = (pid, op) => { const k = `${pid}|${op}`; if (!gates.has(k)) gates.set(k, controlState(remoteWriteState(pid), op)); return gates.get(k); };
-    const rs = { projects, merged, fctx: this.filterCtx(projects), visible: this.visibleIds(), dflt: cfg("drover-board", "default_sort"), gateOf };
+    const rs = { projects, merged, fctx: this.filterCtx(projects, merged.tasks.filter((x) => !x.remote), live), visible: this.visibleIds(), dflt: cfg("drover-board", "default_sort"), gateOf };
     rs.all = this.allColumns(rs);
     const cfg_ = rs.fctx.config;
     const hidden = this.hiddenCount(rs);
@@ -247,7 +250,7 @@ export default class Board extends View {
     const slotText = (() => {
       const id = this.scope.startsWith("project:") ? this.scope.slice(8) : null;
       if (!id || !projects.some((p) => p.id === id) || this.remoteScope(merged)) return "";
-      const state = liveStatuses(agents(), terminals()), alive = new Set(terminals().map((x) => x.address));
+      const state = liveStatuses(agentList, terminalList), alive = new Set(terminalList.map((x) => x.address));
       const snap = slotSnapshot(rs.fctx.runs, rs.fctx.tasks, state, alive);
       return slotLine(snap.byProject.get(id), snap.limit);
     })();

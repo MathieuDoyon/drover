@@ -763,9 +763,25 @@ export function inScope(task, scope, projects = []) {
 }
 
 // Card progress: count "- [ ]", "- [x]", "* [X]" task lines (indented too) in a description, skipping fenced code blocks.
+// Memoized by the description text (T-MXGU2NMD3RO): the Board render read every card's description line by line on each render and hit the
+// host's time budget. The cache only skips work: an edited description is a new key.
+let progressParses = 0;
+export const checklistParseCount = () => progressParses;
+const progressMemo = new Map();
 export function checklistProgress(desc) {
+  const text = String(desc ?? "");
+  let r = progressMemo.get(text);
+  if (!r) {
+    progressParses++;
+    r = parseChecklist(text);
+    if (progressMemo.size > 2000) progressMemo.clear();
+    progressMemo.set(text, r);
+  }
+  return { done: r.done, total: r.total };
+}
+function parseChecklist(text) {
   let done = 0, total = 0, fence = null;
-  for (const line of String(desc ?? "").split(/\r?\n/)) {
+  for (const line of text.split(/\r?\n/)) {
     const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence) {
       // closes only on the same char, at least as long, nothing else on the line
