@@ -1,12 +1,21 @@
 # Runs
 
-`drover-runs`. Every agent or squad run with its members' live status, and Open room, Focus, Stop and Forget.
+`drover-runs`. Every agent or squad run, the ones that need you first, with Open room, Task, Focus, Stop, Copy path, Resume and Forget.
 
 ![Runs](../../mods/drover-runs/preview.png)
 
 ## Open it
 
 `herdr-app do tab.new --name Runs --mod drover-runs`, or the Squads preset (`Drover ▾`), which shows Agents and Runs side by side.
+
+## What the page shows
+
+- **Slot chips** in the title bar: one for each project with a run, for example `Alpha: Slots 2/2 · 1 waiting`.
+- **Needs you** strip on top: one card for each run that is blocked on a dialog (`Needs you`) or stopped with a result to check (`Stopped: check the result`). A card keeps that label even when its task is in Review or Blocked, because the run still needs you. The primary button focuses the blocked member, else the leader. The strip holds 6 cards; `+N more` shows the rest (the rest also lead the table below).
+- **The table**: every other run on one line (task, title, project, one dot for each member, status, age). A run that is working but parked on a Review or Blocked card reads `waiting (no slot)` and sits last. Hover a row to see its actions. Click a row or a card title to open its members (click a member to focus its terminal), its live line and its actions.
+- **Tags**: `task deleted`, `no leader`, and `remote · <machine>` when the run record names a machine.
+- **Copy path**: the worktree path is not drawn. `Copy path` puts it on the clipboard.
+- **Show ended (N)**: ended runs stay behind this button. Open it to get a search box (title, id, task) and the 30 newest matches. An ended run has Resume squad (or Cancel resume, or Recover and Cancel after a crash) and Forget.
 
 ## Settings
 
