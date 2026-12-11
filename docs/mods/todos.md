@@ -6,7 +6,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Todos --mod drover-todos`, or `Drover ▾ → Todos`.
+`herdr-app do tab.new --name Todos --mod drover-todos`, or Cmd+K → Todos.
 
 ## Settings
 

@@ -6,7 +6,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Squads --mod drover-agents`, or `Drover ▾ → Squads`.
+`herdr-app do tab.new --name Squads --mod drover-agents`, or left nav → `Squads` (the bottom item, above Settings).
 
 ## Settings
 

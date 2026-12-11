@@ -17,6 +17,18 @@
   },
   "children": [
     {
+      "id": "nav",
+      "type": "block",
+      "size": {
+        "px": 64
+      },
+      "background": "chrome",
+      "window_drag": true,
+      "content": {
+        "mod": "drover-nav"
+      }
+    },
+    {
       "id": "sidebar",
       "type": "column",
       "size": {

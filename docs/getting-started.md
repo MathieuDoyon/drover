@@ -4,9 +4,9 @@ After [installing](install.md), switch to the layout: `herdr-app do layout.switc
 
 ## First run
 
-1. Open **Squads** (`Drover ▾ → Squads`) and click **Add default herd**. It adds the built-in agents and squads and never changes yours.
-2. Open **Projects** (`Drover ▾ → Projects`) and click **New**: a name, one or more git repositories (the first is the default), and the base branch (default `main`).
-3. Open the **Board** (`Drover ▾ → Board`).
+1. Open **Squads** (left nav → `Squads`, the bottom item above Settings) and click **Add default herd**. It adds the built-in agents and squads and never changes yours.
+2. Open **Projects** (left nav → `Projects`) and click **New**: a name, one or more git repositories (the first is the default), and the base branch (default `main`).
+3. Open the **Board** (left nav → `Work`).
 
 ## How to
 
@@ -29,7 +29,7 @@ A run without a project uses `work/_free/`. The setting applies to runs started 
 
 ### Turn GitHub or Jira on or off
 
-Each screen has an `enabled` switch in Drover Config (one section per mod). Off hides the screen from the Drover menu and blanks it; no request is made, and your data and the `drover` CLI stay.
+Each screen has an `enabled` switch in Drover Config (one section per mod). Off dims its item in the left nav and blanks it; no request is made, and your data and the `drover` CLI stay.
 
 - **GitHub** needs `gh auth status` to pass. Add an org or `owner/repo` scope in the screen.
 - **Jira** needs the [credential file](guides/jira-setup.md) and your site (Drover Config → Jira site, for example `acme.atlassian.net`). With no site the screen asks for it and makes no request.

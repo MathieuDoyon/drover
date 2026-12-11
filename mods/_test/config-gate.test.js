@@ -1,6 +1,6 @@
 // Drover Config card 4: <mod>.enabled=false is SCREEN ONLY. The mod draws "Disabled in Drover Config" and starts no work of its
 // own (no timer, exec, fetch or data read); turning it on again starts that work without a restart; turning it off again stops
-// it and drops anything in flight. Data keys and the drover CLI are never touched. drover-config, drover-tabs and drover-newtask
+// it and drops anything in flight. Data keys and the drover CLI are never touched. drover-config, drover-tabs, drover-nav and drover-newtask
 // have no switch.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ const TMP = mkdtempSync(join(tmpdir(), "gate-")); // the inbox consumers of Boar
 const C = await import("../_lib/config.js");
 const { SCHEMA } = await import("../_lib/config-schema.js");
 const { default: Tabs } = await import(new URL("../drover-tabs/main.js", import.meta.url).href);
+const { default: Nav } = await import(new URL("../drover-nav/main.js", import.meta.url).href);
 const { default: Config } = await import(new URL("../drover-config/main.js", import.meta.url).href);
 
 const CFG = "drover.config";
@@ -64,9 +65,9 @@ const folders = () => readdirSync(new URL("../", import.meta.url), { withFileTyp
 beforeEach(() => host());
 
 // ---- the gate itself and the inventory ----
-const EXEMPT = ["drover-config", "drover-tabs", "drover-newtask", "drover-needs", "drover-switch", "drover-jump"]; // needs and switch are pages of the drover column: the layout shows or hides them
+const EXEMPT = ["drover-config", "drover-tabs", "drover-nav", "drover-newtask", "drover-needs", "drover-switch", "drover-jump"]; // needs and switch are pages of the drover column: the layout shows or hides them; the nav is the rail
 
-test("every mods/drover-* folder has an enabled switch, or is on the exemption list (config, tabs, newtask, needs, switch, jump)", () => {
+test("every mods/drover-* folder has an enabled switch, or is on the exemption list (config, tabs, nav, newtask, needs, switch, jump)", () => {
   const all = folders();
   assert.ok(all.length >= 14, `found ${all.join(", ")}`);
   for (const mod of all) {
@@ -93,35 +94,34 @@ test("isEnabled: on by default, off from the shared key, live; folders without a
   assert.equal(C.isEnabled("drover-newtask"), true);
 });
 
-// ---- drover-tabs: menu and presets ----
-const menuIds = async (state) => {
-  host(state, { props: { menu: "drover", overlay: "o" } });
-  const v = new Tabs();
-  v.init({}, cxOf());
-  await idle(); // the settings of every listed screen are loaded first
-  return withRec(() => v.render(cxOf())).rec.ids;
+// ---- drover-nav: an item of a screen that is off is disabled (no click handler) ----
+const NAV_IDS = ["work", "runs", "sources", "projects", "wakeups", "squads", "settings"];
+const navClickable = (v, cx) => {
+  globalThis.__rec = { ids: [], texts: [] };
+  try { const root = v.render(cx)[NODE]; return Object.fromEntries(NAV_IDS.map((id) => [id, Boolean(findNode(root, `nav-${id}`).args.on_click)])); } finally { globalThis.__rec = undefined; }
 };
+const navOn = async (state, extra) => {
+  host(state, extra);
+  const v = new Nav();
+  const cx = cxOf();
+  v.init({}, cx);
+  await idle(); // the settings of every item's screen are loaded first
+  return navClickable(v, cx);
+};
+const ALL_ON = Object.fromEntries(NAV_IDS.map((id) => [id, true]));
 
-test("tabs: a screen that is off has no row in the Drover menu", async () => {
-  const all = await menuIds({});
-  for (const m of ["todos", "board", "jira", "github", "agents", "runs", "wakeups", "projects", "reader"]) assert.ok(all.includes(`s-drover-${m}`), `${m} on by default`);
-  const ids = await menuIds(off("drover-jira", "drover-reader"));
-  assert.equal(ids.includes("s-drover-jira"), false);
-  assert.equal(ids.includes("s-drover-reader"), false);
-  assert.ok(ids.includes("s-drover-board"));
-  assert.ok(ids.includes("s-config"), "Config entry stays");
+test("nav: an item whose screen is off is disabled; Settings has no switch", async () => {
+  assert.deepEqual(await navOn({}), ALL_ON);
+  assert.deepEqual(await navOn(off("drover-jira", "drover-projects")), { ...ALL_ON, sources: false, projects: false });
+  assert.deepEqual(await navOn(off("drover-wakeups")), { ...ALL_ON, wakeups: false });
 });
 
-test("tabs: a preset needs both its screens on; Tasks is the right screen of Work", async () => {
-  const PRE = ["p-Sources", "p-Squads", "p-Work"];
-  const presets = async (mod) => { const ids = await menuIds(mod ? off(mod) : {}); return PRE.filter((id) => ids.includes(id)); };
-  assert.deepEqual(await presets(), PRE);
-  assert.deepEqual(await presets("drover-github"), ["p-Squads", "p-Work"]);
-  assert.deepEqual(await presets("drover-runs"), ["p-Sources", "p-Work"]);
-  assert.deepEqual(await presets("drover-board"), ["p-Sources", "p-Squads"]);
-  const noTasks = await menuIds(off("drover-tasks"));
-  assert.equal(noTasks.includes("p-Work"), false, "Work needs Tasks");
-  assert.ok(noTasks.includes("s-drover-board"), "Board itself still opens alone");
+test("nav: a preset item needs both its screens on; Work is Board alone, Tasks is the sidebar", async () => {
+  assert.deepEqual(await navOn(off("drover-github")), { ...ALL_ON, sources: false });
+  assert.deepEqual(await navOn(off("drover-runs")), { ...ALL_ON, runs: false }, "Squads stays on");
+  assert.deepEqual(await navOn(off("drover-agents")), { ...ALL_ON, squads: false }, "Runs stays on");
+  assert.deepEqual(await navOn(off("drover-board")), { ...ALL_ON, work: false });
+  assert.deepEqual(await navOn(off("drover-tasks")), ALL_ON, "Work does not need Tasks");
 });
 
 // ---- drover-tabs: the Tasks capsule ----
@@ -650,27 +650,30 @@ for (const [mod, timers, extra] of SCREENS_CFG) {
   });
 }
 
-test("tabs: an inherited enabled=false hides the screen from the menu and presets, and the Tasks capsule does nothing", async () => {
-  const mods = { "drover-github": { enabled: false }, "drover-tasks": { enabled: false } };
-  const readSettings = { readTextFile: async (p) => { log.read.push(p); const m = /mods\/([^/]+)\/mod\.json$/.exec(p)?.[1]; return mods[m] ? JSON.stringify({ settings: mods[m] }) : null; } };
-  host({}, { props: { menu: "drover", overlay: "o" }, ...readSettings, layout: { id: "root", children: [{ id: "drover", hidden: false }] } });
-  const { default: TabsView } = await import(new URL("../drover-tabs/main.js", import.meta.url).href);
+test("tabs: an inherited enabled=false for Tasks makes the Tasks capsule do nothing", async () => {
+  const readSettings = { readTextFile: async (p) => { log.read.push(p); return /mods\/drover-tasks\/mod\.json$/.test(p) ? JSON.stringify({ settings: { enabled: false } }) : null; } };
+  host({}, { ...readSettings, layout: { id: "root", children: [{ id: "drover", hidden: false }] } });
   const cx = cxOf();
-  const v = new TabsView();
+  const v = new Tabs();
   v.init({}, cx);
   await idle();
-  const ids = withRec(() => v.render(cx)).rec.ids;
-  assert.equal(ids.includes("s-drover-github"), false);
-  assert.equal(ids.includes("p-Sources"), false);
-  assert.equal(ids.includes("p-Work"), false);
-  assert.ok(ids.includes("s-drover-board"));
-  globalThis.__host.props = {};
   globalThis.__rec = { ids: [], texts: [] };
   try { findNode(v.render(cx)[NODE], "tasks").args.on_click[0](); } finally { globalThis.__rec = undefined; }
   assert.deepEqual(log.runs, []);
+});
+
+test("nav: an inherited enabled=false disables the item, a shared override wins over it", async () => {
+  const mods = { "drover-github": { enabled: false }, "drover-tasks": { enabled: false } };
+  const readSettings = { readTextFile: async (p) => { log.read.push(p); const m = /mods\/([^/]+)\/mod\.json$/.exec(p)?.[1]; return mods[m] ? JSON.stringify({ settings: mods[m] }) : null; } };
+  host({}, readSettings);
+  const cx = cxOf();
+  const v = new Nav();
+  v.init({}, cx);
+  await idle();
+  assert.deepEqual(navClickable(v, cx), { ...ALL_ON, sources: false });
   setConfig({ "drover-github": { enabled: true } });
-  globalThis.__host.props = { menu: "drover", overlay: "o" };
-  assert.ok(withRec(() => v.render(cx)).rec.ids.includes("s-drover-github"), "a shared override wins over the inherited off");
+  assert.equal(navClickable(v, cx).sources, true, "a shared override wins over the inherited off");
+  assert.equal(navClickable(v, cx).work, true, "Work needs Board only");
 });
 
 // ---- review-2: nothing is shown or started before a screen's settings are ready ----
@@ -727,42 +730,26 @@ test("agents: the env files of the default agents are not read while the setting
   await idle();
 });
 
-test("tabs: no screen entry is offered until the settings are ready; a shared false hides at once; a mod without settings becomes ready", async () => {
+test("nav: no screen item is enabled until the settings are ready; a shared false decides at once; a mod without settings becomes ready", async () => {
   const held = heldSettings({ enabled: false });
-  host({ [CFG]: { "drover-reader": { enabled: false } } }, { props: { menu: "drover", overlay: "o" }, ...held.extra });
-  const { default: TabsView } = await import(new URL("../drover-tabs/main.js", import.meta.url).href);
+  host({ [CFG]: { "drover-projects": { enabled: false } } }, held.extra);
   const cx = cxOf();
-  const v = new TabsView();
+  const v = new Nav();
   v.init({}, cx);
-  let ids = withRec(() => v.render(cx)).rec.ids;
-  assert.equal(ids.some((i) => i.startsWith("s-drover-")), false, "no entry while loading");
-  assert.equal(ids.some((i) => i.startsWith("p-")), false, "no preset while loading");
+  assert.deepEqual(navClickable(v, cx), { work: false, runs: false, sources: false, projects: false, wakeups: false, squads: false, settings: true }, "nothing is offered while loading");
   held.release();
   await idle();
-  ids = withRec(() => v.render(cx)).rec.ids;
-  assert.equal(ids.includes("s-drover-todos"), false, "inherited off");
-  host({}, { props: { menu: "drover", overlay: "o" } });
-  const w = new TabsView();
-  const cx2 = cxOf();
-  w.init({}, cx2);
-  await idle();
-  assert.ok(withRec(() => w.render(cx2)).rec.ids.includes("s-drover-todos"), "no settings anywhere: ready, shown");
+  assert.deepEqual(navClickable(v, cx), { ...ALL_ON, work: false, runs: false, sources: false, projects: false, wakeups: false, squads: false }, "inherited off");
+  assert.deepEqual(await navOn({}), ALL_ON, "no settings anywhere: ready, enabled");
 });
 
-// ---- review-3: one stuck settings read must not block the other screens in the menu ----
-test("tabs: a settings read that never resolves hides only its own screen; the others load and repaint", async () => {
+// ---- review-3: one stuck settings read must not block the other screens in the nav ----
+test("nav: a settings read that never resolves disables only its own item; the others load and repaint", async () => {
   let notified = 0;
-  host({}, { props: { menu: "drover", overlay: "o" },
-    readTextFile: async (p) => { log.read.push(p); if (/mods\/drover-github\/mod\.json$/.test(p)) return new Promise(() => {}); return null; } });
-  const { default: TabsView } = await import(new URL("../drover-tabs/main.js", import.meta.url).href);
+  host({}, { readTextFile: async (p) => { log.read.push(p); if (/mods\/drover-github\/mod\.json$/.test(p)) return new Promise(() => {}); return null; } });
   const cx = { ...cxOf(), notify() { notified++; }, spawn: (fn) => Promise.resolve().then(() => fn(cx)).catch(() => {}) };
-  const v = new TabsView();
+  const v = new Nav();
   v.init({}, cx);
-  await until(() => notified >= 9, "every readable settings read repainted");
-  const ids = withRec(() => v.render(cx)).rec.ids;
-  assert.equal(ids.includes("s-drover-github"), false, "the stuck screen stays hidden");
-  for (const m of ["todos", "board", "jira", "agents", "runs", "wakeups", "projects", "reader"]) assert.ok(ids.includes(`s-drover-${m}`), `${m} is offered`);
-  assert.ok(ids.includes("p-Squads"), "a preset whose screens are ready is offered");
-  assert.equal(ids.includes("p-Sources"), false, "Sources needs GitHub");
-  assert.ok(notified >= 9, "repainted as each read settled");
+  await until(() => notified >= 7, "every readable settings read repainted"); // 8 item mods load (Board, Squads, Runs, Jira, GitHub, Projects, Wakeups, Config); GitHub never settles
+  assert.deepEqual(navClickable(v, cx), { ...ALL_ON, sources: false }, "only the stuck screen's item stays disabled");
 });

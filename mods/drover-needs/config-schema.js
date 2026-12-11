@@ -60,13 +60,13 @@ export const HOLD_PATTERNS = Object.freeze({
 });
 
 const MOD = (name) => `drover-${name}`;
-// Folders that can be switched off. drover-config and drover-tabs are never disableable (config hosts the dialog, tabs the menu entry).
+// Folders that can be switched off. drover-config, drover-tabs and drover-nav are never disableable (config hosts the dialog, tabs the tab bar, nav the rail that opens everything else).
 const COLUMN_IDS = COLUMNS.map(([id]) => id);
 const TOGGLEABLE = ["agents", "board", "github", "jira", "projects", "reader", "room", "runs", "tasks", "todos", "wakeups"];
 
 const enabled = (name) => ({
   mod: MOD(name), key: "enabled", title: "Enabled", type: "boolean", default: true, live: true,
-  description: "Show this screen. Off hides it from the Drover menu and blanks it; data and the drover CLI stay.",
+  description: "Show this screen. Off dims its item in the left nav and blanks it; data and the drover CLI stay.",
 });
 
 export const SCHEMA = [

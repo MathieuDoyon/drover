@@ -130,3 +130,36 @@ test("_herd.md missing: FAIL souls", () => {
   assert.equal(r.status, 1);
   assert.match(line(r, "souls"), /^FAIL  souls  .*_herd\.md/);
 });
+
+// S1 (#145): a real file at <home>/layouts/drover.json (not the install.sh link) does not follow the repo's layout: it may lack the nav rail.
+test("layout-nav: a real layouts/drover.json without the nav rail is a WARN that says what to do; exit stays 0", () => {
+  const f = fx();
+  const target = join(f.home, "layouts", "drover.json");
+  unlinkSync(target);
+  writeFileSync(target, JSON.stringify({ id: "root", children: [{ id: "tabs", content: { mod: "drover-tabs" } }] }));
+  const r = doctor(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(line(r, "layout-nav"), /^WARN  layout-nav  .*real file.*nav rail.*update.*relink/);
+  assert.match(line(r, "layout-nav"), LINE);
+  assert.match(lines(r).at(-1), /^doctor: 6 ok, 1 warn, 0 fail$/);
+});
+
+test("layout-nav: no line for the install.sh link, for a real file that already holds drover-nav, or when there is no layout file", () => {
+  const f = fx();
+  assert.equal(doctor(f).stdout.includes("layout-nav"), false, "the link");
+  const target = join(f.home, "layouts", "drover.json");
+  unlinkSync(target);
+  assert.equal(doctor(f).stdout.includes("layout-nav"), false, "no layout file");
+  writeFileSync(target, JSON.stringify({ id: "root", children: [{ id: "nav", content: { mod: "drover-nav" } }] }));
+  assert.equal(doctor(f).stdout.includes("layout-nav"), false, "a real file with the nav");
+});
+
+test("layout-nav: the check is read-only: the real file is left as it was", () => {
+  const f = fx();
+  const target = join(f.home, "layouts", "drover.json");
+  unlinkSync(target);
+  writeFileSync(target, "{}");
+  doctor(f);
+  assert.equal(readFileSync(target, "utf8"), "{}");
+  assert.equal(lstatSync(target).isSymbolicLink(), false);
+});

@@ -24,7 +24,7 @@ Drover turns [Herdr](https://herdr.dev) into a place where you drive work, not j
 
 ![The drover layout: tab bar, work area, and the Room and Tasks column](docs/assets/screens/todos.png)
 
-The `drover` layout adds a tab bar (`drover-tabs`) and a right column with the **Room** above **Tasks**. See [the layout](docs/layout.md).
+The `drover` layout adds a left nav (`drover-nav`), a tab bar (`drover-tabs`) and a right column with the **Room** above **Tasks**. See [the layout](docs/layout.md).
 
 ## See it work
 
@@ -47,7 +47,7 @@ The Board after the drive: the card moved to Review.
 
 ## The mods
 
-17 mods, installed together or one at a time. Each links to its page.
+18 mods, installed together or one at a time. Each links to its page.
 
 | Mod | Group | What it does |
 | --- | --- | --- |
@@ -64,7 +64,8 @@ The Board after the drive: the card moved to Review.
 | [`drover-reader`](docs/mods/reader.md) | Agents | Live read-only transcript of a Claude Code or Codex terminal |
 | [`drover-github`](docs/mods/github.md) | Sources | Read-only list of open issues and PRs in the orgs you add (`gh`) |
 | [`drover-jira`](docs/mods/jira.md) | Sources | Read-only list of Jira work, filtered with inline tokens built into JQL |
-| [`drover-tabs`](docs/mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Drover menu |
+| [`drover-tabs`](docs/mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Tasks toggle |
+| [`drover-nav`](docs/mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Settings |
 | [`drover-needs`](docs/mods/needs.md) | Shell | The Needs you page of the `drover` column: every card that waits for you, oldest first |
 | [`drover-switch`](docs/mods/switch.md) | Shell | The Room + Tasks / Needs you page tabs on top of the `drover` column, with the count |
 | [`drover-config`](docs/mods/config.md) | Shell | Drover Config: settings, Work folder and shortcuts in one dialog |
@@ -95,9 +96,9 @@ cd ~/Developer/drover/mods && ./install.sh
 herdr-app do layout.switch '{"name":"drover"}'
 ```
 
-`install.sh` runs no tests, links the 17 `drover-*` mods and the `drover` layout into `~/.config/herdr-app`, and never replaces a real folder. Expect 17 lines `ok   drover-…`. Full runbook: [docs/install.md](docs/install.md).
+`install.sh` runs no tests, links the 18 `drover-*` mods and the `drover` layout into `~/.config/herdr-app`, and never replaces a real folder. Expect 18 lines `ok   drover-…`. Full runbook: [docs/install.md](docs/install.md).
 
-**Installing a single mod from herdr.dev?** Each mod folder is import-self-contained, but some mods need a companion to be useful (for example New task needs Todos, and the Board needs Todos and Squads). Its recipe checks which other Drover mods you have and suggests installing all of them; what each needs is on its [mod page](docs/README.md#the-mods). Check yourself: `ls ~/.config/herdr-app/mods | grep '^drover-'` (you want 17, plus `layouts/drover.json`).
+**Installing a single mod from herdr.dev?** Each mod folder is import-self-contained, but some mods need a companion to be useful (for example New task needs Todos, and the Board needs Todos and Squads). Its recipe checks which other Drover mods you have and suggests installing all of them; what each needs is on its [mod page](docs/README.md#the-mods). Check yourself: `ls ~/.config/herdr-app/mods | grep '^drover-'` (you want 18, plus `layouts/drover.json`).
 
 ### First run
 
@@ -105,7 +106,7 @@ Open **Squads** → **Add default herd**, then **Projects** → **New** (name, r
 
 ## Configure
 
-Everything is in **Drover Config** (`Drover ▾ → Config`): the work folder (`project` or `repo`), a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
+Everything is in **Drover Config** (left nav → Settings): the work folder (`project` or `repo`), a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
 
 ## Docs
 

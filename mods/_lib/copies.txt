@@ -40,3 +40,4 @@ asks.js
 dockbadge.js
 dismiss.js
 release.js
+nav.js

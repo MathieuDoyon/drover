@@ -4,7 +4,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Reader --mod drover-reader`, or `Drover ▾ → Reader`.
+`herdr-app do tab.new --name Reader --mod drover-reader`, or Cmd+K → Reader.
 
 ## Settings
 

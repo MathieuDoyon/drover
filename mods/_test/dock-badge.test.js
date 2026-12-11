@@ -8,7 +8,7 @@ import { until } from "./stubs/until.js";
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], exec: async () => ({ code: 0 }) };
 const mod = async (name) => (await import(new URL(`../${name}/main.js`, import.meta.url).href)).default;
-const Tabs = await mod("drover-tabs"), Needs = await mod("drover-needs"), Switch = await mod("drover-switch"), Tasks = await mod("drover-tasks");
+const Tabs = await mod("drover-tabs"), Needs = await mod("drover-needs"), Switch = await mod("drover-switch"), Tasks = await mod("drover-tasks"), Nav = await mod("drover-nav");
 const C = await import(new URL("../_lib/config.js", import.meta.url).href);
 const IO = await import(new URL("../_lib/io.js", import.meta.url).href);
 
@@ -17,13 +17,13 @@ const P = { id: "P-1", name: "Alpha", repos: [], folders: [], branch: "main" };
 const card = (i) => ({ id: `T-${i}`, title: `card ${i}`, column: "doing", priority: "P2", tags: [], created: i, updated: i, project: P.id, archived: false, agent: i % 2 ? `t${100 + i}` : null, run: null, notes: [], desc: "", assignee: null, source: null });
 const cards = (n) => Array.from({ length: n }, (_, i) => card(i + 1));
 
-function setup(View, tasks, { menu, ready = true, mod = {}, shared = {}, realSpawn = null } = {}) {
+function setup(View, tasks, { ready = true, mod = {}, shared = {}, realSpawn = null } = {}) {
   C.resetCache(); if (ready) for (const m of ["drover-tasks", "drover-needs", "drover-switch", "drover-tabs"]) C.setSettings(m, m === "drover-tabs" ? mod : {});
   IO.resetRemoteWriter();
   const badge = [], timers = [];
   const raw = { "drover.tasks": tasks, "drover.projects": [P], "drover.runs": [], ...shared };
   const host = {
-    props: menu ? { menu } : {}, notified: [], home: "/h", appHome: "/nowhere", state: raw, focused: { terminal: "t1", cwd: "/x", space: null },
+    props: {}, notified: [], home: "/h", appHome: "/nowhere", state: raw, focused: { terminal: "t1", cwd: "/x", space: null },
     spaces: [], panes: [], layout: { id: "root", type: "row", children: [] }, agents: [], terminals: [],
     exec: async () => ({ code: 1, stdout: "", stderr: "" }), hc: async () => ({ code: 1, stdout: "", stderr: "" }),
     readTextFile: async (path) => (realSpawn ? realSpawn.read(path) : null), writeTextFile: async () => {}, watchFolder: async () => {}, run: () => {}, openOverlay: () => "ov",
@@ -77,23 +77,11 @@ test("one writer: only the Tabs bar copy and the lib module reference setBadge; 
   // dockbadge.js is the lib module and its byte-equal copies in each mod; the only caller of setBadge is the Tabs bar.
   assert.deepEqual(hits.filter((h) => !h.endsWith("/dockbadge.js")), ["drover-tabs/main.js"]);
   assert.ok(hits.includes("_lib/dockbadge.js"));
-  for (const View of [Needs, Switch, Tasks]) {
+  for (const View of [Needs, Switch, Tasks, Nav]) {
     const s = setup(View, cards(3));
     s.tick(); s.v.render?.(s.cx);
     assert.deepEqual(s.badge, [], View.name);
   }
-});
-
-test("popup copies of drover-tabs (menu drover and agents) never write or clear the bar's badge", async () => {
-  const bar = setup(Tabs, cards(3));
-  assert.deepEqual(bar.badge, ["2"]);
-  for (const menu of ["drover", "agents"]) {
-    const pop = setup(Tabs, cards(3), { menu });
-    pop.tick(); await pop.v.close(pop.cx);
-    assert.deepEqual(pop.badge, [], `popup ${menu}`);
-  }
-  bar.tick();
-  assert.deepEqual(bar.badge, ["2"]);
 });
 
 test("close of the bar copy clears the badge once", async () => {

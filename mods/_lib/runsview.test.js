@@ -83,22 +83,13 @@ test("exactly STRIP_MAX attention runs: no '+N more'", () => {
   assert.deepEqual([v.strip.length, v.more, v.rows.length], [STRIP_MAX, 0, 0]);
 });
 
-test("card focus (owner decision 3): the blocked member, else the leader, else the first live member; a gone member is never the target", () => {
-  const m = [{ address: "tm1", name: "Wrangler" }, { address: "tm2", name: "Inspector" }];
-  const blk = buildRunsView(world([R("a", "stopped", { members: m, memberStatus: { tm2: "blocked" } })]), {}).strip[0];
-  assert.equal(blk.r.id, "a");
-  const stopped = buildRunsView(world([R("a", "stopped", { members: m })]), {}).strip[0];
-  assert.equal(stopped.focus.role, "leader");
-  assert.equal(stopped.focus.address, "t-a");
-  const noLead = buildRunsView(world([R("a", "stopped", { noLeader: true })]), {}).strip[0];
-  assert.equal(noLead.focus.address, "t-a", "no leader: the first focusable member");
-  assert.equal(noLead.flags.noLeader, true);
-});
-
-test("a blocked non-leader member is the focus target of a blocked run", () => {
+test("a strip card has no focus target (T-MXJ7NQDN8XI: Open room is the way in); no leader is still flagged", () => {
   const m = [{ address: "tm1", name: "Wrangler" }];
-  const v = buildRunsView(world([R("a", "working", { members: m, memberStatus: { tm1: "blocked" } })]), {});
-  assert.equal(v.strip[0].focus.address, "tm1");
+  const blk = buildRunsView(world([R("a", "working", { members: m, memberStatus: { tm1: "blocked" } })]), {}).strip[0];
+  assert.equal(blk.r.id, "a");
+  assert.equal("focus" in blk, false);
+  const noLead = buildRunsView(world([R("a", "stopped", { noLeader: true })]), {}).strip[0];
+  assert.equal(noLead.flags.noLeader, true);
 });
 
 test("flags: deleted task, no leader, remote machine (optional run.machine)", () => {

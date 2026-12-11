@@ -83,7 +83,8 @@ export default class Runs extends View {
     });
     // The worktree path is never drawn: only this action copies it.
     const copyLink = (e) => (e.copyPath ? link(`copy-${e.r.id}`, this.copied === e.r.id ? "Copied" : "Copy path", (cx) => { cx.write_to_clipboard(e.copyPath); this.copied = e.r.id; }) : null);
-    const actions = (e) => h_flex().gap(2).items_center()
+    // flex_wrap: on a narrow card the buttons move to a second line, Stop is never cut off.
+    const actions = (e) => h_flex().id(`actions-${e.r.id}`).flex_wrap().gap(2).items_center()
       .when(Boolean(e.r.space), (el) => el.child(link(`room-${e.r.id}`, "Open room", () => run("space.select", { id: e.r.space }))))
       .when(Boolean(e.task), (el) => el.child(link(`task-${e.r.id}`, "Task", () => edit(e.r.task))))
       .when(Boolean(e.copyPath), (el) => el.child(copyLink(e)))
@@ -99,17 +100,14 @@ export default class Runs extends View {
       .child(div().text_size(11).flex_none().text_color(color[mm.status] ?? t.muted).child(mm.status))
       .child(div().w(44).flex_none().text_size(11).text_color(t.dim).child(mm.durationText))));
     // Expanded detail: the live line, the members (click one to focus its terminal), the branch, the actions.
-    const detail = (e, withLine = true) => v_flex().gap(4).pl(14).pb(6)
-      .when(withLine && Boolean(e.line), (el) => el.child(div().truncate().text_size(11).text_color(e.line.stale ? t.dim : t.muted).when(e.line.stale, (d) => d.opacity(0.5)).child(e.lineText)))
+    // onCard: the detail sits under a strip card, which already shows the live line and its own action row.
+    const detail = (e, { onCard = false } = {}) => v_flex().gap(4).pl(14).pb(6)
+      .when(!onCard && Boolean(e.line), (el) => el.child(div().truncate().text_size(11).text_color(e.line.stale ? t.dim : t.muted).when(e.line.stale, (d) => d.opacity(0.5)).child(e.lineText)))
       .child(members(e))
       .child(div().text_size(10.5).text_color(t.dim).truncate().child([e.r.id, `started ${e.startedText} ago`, e.task ? `column ${e.task.column}` : null, e.r.worktree?.branch].filter(Boolean).join(" · ")))
-      .child(actions(e));
+      .when(!onCard, (el) => el.child(actions(e)));
     const expand = (e) => (_ev, cx) => { toggle(this.open, e.r.id); this.copied = null; cx.notify(); };
     const dot = (c, n = 8) => div().w(n).h(n).rounded(n / 2).flex_none().bg(c);
-    const focusButton = (e) => (e.focus
-      ? div().id(`focus-${e.r.id}`).h(22).px(8).flex().items_center().rounded(5).text_size(11.5).bg(t.raised).border_1().border_color(t.border).text_color(t.foreground).cursor_pointer()
-        .hover((x) => x.bg(t.hover)).on_click(() => run(e.focus.command, { terminal: e.focus.address })).child(`Focus ${e.focus.name}`)
-      : null);
 
     // ---- the attention strip: a card for each run that needs the person
     const card = (e) => v_flex().id(`run-${e.r.id}`).flex_1().min_w(0).p(8).gap(4).rounded(8).bg(t.background).border_1().border_color(color[e.status])
@@ -118,8 +116,8 @@ export default class Runs extends View {
       .child(div().id(`title-${e.r.id}`).truncate().text_size(12.5).font_semibold().cursor_pointer().on_click(expand(e)).child(e.title))
       .when(Boolean(e.line), (el) => el.child(div().truncate().text_size(11).text_color(e.line.stale ? t.dim : t.muted).when(e.line.stale, (d) => d.opacity(0.5)).child(e.lineText)))
       .when(tags(e).length > 0, (el) => el.child(h_flex().gap(4).children(tags(e))))
-      .child(h_flex().gap(2).items_center().when(Boolean(e.focus), (el) => el.child(focusButton(e))).child(actions(e)))
-      .when(this.open.has(e.r.id), (el) => el.child(detail(e, false)));
+      .child(actions(e))
+      .when(this.open.has(e.r.id), (el) => el.child(detail(e, { onCard: true })));
     const chunks = []; for (let i = 0; i < m.strip.length; i += 3) chunks.push(m.strip.slice(i, i + 3));
     const strip = v_flex().id("strip").p(8).gap(6).border_b_1().border_color(t.border)
       .child(h_flex().gap(8).items_center().px(2)

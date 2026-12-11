@@ -1,6 +1,6 @@
 # Configuration
 
-Open **Drover Config**: `Drover ▾ → Config`. Left: the mods; right: one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
+Open **Drover Config**: left nav → `Settings`. Left: the mods; right: one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
 
 Settings marked *reopen* apply the next time the screen opens; every other setting applies live.
 
@@ -12,7 +12,7 @@ Settings marked *reopen* apply the next time the screen opens; every other setti
 
 ## Per mod
 
-Each mod also has an `enabled` switch (default on; off hides the screen only). `drover-config`, `drover-tabs` and `drover-newtask` have none (`drover-jump` has none either).
+Each mod also has an `enabled` switch (default on; off hides the screen only). `drover-config`, `drover-tabs`, `drover-nav` and `drover-newtask` have none (`drover-jump` has none either).
 
 | Mod | Setting | Default | Range | Meaning |
 | --- | --- | --- | --- | --- |

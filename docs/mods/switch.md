@@ -30,7 +30,7 @@ Works alone: Only useful inside the `drover` layout.
 
 ## Limits
 
-No tab or sidebar badge API exists in Herdr, so the count is drawn here and in the tab-bar chip.
+No tab or sidebar badge API exists in Herdr, so the count is drawn here and on the Dock icon.
 
 ## Rebuild it
 

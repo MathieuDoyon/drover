@@ -30,7 +30,8 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 | [`drover-reader`](mods/reader.md) | Agents | Live read-only transcript of a Claude Code or Codex terminal |
 | [`drover-github`](mods/github.md) | Sources | Read-only list of open issues and PRs in the orgs you add (`gh`) |
 | [`drover-jira`](mods/jira.md) | Sources | Read-only list of Jira work from a saved JQL |
-| [`drover-tabs`](mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Drover menu |
+| [`drover-tabs`](mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Tasks toggle |
+| [`drover-nav`](mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Settings |
 | [`drover-needs`](mods/needs.md) | Shell | The Needs you page of the `drover` column: every card that waits for you, oldest first |
 | [`drover-switch`](mods/switch.md) | Shell | The Room + Tasks / Needs you page tabs on top of the `drover` column, with the count |
 | [`drover-config`](mods/config.md) | Shell | Drover Config: settings, Work folder and shortcuts in one dialog |

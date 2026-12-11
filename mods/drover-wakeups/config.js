@@ -62,7 +62,7 @@ export function cfg(mod, key) {
 }
 
 // The screen gate: is `mod` switched on in Drover Config? Sync and live (read from the shared key on each call, so a change in the
-// dialog shows on the next render). A folder without an `enabled` field (drover-config, drover-tabs, drover-newtask) is always on.
+// dialog shows on the next render). A folder without an `enabled` field (drover-config, drover-tabs, drover-nav, drover-newtask) is always on.
 // Off = SCREEN ONLY: the mod draws a stub and starts no work of its own; its data keys and the drover CLI are untouched.
 // gate(mod): "on" | "off" | "loading". A valid shared override decides at once. Without one the answer waits for the mod's own mod.json
 // layer (an inherited `enabled`): "loading" until ready(mod) (a missing or failing mod.json still becomes ready). While "loading" a screen

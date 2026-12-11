@@ -4,7 +4,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Jira --mod drover-jira`, or the Sources preset (`Drover ▾`).
+`herdr-app do tab.new --name Jira --mod drover-jira`, or left nav → `Sources`.
 
 ## Filter
 

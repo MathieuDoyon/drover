@@ -1,4 +1,4 @@
-// T-MWO2HFFHWRB Rev 3: the three views of the Needs-you cache: the page (drover-needs), the switch tab (drover-switch) and the chip in drover-tabs.
+// T-MWO2HFFHWRB Rev 3: the views of the Needs-you cache: the page (drover-needs), the switch tab (drover-switch) and the Dock-badge owner in drover-tabs (S1: the tab-bar chip and any nav copy of the count are gone).
 // Each owns a cache and a 1 s timer started in init. Render reads memory only: no exec/hc/read/write/watch/timer/spawn, no host agents()/terminals().
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -89,15 +89,14 @@ test("drover-needs: no card needs you -> one plain line, no rows", () => {
   assert.deepEqual(r.ids.filter((i) => i.startsWith("need-")), []);
 });
 
-test("count == list: the page, the switch tab and the chip show the same number for the same state", () => {
+test("count == list: the page and the switch tab show the same number for the same state", () => {
   for (const n of [3, 30, 300]) {
     const num = (v, cx, re) => Number(rec(v, cx).texts.map((x) => re.exec(x)?.[1]).find(Boolean));
-    const a = setup(Needs, cards(n)), b = setup(Switch, cards(n)), c = setup(Tabs, cards(n));
+    const a = setup(Needs, cards(n)), b = setup(Switch, cards(n));
     const rows = rec(a.v, a.cx).ids.filter((i) => i.startsWith("need-")).length;
     assert.equal(rows, needsOf(n));
     assert.equal(num(a.v, a.cx, /^(\d+)$/), rows, "page header");
     assert.equal(Number(rec(b.v, b.cx).texts.find((x) => /^\d+$/.test(x))), rows, "switch badge");
-    assert.equal(num(c.v, c.cx, /^(\d+)$/), rows, "chip");
   }
 });
 
@@ -194,21 +193,8 @@ test("drover-switch: the count follows a live-only change after the next refresh
   assert.ok(rec(s.v, s.cx).ids.includes("needs-badge"));
 });
 
-// ---- drover-tabs chip ----
-test("drover-tabs: the chip shows the count beside Tasks, is hidden at 0, and a click runs showPage('needs') (it shows the hidden column first)", () => {
-  const s = setup(Tabs, cards(3), { layout: { ...LAYOUT(false), children: [{ ...LAYOUT(false).children[0], hidden: true }] } });
-  const r = rec(s.v, s.cx);
-  assert.ok(r.ids.includes("needs-chip"));
-  assert.ok(r.texts.includes("2"));
-  find(r.root, "needs-chip").args.on_click[0](null, s.cx);
-  assert.deepEqual(s.runs, NAV.showPage("needs"));
-  assert.deepEqual(s.runs[0], ["layout.show", { id: "drover" }]);
-  const none = setup(Tabs, [card(2)]);
-  assert.ok(!rec(none.v, none.cx).ids.includes("needs-chip"), "no chip at 0");
-});
-
 // ---- no work in render, by source ----
-test("the three views never derive groups or start work in render (source check)", () => {
+test("the views never derive groups or start work in render (source check)", () => {
   for (const f of ["drover-needs", "drover-switch", "drover-tabs"]) {
     const src = readFileSync(new URL(`../${f}/main.js`, import.meta.url), "utf8");
     const body = src.slice(src.indexOf("  render("));
@@ -232,15 +218,14 @@ test("drover-needs: a remote card with the same id as a local Needs card does no
 const WAKE = (o = {}) => ({ id: "W-1", name: "ping", target: "t9", text: "hi", status: "failed", reason: "Target terminal is gone", at: Date.now() - 3600000, enabled: true, ...o });
 const withWake = (View, tasks, wakes) => { const s = setup(View, tasks); s.raw["drover.wakeups"] = wakes; s.tick(); return s; };
 
-test("Rev 4: a failed wakeup is a row on the page and counts the same on the page, the switch badge and the chip", () => {
-  const a = withWake(Needs, cards(3), [WAKE()]), b = withWake(Switch, cards(3), [WAKE()]), c = withWake(Tabs, cards(3), [WAKE()]);
+test("Rev 4: a failed wakeup is a row on the page and counts the same on the page and the switch badge", () => {
+  const a = withWake(Needs, cards(3), [WAKE()]), b = withWake(Switch, cards(3), [WAKE()]);
   const ra = rec(a.v, a.cx);
   assert.equal(ra.ids.filter((i) => i.startsWith("need-")).length, needsOf(3) + 1);
   assert.ok(ra.ids.includes("need-wake/W-1"));
   assert.ok(ra.texts.includes(String(needsOf(3) + 1)), "page header");
   assert.ok(ra.texts.some((x) => x.includes("Wakeup delivery failed")));
   assert.ok(rec(b.v, b.cx).texts.includes(String(needsOf(3) + 1)), "switch badge");
-  assert.ok(rec(c.v, c.cx).texts.includes(String(needsOf(3) + 1)), "chip");
 });
 
 test("Rev 4: a wakeup row click opens the Wakeups screen (and nothing else)", () => {

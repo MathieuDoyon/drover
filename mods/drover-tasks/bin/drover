@@ -46,7 +46,7 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
                                                   after a crash the card stays claimed until you run --recover (kills what the attempt owns, adopts or releases)
                                                   or --cancel (abandons it). Nothing recovers by itself
        drover asks-hook install|uninstall|status [--claude] [--codex] [--yes] [--claude-settings <file>] [--codex-hooks <file>]   opt-in: add (or remove) the asks hook in your Claude settings.json and Codex hooks.json; shows the exact diff and asks first, never overwrites, never automatic (see docs/mods/tasks.md)
-       drover doctor [--home <dir>] [--claude-settings <file>] [--codex-hooks <file>]               read-only check of this install: mods linked, _lib copies, souls, stale loaded code hint, CLI on PATH, the asks hooks of Claude and Codex and their locks (one line each; exit 1 on a FAIL; fixes nothing)
+       drover doctor [--home <dir>] [--claude-settings <file>] [--codex-hooks <file>]               read-only check of this install: mods linked, the layout file has the nav, _lib copies, souls, stale loaded code hint, CLI on PATH, the asks hooks of Claude and Codex and their locks (one line each; exit 1 on a FAIL; fixes nothing)
        drover wake <terminal|T-…> <when> <message…>       once: now, 15m, 2h, 1d, 14:30, "tomorrow 9:00", "2026-11-12 09:00"
        drover wake <terminal|T-…> every <30m|2h|1d> <message…>   repeat (first time after one interval)
        drover wakes [terminal|T-…]                list wakeups (id, name, target, schedule, next, status, on/off)
@@ -332,6 +332,11 @@ doctor() {
   else
     # short and whole: the count, the first failure, then the hint (only a really missing mod mentions DROVER_SKIP_MODS)
     doctor_emit FAIL mods-linked "$nbad of $total mods: $(doctor_first "$bad" "$nbad"); run install.sh$([ "$anymiss" = 1 ] && printf ' (no DROVER_SKIP_MODS)')"
+  fi
+  # layout-nav (S1, #145): install.sh links layouts/drover.json and skips a real file, so a real file does not follow the repo's layout: without the drover-nav block the left rail is missing.
+  # Only a real file that lacks it gets a line (the link, no file, or a file that holds the nav is silent). Read-only.
+  if [ -f "$dhome/layouts/drover.json" ] && [ ! -L "$dhome/layouts/drover.json" ] && ! grep -q '"drover-nav"' "$dhome/layouts/drover.json" 2>/dev/null; then
+    doctor_emit WARN layout-nav "layouts/drover.json is a real file with no nav rail: update it, or relink with install.sh"
   fi
   # 2. lib-copies: each mod's copy of a shared _lib file is byte-equal to _lib's (list: _lib/copies.txt), and drover-config/query.js to drover-github/query.js.
   # A manifest that cannot be read is a FAIL (never a pass by an empty loop): every later read of it is gated on manifest_ok, so no shell diagnostic can print a path.

@@ -6,7 +6,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Projects --mod drover-projects`, or `Drover ▾ → Projects`.
+`herdr-app do tab.new --name Projects --mod drover-projects`, or left nav → `Projects`.
 
 ## Settings
 

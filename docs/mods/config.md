@@ -4,7 +4,7 @@
 
 ## Open it
 
-`Drover ▾ → Config` (in the `drover` layout).
+Left nav → `Settings` (in the `drover` layout).
 
 ## Settings
 

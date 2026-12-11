@@ -1,5 +1,5 @@
 // S9 (T-MXI218ZUUBJ): the Runs screen's actions. The view model has its own tests (_lib/runsview.test.js); this file checks that the screen wires them:
-// the worktree path only behind Copy path, the card button focuses the right member, "+N more", Stop needs a second click, the ended search.
+// the worktree path only behind Copy path, "+N more", Stop needs a second click, the ended search.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -49,25 +49,27 @@ test("a run with no worktree has no Copy path", () => {
   assert.equal(nodeOf(draw(v).root, "copy-R1"), undefined);
 });
 
-test("the card button focuses the blocked member, else the leader", () => {
-  boot([mk("1", "working", { member: "m1", memberStatus: "blocked" }), mk("2", "idle")]);
-  click(v, "focus-R1");
-  click(v, "focus-R2");
-  assert.deepEqual(ranCommands, [["agent.focus", { terminal: "m1" }], ["agent.focus", { terminal: "t2" }]]);
+test("a strip card has no Focus button; it keeps Open room and Stop, and its action row wraps so Stop is never cut", () => {
+  const r = mk("1", "blocked", { member: "m1", memberStatus: "blocked" }); r.space = "sp-1";
+  boot([r]);
+  const o = draw(v);
+  assert.ok(!o.ids.some((x) => /^focus-/.test(x)) && !o.texts.some((x) => x.startsWith("Focus ")));
+  assert.ok(o.ids.includes("room-R1") && o.ids.includes("stop-R1"));
+  assert.ok(nodeOf(o.root, "actions-R1").calls.includes("flex_wrap"), "the card action row wraps");
 });
 
 test("strip cap: 8 blocked runs show 6 cards and '+2 more'; the link shows all 8 and 'Show fewer' folds them back", () => {
   boot(Array.from({ length: 8 }, (_, i) => mk(String(i + 1), "blocked")));
   let o = draw(v);
-  assert.equal(o.ids.filter((x) => /^focus-/.test(x)).length, 6, "6 cards have the primary button");
+  assert.equal(o.ids.filter((x) => /^title-/.test(x)).length, 6, "6 cards");
   assert.ok(o.texts.includes("+2 more"));
   assert.ok(o.ids.includes("row-R1") || o.ids.includes("row-R2") || o.ids.some((x) => /^row-/.test(x)), "the 2 left over lead the table");
   click(v, "strip-more");
   o = draw(v);
-  assert.equal(o.ids.filter((x) => /^focus-/.test(x)).length, 8);
+  assert.equal(o.ids.filter((x) => /^title-/.test(x)).length, 8);
   assert.ok(o.ids.includes("strip-less") && !o.texts.includes("+2 more"));
   click(v, "strip-less");
-  assert.equal(draw(v).ids.filter((x) => /^focus-/.test(x)).length, 6);
+  assert.equal(draw(v).ids.filter((x) => /^title-/.test(x)).length, 6);
 });
 
 test("Stop: the first click arms it, the second kills every live member, nothing is killed before", () => {
@@ -140,4 +142,21 @@ test("hover: leaving a row that is no longer the hovered one does not clear anot
   nodeOf(draw(v).root, "run-R2").args.on_hover[0](true, cx);
   nodeOf(draw(v).root, "run-R1").args.on_hover[0](false, cx);
   assert.ok(nodeOf(draw(v).root, "stop-R2"));
+});
+
+// Review s9b-1: an open strip card drew a second action bar; every action id must appear exactly once, on a card, a table row and an ended row.
+test("open card, open table row, open ended row: each action id is drawn exactly once", () => {
+  const card = mk("1", "blocked", { wt: WT }); card.space = "sp-1";
+  const row = mk("2", "working", { wt: WT }); row.space = "sp-2";
+  const old = { ...mk("3", "idle", { wt: WT, ended: true }), space: "sp-3" };
+  boot([card, row, old]);
+  v.showEnded = true; v.cache.refresh();
+  click(v, "title-R1"); click(v, "row-R2"); click(v, "row-R3");
+  const o = draw(v);
+  const count = (id) => o.ids.filter((x) => x === id).length;
+  for (const n of ["1", "2"]) for (const p of ["room", "task", "copy", "stop", "actions"]) assert.equal(count(`${p}-R${n}`), 1, `${p}-R${n}`);
+  for (const p of ["room", "task", "copy"]) assert.equal(count(`${p}-R3`), 1, `${p}-R3`);
+  assert.equal(count("stop-R3"), 0, "an ended run has no Stop");
+  assert.equal(new Set(o.ids.filter((x) => /^(room|task|copy|stop|actions)-/.test(x))).size, o.ids.filter((x) => /^(room|task|copy|stop|actions)-/.test(x)).length, "no duplicate action id anywhere");
+  assert.ok(o.ids.includes("m-R1-t1") && o.ids.includes("m-R2-t2"), "the members are drawn");
 });

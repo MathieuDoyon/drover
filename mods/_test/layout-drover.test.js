@@ -41,3 +41,19 @@ test("the drover column holds the switch, Room, Tasks and a hidden Needs you pag
 test("every id the navigation commands name exists in the layout", () => {
   for (const id of ["drover", "drover-room", "drover-tasks", "drover-needs"]) assert.ok(byId(id), id);
 });
+
+test("S1: drover-nav is the first child of root, 64 px, chrome background, and the drag area under the traffic lights", () => {
+  assert.equal(doc.children[0].id, "nav");
+  const nav = byId("nav");
+  assert.equal(nav.type, "block");
+  assert.deepEqual(nav.size, { px: 64 });
+  assert.equal(nav.content.mod, "drover-nav");
+  assert.equal(nav.background, "chrome");
+  assert.equal(nav.window_drag, true, "the strip under the traffic lights drags the window, like the tab bar");
+  assert.deepEqual(doc.children.slice(1).map((c) => c.id), ["sidebar", "work"], "the sidebar and the work column are unchanged");
+  assert.deepEqual(doc.traffic_lights, [12, 16], "the lights stay at the top left, over the nav");
+});
+
+test("S1: the right mod sidebar and the panel column stay in the layout", () => {
+  for (const id of ["sidebar", "panel", "drover"]) assert.ok(byId(id), id);
+});

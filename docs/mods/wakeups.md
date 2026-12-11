@@ -6,7 +6,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Wakeups --mod drover-wakeups`, or `Drover ▾ → Wakeups`.
+`herdr-app do tab.new --name Wakeups --mod drover-wakeups`, or left nav → `Wakeups`.
 
 ## Settings
 

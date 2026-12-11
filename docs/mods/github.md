@@ -4,7 +4,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name GitHub --mod drover-github`, or the Sources preset (`Drover ▾`).
+`herdr-app do tab.new --name GitHub --mod drover-github`, or left nav → `Sources`.
 
 ## Settings
 

@@ -1,17 +1,17 @@
 # Runs
 
-`drover-runs`. Every agent or squad run, the ones that need you first, with Open room, Task, Focus, Stop, Copy path, Resume and Forget.
+`drover-runs`. Every agent or squad run, the ones that need you first, with Open room, Task, Stop, Copy path, Resume and Forget.
 
 ![Runs](../../mods/drover-runs/preview.png)
 
 ## Open it
 
-`herdr-app do tab.new --name Runs --mod drover-runs`, or the Squads preset (`Drover ▾`), which shows Agents and Runs side by side.
+`herdr-app do tab.new --name Runs --mod drover-runs`, or left nav → `Runs`, which shows Runs alone (Agents is the `Squads` item).
 
 ## What the page shows
 
 - **Slot chips** in the title bar: one for each project with a run, for example `Alpha: Slots 2/2 · 1 waiting`.
-- **Needs you** strip on top: one card for each run that is blocked on a dialog (`Needs you`) or stopped with a result to check (`Stopped: check the result`). A card keeps that label even when its task is in Review or Blocked, because the run still needs you. The primary button focuses the blocked member, else the leader. The strip holds 6 cards; `+N more` shows the rest (the rest also lead the table below).
+- **Needs you** strip on top: one card for each run that is blocked on a dialog (`Needs you`) or stopped with a result to check (`Stopped: check the result`). A card keeps that label even when its task is in Review or Blocked, because the run still needs you. A card has Open room, Task, Copy path and Stop (the buttons wrap on a narrow window); click its title to open its members and click a member to focus its terminal. The strip holds 6 cards; `+N more` shows the rest (the rest also lead the table below).
 - **The table**: every other run on one line (task, title, project, one dot for each member, status, age). A run that is working but parked on a Review or Blocked card reads `waiting (no slot)` and sits last. Hover a row to see its actions. Click a row or a card title to open its members (click a member to focus its terminal), its live line and its actions.
 - **Tags**: `task deleted`, `no leader`, and `remote · <machine>` when the run record names a machine.
 - **Copy path**: the worktree path is not drawn. `Copy path` puts it on the clipboard.
@@ -24,7 +24,7 @@ Change them in Drover Config (see [Configuration](../configuration.md)).
 | Setting | Meaning |
 | --- | --- |
 | `enabled` | Drover Config → `enabled` (on by default). Off hides the screen and blanks it; the data and the `drover` CLI stay. |
-| `max_parallel` | 2 (1-10). Squad runs active at once for each project. A run whose card is in Review or Blocked is "waiting": it stays alive but takes no slot, and takes one again when the card moves back. Set it in `Drover ▾ → Config` (Runs), or an agent can set it on your request: see [Parallel runs](#parallel-runs). |
+| `max_parallel` | 2 (1-10). Squad runs active at once for each project. A run whose card is in Review or Blocked is "waiting": it stays alive but takes no slot, and takes one again when the card moves back. Set it in left nav → `Settings` (Runs), or an agent can set it on your request: see [Parallel runs](#parallel-runs). |
 | `kept` | 200 (10-5000). Ended runs remembered; a running run is never dropped. |
 
 ## Parallel runs
@@ -33,7 +33,7 @@ When a start is refused with `no free slot: limit N reached`, the limit is `drov
 
 A squad parked on a card in Review (waiting for a PR) or Blocked does not hold a slot. The refusal names them (`N waiting in Review/Blocked (not counted)`) and `drover next` prints `ok: N slots · W waiting`. When you move such a card back to In progress the move is never refused and no run is stopped: the run counts again, so a project can be over its limit (3 active with a limit of 2). Then new starts are refused and `drover next` reports 0 slots until a run ends or another card moves to Review or Blocked. A manual or CLI start and Resume are owner actions and do not check the limit (only a bound Drover's start does). A card that is archived or missing does not free its run's slot.
 
-You can raise it in `Drover ▾ → Config → Runs → Parallel runs`, or ask an agent to. The agent runs, in its terminal:
+You can raise it in left nav → `Settings` → Runs → Parallel runs, or ask an agent to. The agent runs, in its terminal:
 
 ```
 drover config                    # the settings an agent may change, with the value in force

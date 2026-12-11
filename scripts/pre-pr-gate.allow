@@ -34,3 +34,5 @@ scripts/public-sync.sh	name-split	7d8a02e2c2eeaf99375a3e9c03530ba8f104822e06b09a
 scripts/public-sync.test.sh	name	540df4d45992ede8e8d9f2f7b120127384a275bc17fd59a164624c6569673df6
 # the owner's public repo slug in the shared companions block of the new mod's RECIPE.md, published on purpose (same line as every other RECIPE.md)
 mods/drover-jump/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+# the owner's public repo slug in the shared companions block (_recipe/companions.md), identical in every RECIPE.md; published on purpose
+mods/drover-nav/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1

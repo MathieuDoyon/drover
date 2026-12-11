@@ -1,19 +1,12 @@
 // The Runs screen's view model (S9, T-MXI218ZUUBJ). Pure and memory-only like runscache.js: no I/O, no globals, no host. It takes the cache view
 // (runscache.js get()) and returns what the screen draws: the attention strip (blocked and stopped runs), the table of the other runs, the
 // "+N more" count, the slot chips and the ended list. render() only formats it.
-import { runBadge, openCommand } from "./runs.js";
+import { runBadge } from "./runs.js";
 
 export const STRIP_MAX = 6; // 2 rows of 3 cards; the rest stay one click away ("+N more") and lead the table meanwhile
 export const ENDED_SHOWN = 30; // an ended run list longer than this is cut: the search narrows it
 export const LABEL = { blocked: "Needs you", working: "Working", stopped: "Stopped: check the result", ended: "Ended" };
 const RANK = { blocked: 0, stopped: 1, working: 2 };
-
-// The member a card's primary button focuses: a blocked member, else the leader, else the first member that still has a terminal. Null: none left.
-export function focusTarget(rows) {
-  const live = rows.filter((m) => m.focusable);
-  const m = live.find((x) => x.status === "blocked" && x.role !== "coordinator") ?? live.find((x) => x.leader) ?? live.find((x) => x.role !== "coordinator") ?? null;
-  return m ? { address: m.address, name: m.name, role: m.role, command: openCommand(m) } : null;
-}
 
 const summary = (rows) => {
   const n = {};
@@ -25,7 +18,7 @@ const summary = (rows) => {
 function decorate(e) {
   const attention = e.status === "blocked" || e.status === "stopped";
   const members = e.rows.filter((m) => m.role !== "coordinator");
-  return { ...e, attention, badge: runBadge(e.waiting && !attention, LABEL[e.status]), focus: focusTarget(e.rows),
+  return { ...e, attention, badge: runBadge(e.waiting && !attention, LABEL[e.status]),
     flags: { deleted: !e.task, noLeader: !(e.r.terminals ?? []).some((t) => t.role === "leader"), machine: e.r.machine ?? null },
     copyPath: e.r.worktree?.path ?? null,
     dots: members.map((m) => ({ address: m.address, name: m.name, status: m.status })), summary: summary(e.rows) };
