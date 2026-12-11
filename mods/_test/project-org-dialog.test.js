@@ -244,3 +244,83 @@ test("the org button is labelled 'Org lessons' and still opens the org file", as
   await until(() => host.calls.length === 1, "open was called");
   assert.deepEqual(host.calls, [["open", "-t", LESSONS("acme-1")]]);
 });
+
+// ---- Release squad (S7): owner-only, a DROPDOWN of this machine's squads (no free text). Saved, cleared by "None", a missing saved squad kept and flagged.
+const AGENTS = (...ids) => ({ agents: [{ id: "lead", name: "Lead", command: "claude", soul: "", instructions: "" }], squads: ids.map((id) => ({ id, name: id.toUpperCase(), version: 1, leader: "lead", members: [] })) });
+const withSquads = (state, ...ids) => { state["drover.agents"] = AGENTS(...ids); return state; };
+const optionIds = (e) => e.squadOptions().map((o) => o.id);
+const savedSquad = async (squad, ids = ["ship-it", "other"]) => {
+  const state = withSquads({}, ...ids);
+  const e = await open(null, { state });
+  e.name.set_value("Acme"); e.repos.set_value(repo);
+  if (squad !== undefined) e.pickSquad(squad, cx);
+  await e.save(cx);
+  return { state, id: state["drover.projects"]?.[0]?.id };
+};
+const squadRow = (e, id) => rec(() => { e.squadMenu = true; return findNode(render(e), `squad-opt-${id || "none"}`); });
+
+test("Release squad dropdown: options are 'None' first, then this machine's squads; nothing else", async () => {
+  const e = await open(null, { state: withSquads({}, "ship-it", "other") });
+  assert.deepEqual(optionIds(e), ["", "ship-it", "other"]);
+  assert.match(e.squadOptions()[0].label, /^None \(no release hand-off\)$/);
+  assert.ok(squadRow(e, "ship-it") && squadRow(e, "other") && squadRow(e, ""), "a row is drawn for each option");
+});
+
+test("Release squad dropdown: free text is not possible (no input for it)", async () => {
+  const e = await open(null, { state: withSquads({}, "ship-it") });
+  assert.equal(e.releaseSquad, undefined);
+  assert.equal(rec(() => { render(e); return globalThis.__rec.inputs.some((i) => i.placeholder?.includes("squad id")); }), false);
+  e.pickSquad("not-a-local-squad", cx); // a value that is not an option is ignored
+  assert.equal(e.squad, "");
+});
+
+test("Release squad dropdown: picking a squad saves its id on a new project; None (or no pick) saves no key", async () => {
+  assert.equal((await savedSquad("ship-it")).state["drover.projects"][0].release_squad, "ship-it");
+  assert.equal("release_squad" in (await savedSquad("")).state["drover.projects"][0], false);
+  assert.equal("release_squad" in (await savedSquad(undefined)).state["drover.projects"][0], false);
+});
+
+test("Release squad dropdown: a row click picks the squad and closes the menu", async () => {
+  const state = withSquads({}, "ship-it", "other");
+  const e = await open(null, { state });
+  squadRow(e, "other").args.on_click[0]({}, cx);
+  assert.equal(e.squad, "other");
+  assert.equal(e.squadMenu, false);
+});
+
+test("Release squad dropdown: loaded from the project, kept by other edits, cleared by None", async () => {
+  const { state, id } = await savedSquad("ship-it");
+  const e = await open(id, { state });
+  assert.equal(e.squad, "ship-it");
+  e.name.set_value("Acme 2");
+  await e.save(cx);
+  assert.equal(projects()[0].release_squad, "ship-it");
+  const f = await open(id, { state });
+  f.pickSquad("", cx);
+  await f.save(cx);
+  assert.equal("release_squad" in projects()[0], false);
+});
+
+test("Release squad dropdown: a saved squad that is not on this machine shows as '<id> (missing)', is flagged, and is kept on save", async () => {
+  const { state, id } = await savedSquad("ship-it");
+  withSquads(state, "other"); // ship-it is gone from the local squads
+  const e = await open(id, { state });
+  const miss = e.squadOptions().find((o) => o.id === "ship-it");
+  assert.deepEqual([miss.label, miss.missing], ["ship-it (missing)", true]);
+  assert.equal(e.squad, "ship-it");
+  assert.ok(rec(() => { render(e); return globalThis.__rec.texts.some((t) => t.includes("not one of this machine")); }), "a note says so");
+  e.name.set_value("Acme 3");
+  await e.save(cx);
+  assert.equal(projects()[0].release_squad, "ship-it", "not silently cleared");
+  const f = await open(id, { state });
+  f.pickSquad("", cx); // the owner may still choose None
+  await f.save(cx);
+  assert.equal("release_squad" in projects()[0], false);
+});
+
+test("Release squad dropdown: the dialog shows its label and the current choice", async () => {
+  const e = await open(null, { state: withSquads({}, "ship-it") });
+  assert.ok(dim(e).some((t) => t.includes("Release squad")));
+  e.pickSquad("ship-it", cx);
+  assert.ok(dim(e).some((t) => t.includes("SHIP-IT")), "the trigger shows the squad's name");
+});

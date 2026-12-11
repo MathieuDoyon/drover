@@ -118,3 +118,27 @@ test("org: a valid slug is stored; a project without org has no org key; other u
   const changed = updateProject(projects, project.id, { org: "beta" });
   assert.equal(changed.project.org, "beta");
 });
+
+test("release_squad: roundtrip, blank means no key, other updates keep it, clearing removes it", () => {
+  assert.equal("release_squad" in mk().project, false);
+  for (const blank of [undefined, "", "  "]) assert.equal("release_squad" in mk({ release_squad: blank }).project, false, JSON.stringify(blank));
+  const { projects, project } = mk({ release_squad: " ship-it " });
+  assert.equal(project.release_squad, "ship-it");
+  const saved = JSON.parse(JSON.stringify(projects)); // survives save
+  assert.equal(updateProject(saved, project.id, { name: "Acme 2" }).project.release_squad, "ship-it");
+  const frozen = JSON.parse(JSON.stringify(projects));
+  const cleared = updateProject(frozen, project.id, { release_squad: "" });
+  assert.equal("release_squad" in cleared.project, false);
+  assert.equal("release_squad" in cleared.projects[0], false);
+  assert.equal(frozen[0].release_squad, "ship-it", "the input project is untouched");
+  assert.equal(updateProject(projects, project.id, { release_squad: "other" }).project.release_squad, "other");
+});
+
+test("release_squad: a value that is not a squad id slug is refused, projects unchanged", () => {
+  const { projects, project } = mk({ release_squad: "ok-1" });
+  for (const bad of ["Ship", "a b", "../x", "-a", "x".repeat(41), "a/b", "é", 7, {}, ["a"]]) {
+    assert.match(addProject([], { name: "N", release_squad: bad }).error ?? "", /release_squad/i, JSON.stringify(bad));
+    assert.match(updateProject(projects, project.id, { release_squad: bad }).error ?? "", /release_squad/i, JSON.stringify(bad));
+  }
+  assert.equal(projects[0].release_squad, "ok-1");
+});

@@ -56,6 +56,14 @@ test("projectAddRequest: a request carrying org is refused (any value, even empt
   assert.deepEqual(ok({}), { value: { name: "n", repo: "/r", branch: "", folders: [] } });
 });
 
+test("projectAddRequest: a request carrying release_squad is refused (any value, even empty): an agent cannot set it", () => {
+  for (const release_squad of ["ship-it", "Bad Slug", "", null, 5]) {
+    const r = ok({ release_squad });
+    assert.match(r.error ?? "", /release_squad/i, JSON.stringify(release_squad));
+    assert.equal(r.value, undefined);
+  }
+});
+
 test("projectDiff org: compared only when the request carries the key", () => {
   const base = { repos: [{ path: "/r", default: true }], branch: "main", folders: [] };
   const req = (o = {}) => ({ repo: "/r", branch: "main", folders: [], ...o });

@@ -39,3 +39,4 @@ loadhold.js
 asks.js
 dockbadge.js
 dismiss.js
+release.js

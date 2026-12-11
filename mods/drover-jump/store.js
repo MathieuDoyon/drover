@@ -2,7 +2,7 @@
 // so mods/install.sh copies this file into each drover-* mod. Edit it here only.
 // Pure: no herdr import, so `node --test mods/_lib` runs it.
 import { parseSourceUrl } from "./sources.js";
-import { isOrgSlug } from "./lessons.js";
+import { isOrgSlug, ORG_SLUG_RE } from "./lessons.js";
 import { parseReview } from "./evidence.js";
 
 export const KEY = "drover.tasks";
@@ -537,7 +537,7 @@ export function firstSight(seen, name) {
 //   ttlMs  the request is dropped (`expired`) when it arrived more than ttlMs ago.
 // An OLD consumer ignores both fields and applies the request unconditionally. A sender must therefore send `{op:"protocol"}` first
 // and use these fields only when the answer is `ok: protocol 2` (an old consumer answers `error: Unknown drover command`).
-export const PROTOCOL = 5; // 5 = 4 + ops config-get and config-set (one setting, drover-runs.max_parallel; #70); every check that wanted 2, 3 or 4 still passes at 5 (they are minimums); 4 = 3 + ops agents-import (dry run + plan token + confirm) and agents-export (T-MWJHXZ6Q72Q); 3 = 2 + edit takes priority/tags/assignee/parent/project and add takes assignee (T-MWIA1D6HO84)
+export const PROTOCOL = 6; // 6 = 5 + op release-handoff (S7); every check that wanted 2 to 5 still passes at 6; 5 = 4 + ops config-get and config-set (one setting, drover-runs.max_parallel; #70); every check that wanted 2, 3 or 4 still passes at 5 (they are minimums); 4 = 3 + ops agents-import (dry run + plan token + confirm) and agents-export (T-MWJHXZ6Q72Q); 3 = 2 + edit takes priority/tags/assignee/parent/project and add takes assignee (T-MWIA1D6HO84)
 const REV_OPS = ["move", "edit", "note", "note-edit", "note-rm", "archive", "release", "link", "project"]; // ops that name one card
 const whole = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 // Pure. { ifRev, ttlMs } (each undefined when absent) or { error: "bad …" }.
@@ -588,7 +588,10 @@ function validateProject(projects, fields, selfId) {
   let org = fields.org; // optional: absent or blank = no key at all, so a project without an org is unchanged
   if (typeof org === "string") org = org.trim();
   if (org !== undefined && org !== "" && !isOrgSlug(org)) return { error: "Org must be a slug: lowercase letters, digits and dashes, 1-40 characters, starting with a letter or digit" };
-  return { value: { name, repos, folders: [...new Set(lines(fields.folders))], branch: String(fields.branch ?? "").trim() || "main", ...(org ? { org } : {}) } };
+  let squad = fields.release_squad; // optional squad id for the release hand-off: absent or blank = no key; it grants nothing by itself
+  if (typeof squad === "string") squad = squad.trim();
+  if (squad !== undefined && squad !== "" && !(typeof squad === "string" && ORG_SLUG_RE.test(squad))) return { error: "release_squad must be a squad id: lowercase letters, digits and dashes, 1-40 characters, starting with a letter or digit" };
+  return { value: { name, repos, folders: [...new Set(lines(fields.folders))], branch: String(fields.branch ?? "").trim() || "main", ...(org ? { org } : {}), ...(squad ? { release_squad: squad } : {}) } };
 }
 
 export function addProject(projects, fields, now = Date.now()) {
@@ -611,6 +614,7 @@ export function projectAddRequest(cmd) {
   if (!Array.isArray(raw) || raw.length > FOLDERS_MAX) return { error: `folders must be a list of at most ${FOLDERS_MAX} absolute paths` };
   if (!raw.every(goodPath)) return { error: `every folder must be an absolute path (at most ${PATH_MAX} characters, no line break)` };
   if ("org" in cmd) return { error: "org is not accepted here; set it in the project dialog" }; // refused, never silently dropped
+  if ("release_squad" in cmd) return { error: "release_squad is not accepted here; the owner sets it in the project dialog" }; // an agent never picks the release squad
   const branch = cmd.branch == null ? "" : cmd.branch;
   if (typeof branch !== "string" || badText(branch) || branch.startsWith("-") || branch !== branch.trim()) return { error: "branch is not a valid branch name" };
   return { value: { name, repo: cmd.repo, branch, folders: [...new Set(raw)] } };
@@ -634,6 +638,7 @@ export function updateProject(projects, id, fields) {
   if (v.error) return v;
   const project = { ...cur, ...v.value };
   if (!("org" in v.value)) delete project.org; // a cleared org: dropped on the new object only, never on cur
+  if (!("release_squad" in v.value)) delete project.release_squad; // same for a cleared release squad
   return { projects: projects.map((p) => (p.id === id ? project : p)), project };
 }
 

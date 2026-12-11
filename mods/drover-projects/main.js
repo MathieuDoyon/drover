@@ -1,10 +1,10 @@
 // Drover Projects: a list of projects (name, repos, folders, base branch). Tasks point at one project by id.
 // New / Edit opens a dialog overlay of this same mod (props.projectEdit: a project id, or null for a new one).
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { theme, setShared, props, closeOverlay, openOverlay, exec, notify, shared, readTextFile, home } from "herdr";
 import { PROJECTS_KEY, addProject, updateProject, removeProject } from "./store.js";
-import { load, loadProjects, modSettings, remote, setRemoteWrites } from "./io.js";
+import { load, loadProjects, loadConfig, modSettings, remote, setRemoteWrites } from "./io.js";
 import { writesToggle } from "./remote-write-ui.js";
 import { withRemote, remoteOf } from "./remote.js";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
@@ -45,6 +45,8 @@ export class ProjectEditor {
     this.remoteId = InputState.new({ placeholder: "P-… (the project's id on that machine)", value: r?.projectId ?? "" });
     this.remoteMsg = null; this.binding = false; this.bindGen = 0;
     this.org = InputState.new({ placeholder: "acme (optional)", value: p?.org ?? "" });
+    this.squad = p?.release_squad ?? ""; // the release squad: an id picked from this machine's squads, "" = none (no free text)
+    this.squadMenu = false;
     // Open lessons: the file is looked for once, here. render() only reads these fields. A file that appears later shows after the dialog is reopened.
     this.savedOrg = p?.org ?? "";
     const paths = lessonPaths(`${home()}/.config/drover-herdr`, { org: this.savedOrg, project: p?.id });
@@ -64,11 +66,24 @@ export class ProjectEditor {
     cx.timer.after(300, () => this.name.focus());
   }
 
+  // The release squad choices: None, then this machine's squads. A saved squad that is no longer local stays listed as "<id> (missing)" so a save keeps it.
+  squadOptions() {
+    const squads = loadConfig().squads;
+    const opts = [{ id: "", label: "None (no release hand-off)" }, ...squads.map((q) => ({ id: q.id, label: q.name && q.name !== q.id ? `${q.name} (${q.id})` : q.id }))];
+    if (this.squad && !squads.some((q) => q.id === this.squad)) opts.push({ id: this.squad, label: `${this.squad} (missing)`, missing: true });
+    return opts;
+  }
+  pickSquad(id, cx) {
+    if (!this.squadOptions().some((o) => o.id === id)) return; // only an option can be picked
+    this.squad = id; this.squadMenu = false; cx?.notify();
+  }
+  setSquadMenu(open, cx) { this.squadMenu = open; cx.notify(); }
+
   // Checks the repo paths, then saves. One save at a time; an error leaves the dialog open and saves nothing.
   async save(cx) {
     if (this.closed || this.saving) return;
     this.saving = true;
-    const f = { name: this.name.value(), repos: this.repos.value(), folders: this.folders.value(), branch: this.branch.value(), org: this.org.value() };
+    const f = { name: this.name.value(), repos: this.repos.value(), folders: this.folders.value(), branch: this.branch.value(), org: this.org.value(), release_squad: this.squad };
     const apply = () => (this.project ? updateProject(loadProjects(), this.project.id, f) : addProject(loadProjects(), f));
     const r = apply();
     const bad = r.error || remoteOf(loadProjects(), this.project?.id) ? null : await badRepo(r.project.repos.map((x) => x.path)); // a remote project's paths are on the other machine
@@ -159,6 +174,18 @@ export class ProjectEditor {
       .child(label("Folders (one path per line)")).child(field(Textarea.new(this.folders)).py(6))
       .child(label("Base branch")).child(field(Input.new(this.branch).h(34)))
       .child(label("Org (optional: shared lessons)")).child(field(Input.new(this.org).h(34)))
+      .child(label("Release squad (optional: runs the release hand-off after a merge)"))
+      .child(Popover.new("pop-release-squad").anchor("top_left").open(this.squadMenu).on_open_change((v, cx) => this.setSquadMenu(v, cx))
+        .trigger(h_flex().id("release-squad").h(34).px(10).gap(8).items_center().rounded(7).border_1().border_color(t.input).bg(t.raised).cursor_pointer().text_size(12.5).text_color(t.foreground)
+          .hover((st) => st.opacity(0.88))
+          .child(div().flex_1().min_w(0).truncate().child(this.squadOptions().find((o) => o.id === this.squad)?.label ?? "None (no release hand-off)"))
+          .child(div().text_color(t.dim).child("▾")))
+        .content(!this.squadMenu ? div() : v_flex().id("squad-menu").w(320).max_h(260).mt(4).p(4).rounded(10).bg(t.popover).border_1().border_color(t.input).text_size(12.5).text_color(t.foreground)
+          .children(this.squadOptions().map((o) => h_flex().id(`squad-opt-${o.id || "none"}`).h(32).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+            .hover((st) => st.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation?.(); this.pickSquad(o.id, cx); })
+            .child(div().flex_1().min_w(0).truncate().text_color(o.missing ? t.muted : t.foreground).child(o.label))
+            .child(div().w(12).text_color(t.accent).child(o.id === this.squad ? "✓" : ""))))))
+      .when(this.squadOptions().some((o) => o.missing), (e) => e.child(div().id("squad-missing-note").pt(4).text_size(12).text_color(t.muted).child("This squad is not one of this machine's squads: it is kept until you pick another.")))
       .child(h_flex().pt(8).gap(8).items_center()
         .child(button(t, "open-lessons", "Org lessons", false, () => this.openLessons()).opacity(this.lessonsReady() ? 1 : 0.5))
         .when(!this.lessonsReady(), (e) => e.child(div().id("lessons-note").text_size(12).text_color(t.muted).child(this.org.value().trim() && this.org.value().trim() !== this.savedOrg ? "none yet (save the org first)" : "none yet"))))

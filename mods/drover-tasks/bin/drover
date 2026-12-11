@@ -19,7 +19,7 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
        drover line <T-…> "<text, 40 characters at most>" [--progress 0-100]   say what your run is doing now (shows on the run card and the Tasks row; gone when the run ends).
                                                   Post one at each STATUS. Never put a value (token, key, password) or a home path in it
        drover edit <T-…> [--title "<t>"] [--desc "<d>"] [--parent <T-…|none>]   replace the title, the description and/or the parent (1 flag at least)
-       drover projects                            list projects (id, name, default repo)
+       drover projects                            list projects (id, name, default repo, release squad if set)
        drover project add "<name>" --repo <abs path> [--branch <b>] [--folder <abs path>]…   create a project (repo = default; branch defaults to the repo's current one)
        drover task-project <T-…> <id|name|none>   put a task in a project (none clears it)
        drover link <T-…> <url|none>               link a card to its GitHub issue/PR or Jira issue (shows as Source in the task dialog); none unlinks
@@ -33,6 +33,9 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
        drover add "<title>" [--desc "<text>"] [--tag <t>]… [--column backlog|ready] [--priority P0-P3] [--project <id|name>] [--assignee <agent|squad>:<id>] [--parent <T-…>]   (--parent alone puts the card in the parent's project)
        drover move <T-…> <backlog|ready|in-progress|review|blocked|done>   (an agent cannot move to done: the owner does)
        drover next                                queue mode: free slots + Ready cards of your project (starts nothing)
+       drover release-handoff <T-parent> --repo <abs path> --pr <n> --sha <hex> --merged-at <iso time> --state merged
+                                                  after a merge: the parent's project release_squad gets ONE child card and ONE squad start (same repo+PR+SHA: no second one;
+                                                  no release_squad: nothing). Needs protocol 6. Never moves the parent. A PROD promotion still needs the owner's word
        drover release <T-…>                               clear the dead agent a finished run left on a parked card
        drover archive <T-…>                               archive a task (like the editor's Archive button)
        drover start <T-…|-> <squad|agent> [--worktree] [--project <id|name>]   open a squad (or 1 agent) on a task, or none (-);
@@ -76,7 +79,7 @@ if what == "column":
     if not c: sys.exit(f'error: unknown column {args[0]} (use {", ".join(cname(c) for c, _ in COLUMNS)})')
     print(c)
 elif what == "projects":
-    for p in projects: print(f'{p["id"]}  {p["name"]}  {repo(p)}')
+    for p in projects: print(f'{p["id"]}  {p["name"]}  {repo(p)}' + (f'  release: {p["release_squad"]}' if p.get("release_squad") else ""))
     if not projects: print('no projects (create one: drover project add "<name>" --repo <abs path>)', file=sys.stderr)
 elif what == "tasks":
     pf = None
@@ -516,6 +519,21 @@ case "${1:-}" in
   next)
     [ $# -eq 1 ] || usage
     send "{\"op\":\"next\",\"from\":$(json "${HC_TERMINAL_ID:-}")}" 5 ;;
+  release-handoff)
+    [ $# -ge 2 ] && [[ "$2" =~ ^T-[A-Z0-9]+$ ]] || usage
+    parent="$2"; shift 2; repo="" pr="" sha="" at="" state=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;; --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
+        --sha) [ $# -ge 2 ] || usage; sha="$2"; shift 2 ;; --merged-at) [ $# -ge 2 ] || usage; at="$2"; shift 2 ;;
+        --state) [ $# -ge 2 ] || usage; state="$2"; shift 2 ;; *) usage ;;
+      esac
+    done
+    [[ "$repo" == /* ]] && [[ "$pr" =~ ^[0-9]+$ ]] && [ "$pr" -ge 1 ] && [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] && [ -n "$at" ] && [[ "$state" =~ ^(merged|open|closed)$ ]] || usage
+    rc=0; protocol_need 6 "drover release-handoff" cleanup || rc=$?
+    if [ "$rc" -eq 2 ]; then echo "error: no Drover mod is open, nothing was handed off (open Needs you, Tasks, Board or Wakeups, then run it again)" >&2; exit 1; fi
+    [ "$rc" -eq 0 ] || exit 1
+    send "{\"op\":\"release-handoff\",\"parent\":$(json "$parent"),\"repo\":$(json "$repo"),\"pr\":$pr,\"sha\":$(json "$sha"),\"mergedAt\":$(json "$at"),\"state\":$(json "$state"),\"from\":$(json "${HC_TERMINAL_ID:-}"),\"ttlMs\":600000}" 130 ;;
   release)
     [ $# -eq 2 ] && [[ "$2" =~ ^T-[A-Z0-9]+$ ]] || usage
     send "{\"op\":\"release\",\"id\":\"$2\"}" 5 ;;

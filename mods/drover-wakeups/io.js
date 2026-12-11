@@ -3,6 +3,7 @@
 import { shared, setShared, openOverlay, exec, hc, readTextFile, writeTextFile, notify, focused, appHome, home, watchFolder, spaces, panes, agents, terminals, keys as hostKeys } from "herdr";
 import * as fs from "fs/promises";
 import { KEY, SEEN_KEY, PROJECTS_KEY, firstSight, list, add, update, bySource, addCommand, addProjectKey, applyCommand, columnName, repoOf, projectOf, projectKey, projectAddRequest, projectDiff, PROTOCOL, inboxGate, arrivalOf, addProject, projectNamed, nextReport, claim, release, editSize, CLAIMING, clearClaimToken, freeEndedRuns } from "./store.js";
+import { releaseDecision, githubSlug, verifyMerge } from "./release.js";
 import { base64, httpProblem, jiraIssue, jiraKey, githubIssue, prItems } from "./sources.js";
 import { ownerError, bindRemote, bindings as remoteBindings, mergeRemote, cacheKey } from "./remote.js";
 import { createExecReader, createExecWriter, probeExec, controls as execControls, opGate, skewReason, UI_OPS } from "./remote-exec.js";
@@ -584,7 +585,7 @@ async function loadLessons(runProj, agentIds) {
 
 // gate: a start that already asked startGate() (drover start does, before its claim) passes the answer, so it is neither asked nor noticed twice.
 // focus: the person clicked Start in the UI, so Herdr follows to the new tab. Default: open in the background (CLI, queue, agents).
-export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked, focus = false } = {}) {
+export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked, focus = false, atLaunch } = {}) {
   const label = task?.id ?? "Run";
   try {
     const owned = ownerError(loadProjects(), task?.project ?? project);
@@ -617,6 +618,7 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     ctx.workFolder = wf?.path ?? null;
     ctx.lessons = create ? null : await loadLessons(runProj, [p.leader.id, ...p.members.map((m) => m.id)]); // the one-shot card creator gets no block
     const pending = []; // Codex terminals whose session id is looked up after the run is saved
+    let hooked = false;
     const open = async (agent, prompt) => {
       const kind = agentKind(agent.command);
       let cmd = argv(agent.command), session = null, token = null;
@@ -626,6 +628,8 @@ export async function launch(task, runner, { worktree, reportTo, project, create
       const name = `${task ? task.id + " " : ""}${agent.role === "leader" ? agent.name : agent.role.split(/[.:(]/)[0].trim()}`.slice(0, 40);
       // Env file present: the wrapper runs the agent. A wrapper failure exits non-zero and the plain agent never starts.
       const args = ["--argv", JSON.stringify(launchArgv(agent.id, cmd, ENV_WRAPPER(), await hasAgentEnv(agent.id))), "--task", prompt];
+      // The last awaits are done. atLaunch (sync, optional) runs once, right before the FIRST process is created: it may refuse (a string) or record an attempt.
+      if (atLaunch && !hooked) { hooked = true; const refusal = atLaunch(); if (refusal) throw new Error(refusal); }
       const out = wt && !terminals.length
         ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args])
         : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...bgArgs(focus), ...args]);
@@ -1656,6 +1660,8 @@ async function drain() {
       reply = r.reply;
     } else if (cmd?.op === "start") {
       reply = await startFromAgent(cmd);
+    } else if (cmd?.op === "release-handoff") {
+      reply = await releaseHandoff(cmd);
     } else if (cmd?.op === "resume") {
       // A resume takes minutes: it must not hold this loop, or a queued `resume --cancel` would wait for the very thing it cancels.
       const out = path.replace(/\.json$/, ".result");
@@ -1782,7 +1788,7 @@ function nextFor(from) {
 }
 
 // `drover start <T-…|-> <squad|agent> [--worktree]` from a coordinator agent.
-export async function startFromAgent(cmd) {
+export async function startFromAgent(cmd, { atLaunch } = {}) { // atLaunch: a function from code in this module only (a request file cannot carry one)
   const cfg = loadConfig();
   const kind = cfg.squads.some((q) => q.id === cmd.runner) ? "squad" : cfg.agents.some((a) => a.id === cmd.runner) ? "agent" : null;
   if (!kind) return `error: no squad or agent ${cmd.runner} (see: drover squads)`;
@@ -1808,7 +1814,7 @@ export async function startFromAgent(cmd) {
   const reserved = cmd.runner === "drover" ? (task ? task.project : bind.project) : null;
   const setBinding = (v) => setShared(BIND_KEY, { ...(shared(BIND_KEY) ?? {}), [reserved]: v });
   if (reserved) setBinding(Date.now());
-  const r = await launch(c?.task ?? task, { kind, id: cmd.runner }, { worktree: Boolean(cmd.worktree), reportTo: cmd.from || null, project: bind.project, gate });
+  const r = await launch(c?.task ?? task, { kind, id: cmd.runner }, { worktree: Boolean(cmd.worktree), reportTo: cmd.from || null, project: bind.project, gate, atLaunch });
   if (reserved) setBinding(undefined);
   if (r.error) {
     if (c) setShared(KEY, release(load(), task.id, c.prev).tasks);
@@ -1819,6 +1825,111 @@ export async function startFromAgent(cmd) {
     r.terminals.slice(0, -1).map((m) => ` · ${m.role.split(/[.:(]/)[0].trim()} ${m.address}`).join("") +
     (r.worktree ? ` · worktree ${r.worktree.path} on ${r.worktree.branch}` : "") +
     (r.warning ? ` · warning: ${r.warning}` : "");
+}
+
+// release-handoff (protocol 6): after a merge, a project with a release_squad gets ONE child card and ONE squad start, keyed repo#PR@SHA.
+// Everything is judged from local data (the project, the local config squads, the saved cards); the card text is never read.
+// The decision and the child save share one turn (no await between), so two requests for a key make one child. The child is saved BEFORE
+// the start, and `release.started` is set only after it: a failed start leaves started=false and the replay starts it, never a 2nd child.
+// The start is a plain squad start (startFromAgent): it needs no queue binding. It never moves or edits the parent card or its issue.
+const releaseCheck = (cmd, mergedAt = cmd.mergedAt) => {
+  const parent = load().find((t) => t.id === cmd.parent);
+  if (!parent) return { error: `no task ${cmd.parent}` };
+  const project = projectOf(parent, loadProjects());
+  if (!project) return { error: `${parent.id} has no project` };
+  const owned = ownerError(loadProjects(), project.id);
+  if (owned) return { error: owned };
+  const proof = { repo: cmd.repo, pr: cmd.pr, sha: cmd.sha, state: cmd.state, mergedAt };
+  const d = releaseDecision({ project, squads: loadConfig().squads, parent, proof: cmd.repo === undefined && cmd.pr === undefined && cmd.sha === undefined ? undefined : proof, tasks: load() });
+  return d.outcome === "refuse" ? { error: d.reason } : { d, project, parent };
+};
+// GitHub is asked itself, from the repo's own origin (never from the request or a card): fail closed on any doubt. The fetcher is replaceable for tests.
+// It gets { slug, pr } (pr is a checked integer) and returns the parsed `gh pr view --json` object, or throws.
+let mergeFetcher = async ({ slug, pr }) => {
+  const r = await exec("gh", ["pr", "view", String(pr), "-R", slug, "--json", "state,mergeCommit,mergedAt,baseRefName"], { timeout: 30000 });
+  if (r.code !== 0) throw new Error(`gh pr view failed (exit ${r.code})`);
+  return JSON.parse(r.stdout);
+};
+export const setMergeFetcher = (fn) => { mergeFetcher = fn; };
+async function verifyOnGitHub(cmd, project) {
+  const remote = await exec("git", ["-C", cmd.repo, "remote", "get-url", "origin"], { timeout: 10000 }).catch(() => ({ code: 1, stdout: "" }));
+  const slug = remote.code === 0 ? githubSlug(remote.stdout) : null;
+  if (!slug) return { error: "the repo has no GitHub origin remote that can be read" };
+  try { const ok = verifyMerge(await mergeFetcher({ slug, pr: cmd.pr }), { sha: cmd.sha, branch: project.branch }); return ok.error ? ok : { ...ok, slug }; }
+  catch (e) { return { error: `could not check the PR on GitHub (${String(e?.message ?? e).split("\n")[0].slice(0, 100)})` }; }
+}
+// Re-reads the card. A guarded write (own=false) is skipped when the hand-off is already finished (started, or a terminal outcome) or another request
+// has an attempt in flight: a stale or losing request must never rewrite the winner's evidence. own=true is for the request that recorded the attempt.
+const releaseFinal = (x) => x.started === true || x.evidence?.outcome === "started" || x.evidence?.outcome === "launch-unknown";
+const patchRelease = (id, fn, { own = false, guarded = true } = {}) => {
+  const cur = load().find((t) => t.id === id);
+  if (!cur) return;
+  const x = cur.release ?? {};
+  if (guarded && (releaseFinal(x) || (!own && x.attempt))) return;
+  setShared(KEY, update(load(), id, { release: fn(x) }).tasks);
+};
+const clip = (t) => String(t ?? "").slice(0, 160);
+export async function releaseHandoff(cmd) {
+  let r = releaseCheck(cmd);
+  if (r.error) return `error: ${r.error}`;
+  const handed = (d) => `ok: already handed off by ${d.child}`;
+  if (r.d.outcome === "none") return r.d.child ? handed(r.d) : `ok: no release squad for ${r.project.name}`;
+  // Check 1, before anything is created. No await between the second check below and the save, so the key stays unique.
+  let v = await verifyOnGitHub(cmd, r.project);
+  if (v.error) return `error: ${v.error}`;
+  r = releaseCheck(cmd, v.mergedAt);
+  if (r.error) return `error: ${r.error}`;
+  if (r.d.outcome === "none") return handed(r.d);
+  const actor = terminalName(loadRuns(), String(cmd.from ?? "")) || "unknown"; // a claimed terminal, not a verified identity
+  const verified = (x) => ({ slug: x.slug, baseRefName: x.baseRefName, mergeCommit: x.mergeCommit, mergedAt: x.mergedAt, checkedAt: Date.now() });
+  let child = r.d.child;
+  if (r.d.outcome === "create") {
+    const title = `Release ${String(cmd.repo).split("/").filter(Boolean).pop()} #${cmd.pr}`;
+    const desc = `Repo: ${cmd.repo}\nPR: #${cmd.pr}\nMerge SHA: ${cmd.sha}\nMerged at: ${v.mergedAt}\nParent: ${r.parent.id}`;
+    // The record only this op writes. Phase prepare-watch: a promote or deploy is never part of it; approvals and checks are not known here.
+    const evidence = { verified: verified(v), phase: "prepare-watch", env: "none", actor, approvals: "none", checks: "unknown", outcome: "pending" };
+    try {
+      const made = add(load(), { title, desc, column: "todo", project: r.project.id, parent: r.parent.id });
+      if (made.error) return `error: ${made.error}`;
+      const keyed = update(made.tasks, made.task.id, { release: { key: r.d.key, started: false, evidence } });
+      setShared(KEY, keyed.tasks);
+      child = made.task.id;
+    } catch (e) { return `error: could not save the release card: ${String(e?.message ?? e)}`; }
+  }
+  // SEC-2: judge again right before the process is made (the project, the repo, the squad and the merge may have changed since).
+  v = await verifyOnGitHub(cmd, r.project); // Check 2
+  const refuse = (why) => { patchRelease(child, (x) => ({ ...x, evidence: { ...x.evidence, outcome: "refused", reason: clip(why) } })); return `error: ${why}`; };
+  if (v.error) return refuse(v.error);
+  r = releaseCheck(cmd, v.mergedAt);
+  if (r.error) return refuse(r.error);
+  if (r.d.outcome === "none") return handed(r.d);
+  if (r.d.outcome !== "start") return refuse("release card is not ready to start");
+  if (r.project.branch !== v.baseRefName) return refuse("the project's base branch changed while GitHub was checked");
+  patchRelease(child, (x) => ({ ...x, evidence: { ...x.evidence, verified: verified(v) } }));
+  const squadId = r.project.release_squad;
+  let attempted = false;
+  // The hook runs at the process boundary, after every await of the launch preparation: it judges the CURRENT project, repo, squad and key,
+  // and durably records the attempt BEFORE the first process exists. Any later failure leaves "launch result unknown", never a blind retry.
+  const atLaunch = () => {
+    const now = releaseCheck(cmd, v.mergedAt);
+    if (now.error) return now.error;
+    if (now.d.outcome !== "start" || now.d.child !== child) return "the release hand-off changed while the launch was prepared";
+    // The branch is compared with the one GitHub VERIFIED (v.baseRefName), not with a value read after the await.
+    if (now.project.release_squad !== squadId || now.project.branch !== v.baseRefName) return "the project's release squad or base branch changed while the launch was prepared";
+    patchRelease(child, (x) => ({ ...x, attempt: { at: Date.now() } }), { guarded: false });
+    attempted = true;
+    return null;
+  };
+  // A coordinator that is gone (a stale Drover) is dropped: the run starts with no report-to instead of failing. It needs no queue binding.
+  const from = typeof cmd.from === "string" && panes().some((x) => x.terminal === cmd.from) ? cmd.from : "";
+  const reply = await startFromAgent({ op: "start", task: child, runner: squadId, from }, { atLaunch });
+  const run = /^ok: (R-\S+)/.exec(reply)?.[1];
+  if (!run) {
+    patchRelease(child, (x) => ({ ...x, evidence: { ...x.evidence, outcome: attempted ? "launch-unknown" : "refused", reason: clip(reply.replace(/^error: /, "")) } }), { own: attempted });
+    return reply;
+  }
+  patchRelease(child, ({ attempt, ...x }) => ({ ...x, started: true, run, evidence: { ...x.evidence, outcome: "started" } }), { guarded: false });
+  return `ok: ${child} release started ${run}`;
 }
 
 // What a card looks like on screen: a change to any of these moves or re-sorts it.
