@@ -52,7 +52,7 @@ export default class Room extends View {
     if (!id || this.resumeBusy) return;
     this.resumeBusy = id;
     cx.spawn(async (cx) => {
-      try { await resumeSquad(id); } finally { this.resumeBusy = null; cx.notify(); }
+      try { await resumeSquad(id, { focus: true }); } finally { this.resumeBusy = null; cx.notify(); }
     });
     cx.notify();
   }

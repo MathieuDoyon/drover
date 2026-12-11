@@ -34,7 +34,7 @@ export default class Needs extends View {
   // Button handlers: the click stops at the button (the row click would open the card).
   // `c` is the click's own context: valid for this call only. Work that awaits runs in c.spawn, and only the context it hands over (acx) is used after an await.
   act(c, f) { c.stop_propagation(); f(c); c.notify(); }
-  resume(id, c) { c.spawn(async (acx) => { try { await resumeSquad(id); } finally { acx.notify(); } }); } // resumeSquad refuses and notifies by itself
+  resume(id, c) { c.spawn(async (acx) => { try { await resumeSquad(id, { focus: true }); } finally { acx.notify(); } }); } // resumeSquad refuses and notifies by itself
   send(address, task, reason, c) { this.sendFor = null; c.spawn(async (acx) => { try { await sendHelp(address, task, reason); } finally { acx.notify(); } }); }
 
   render() {

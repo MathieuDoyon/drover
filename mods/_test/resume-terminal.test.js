@@ -104,6 +104,19 @@ test("with spaceName the first terminal of a resumed run opens its own space (sp
   assert.equal(r.space, "sp-new");
 });
 
+test("a resumed tab and a resumed space both open in the background (--focus false)", async () => {
+  for (const o of [{}, { space: null, spaceName: "T-1 Card" }]) {
+    sim.calls.length = 0;
+    await go(o);
+    const open = sim.calls.find(([op]) => op === "tab.new" || op === "space.new");
+    assert.equal(open[1][open[1].indexOf("--focus") + 1], "false", `${open[0]} has --focus false`);
+    sim.calls.length = 0;
+    await go({ ...o, focus: true }); // the person's own Resume click
+    const shown = sim.calls.find(([op]) => op === "tab.new" || op === "space.new");
+    assert.equal(shown[1].includes("--focus"), false, `${shown[0]} follows focus on a click`);
+  }
+});
+
 test("the env wrapper still launches the agent when it has an env file", async () => {
   host.readTextFile = async (p) => (p.endsWith("/agents/lead.json") ? "{}" : null);
   const r = await go();

@@ -335,7 +335,7 @@ test("assignee: card added, then launch(task, runner, {worktree, reportTo}); clo
   await save(e); await l.reached;
   assert.equal(tasks().length, 1);
   assert.equal(l.calls.length, 1);
-  assert.deepEqual(l.calls[0], [tasks()[0], runner, { worktree: true, reportTo: null }]);
+  assert.deepEqual(l.calls[0], [tasks()[0], runner, { worktree: true, reportTo: null, focus: true }]);
   assert.equal(closes(), 0);
   assert.equal(e.starting, true);
   save(e); // double submit while launching
@@ -350,7 +350,7 @@ test("assignee: no last pick means no worktree", async () => {
   const e = open(); e.assignee = runner;
   const l = e.launch = fakeLaunch(); l.open();
   await save(e); await flush();
-  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null });
+  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null, focus: true });
 });
 
 // Card 6: the same precedence as the start dialog: last used > Drover Config default > built-in. Report goes to the live Drover, as the Picker does.
@@ -366,7 +366,7 @@ test("assignee: configured default_worktree and default_report apply when nothin
   const e = open(); e.assignee = runner;
   const l = e.launch = fakeLaunch(); l.open();
   await save(e); await flush();
-  assert.deepEqual(l.calls[0][2], { worktree: true, reportTo: "t9" });
+  assert.deepEqual(l.calls[0][2], { worktree: true, reportTo: "t9", focus: true });
 });
 
 test("assignee: report default with no Drover on screen reports to nobody", async () => {
@@ -375,7 +375,7 @@ test("assignee: report default with no Drover on screen reports to nobody", asyn
   const e = open(); e.assignee = runner;
   const l = e.launch = fakeLaunch(); l.open();
   await save(e); await flush();
-  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null });
+  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null, focus: true });
 });
 
 test("assignee: what was used last beats the configured defaults, field by field", async () => {
@@ -385,7 +385,7 @@ test("assignee: what was used last beats the configured defaults, field by field
   const e = open(); e.assignee = runner;
   const l = e.launch = fakeLaunch(); l.open();
   await save(e); await flush();
-  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null });
+  assert.deepEqual(l.calls[0][2], { worktree: false, reportTo: null, focus: true });
 });
 
 // Round 2: a report-enabled launch is silent in launch(), so Create must show the error itself (as the Picker does).
@@ -421,7 +421,7 @@ test("assignee: cold inherited default_worktree and default_report (mod.json) ap
   await drain(); // a negative: a bounded drain
   assert.equal(l.calls.length, 0, "no launch while the settings read is pending");
   release(); await flush();
-  assert.deepEqual(l.calls[0][2], { worktree: true, reportTo: "t9" });
+  assert.deepEqual(l.calls[0][2], { worktree: true, reportTo: "t9", focus: true });
 });
 
 test("send with a note: cold inherited default_worktree applies too", async () => {
@@ -483,7 +483,7 @@ test("agent mode: Create launches once with (null, agent, {project, create}), ad
   const e = openAgent(); e.project = "P-1";
   const l = e.launch = fakeLaunch();
   await save(e); await l.reached;
-  assert.deepEqual(l.calls[0], [null, agent, { project: "P-1", create: "Create a P1 bug card" }]);
+  assert.deepEqual(l.calls[0], [null, agent, { project: "P-1", create: "Create a P1 bug card", focus: true }]);
   assert.equal(tasks().length, 0);
   assert.equal(closes(), 0);
   assert.equal(e.starting, true);

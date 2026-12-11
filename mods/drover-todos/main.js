@@ -760,7 +760,7 @@ export class Editor {
       await this.pending;
       const request = this.prompt.value(); // after a pending paste: the final text
       if (!canCreateAgent(request)) { this.submitting = false; this.starting = false; acx.notify(); return; }
-      const run = await this.launch(null, { kind: "agent", id: this.runner }, { project: this.project, create: request });
+      const run = await this.launch(null, { kind: "agent", id: this.runner }, { project: this.project, create: request, focus: true });
       this.starting = false;
       if (run?.error) { this.error = run.error; this.submitting = false; acx.notify(); return; }
       this.pasted = (this.pasted ?? []).filter((f) => !request.includes(f)); // the agent may read these: keep them
@@ -843,7 +843,7 @@ export class Editor {
     const c = claim(load(), task.id, undefined, undefined, this.aliveSet());
     if (c.error) throw new Error(c.error);
     save(c);
-    const run = await this.launch(c.task, choice, { ...(await startOptions()), note }).catch((e) => ({ error: String(e?.message ?? e) }));
+    const run = await this.launch(c.task, choice, { ...(await startOptions()), note, focus: true }).catch((e) => ({ error: String(e?.message ?? e) }));
     if (run?.error) save(release(load(), task.id, c.prev));
     else { this.assignee = normAssignee(load().find((x) => x.id === task.id)?.assignee); cx?.notify?.(); } // launch() may have made the squad the assignee: show it
     return run;
@@ -1038,7 +1038,7 @@ export class Editor {
       // Stay open until launch ends: a closed overlay cancels the spawn.
       if (assignee) {
         const opts = await startOptions();
-        const run = await this.launch(this.created, assignee, opts);
+        const run = await this.launch(this.created, assignee, { ...opts, focus: true });
         // launch() stays silent when it reports to a coordinator (the CLI gets the error): show it here, as the Picker does.
         if (run?.error && opts.reportTo) notify({ title: `${this.created.id} not started`, body: run.error, level: "error" });
         if (run?.error) save(release(load(), this.created.id, this.prev));

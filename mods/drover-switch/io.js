@@ -467,6 +467,7 @@ async function discoverSessions(runId, pending) {
   }));
 }
 
+const bgArgs = (focus) => (focus ? [] : ["--focus", "false"]);
 async function herdr(args) {
   let out = null;
   try { out = JSON.parse((await exec("herdr-app", ["do", ...args])).stdout); } catch {}
@@ -582,7 +583,8 @@ async function loadLessons(runProj, agentIds) {
 }
 
 // gate: a start that already asked startGate() (drover start does, before its claim) passes the answer, so it is neither asked nor noticed twice.
-export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked } = {}) {
+// focus: the person clicked Start in the UI, so Herdr follows to the new tab. Default: open in the background (CLI, queue, agents).
+export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked, focus = false } = {}) {
   const label = task?.id ?? "Run";
   try {
     const owned = ownerError(loadProjects(), task?.project ?? project);
@@ -625,8 +627,8 @@ export async function launch(task, runner, { worktree, reportTo, project, create
       // Env file present: the wrapper runs the agent. A wrapper failure exits non-zero and the plain agent never starts.
       const args = ["--argv", JSON.stringify(launchArgv(agent.id, cmd, ENV_WRAPPER(), await hasAgentEnv(agent.id))), "--task", prompt];
       const out = wt && !terminals.length
-        ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...args])
-        : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...args]);
+        ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args])
+        : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...bgArgs(focus), ...args]);
       if (out.space) space = out.space;
       terminals.push(terminalRecord(out.terminal, agent, Date.now(), undefined, { session, kind, cwd }));
       if (session) await labelSession(out.terminal, session);
@@ -891,8 +893,8 @@ export async function resumeTerminal(run, terminal, o) {
       if (why) return { error: `${who}: ${why}`, killed, cancelled: true };
       o.intent?.(); // written before the open is issued
       out = o.spaceName
-        ? await herdr(["space.new", "--name", o.spaceName, ...(o.cwd ? ["--folder", o.cwd] : []), "--tab", o.name, ...args])
-        : await herdr(["tab.new", "--name", o.name, ...(o.space ? ["--space", o.space] : []), ...(o.cwd ? ["--folder", o.cwd] : []), ...args]);
+        ? await herdr(["space.new", "--name", o.spaceName, ...(o.cwd ? ["--folder", o.cwd] : []), "--tab", o.name, ...bgArgs(o.focus), ...args])
+        : await herdr(["tab.new", "--name", o.name, ...(o.space ? ["--space", o.space] : []), ...(o.cwd ? ["--folder", o.cwd] : []), ...bgArgs(o.focus), ...args]);
     } catch (e) { errors.push(`${cand.source}: ${String(e?.message ?? e)}`); continue; } // nothing opened
     const address = out.terminal;
     if (o.onOpen?.(address) === false) return undo(address, "its ownership could not be recorded (the attempt was replaced)"); // before any await after the open
@@ -942,7 +944,7 @@ const short = (role) => String(role ?? "").split(/[.:(]/)[0].trim();
 // map and what changed, then the members are parked. The new run is saved only at the very end; anything failing before that kills
 // ONLY this attempt's terminals, releases the claim (only with this attempt's token) and leaves the old run untouched.
 // ref: a run id (R-…) or a card id (T-…, its newest run). Returns { run } or { error }.
-export async function resumeSquad(ref, { quiet = false } = {}) {
+export async function resumeSquad(ref, { quiet = false, focus = false } = {}) {
   ref = String(ref ?? "");
   const gate = await startGate(); // reopening a gone squad starts new processes: held like any start, before the claim (T-MWO2HEU32E4)
   const all = loadRuns();
@@ -1043,7 +1045,7 @@ export async function resumeSquad(ref, { quiet = false } = {}) {
       let marker = null;
       if (t.kind === "codex") { marker = newUuid().replace(/-/g, ""); prompt = `${prompt}\n\n${sessionMarker(marker)}`; } // lets discovery find a new rollout
       const name = `${task.id} ${t.role === "leader" ? t.name : short(t.role)}`.slice(0, 40);
-      const r = use(await resumeTerminal(run, t, { cwd: folderOf(t), prompt, token: a.token, name, ...(space ? { space } : { spaceName: `${task.id} ${task.title}`.slice(0, 40) }), check: stop, onOpen, intent, beat, gated: true }));
+      const r = use(await resumeTerminal(run, t, { cwd: folderOf(t), prompt, token: a.token, name, ...(space ? { space } : { spaceName: `${task.id} ${task.title}`.slice(0, 40) }), check: stop, onOpen, intent, beat, gated: true, focus }));
       if (r.space) space = r.space;
       if (t.kind === "claude" && t.session) await labelSession(r.address, t.session); // Reader reads this label; Codex is labeled by discovery below
       if (marker) pending.push({ address: r.address, token: marker, source: t.session });
@@ -1213,12 +1215,12 @@ export async function startFromSquads(kind, id, projectId) {
     notify({ title: `${project.name} has no repo path`, body: `Opened in the current folder. Set the repo path in Projects.`, level: "info" });
   }
   const bind = project && kind === "agent" && id === "drover" ? project.id : null;
-  if (!bind) return launch(null, { kind, id }, { folder });
+  if (!bind) return launch(null, { kind, id }, { folder, focus: true });
   const guard = startGuard({ tasks: load(), runs: loadRuns(), projects: loadProjects(), binding: shared(BIND_KEY) ?? {}, ...liveState() }, { runner: id, project: bind });
   if (guard.error) { notify({ title: "Drover not started", body: guard.error, level: "error" }); return { error: guard.error }; }
   const setBinding = (v) => setShared(BIND_KEY, { ...(shared(BIND_KEY) ?? {}), [bind]: v });
   setBinding(Date.now()); // before the first await, like startFromAgent
-  try { return await launch(null, { kind, id }, { project: bind, folder }); } finally { setBinding(undefined); }
+  try { return await launch(null, { kind, id }, { project: bind, folder, focus: true }); } finally { setBinding(undefined); }
 }
 
 export const openUrl = (url) => exec("open", [url]);

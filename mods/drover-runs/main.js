@@ -36,7 +36,7 @@ export default class Runs extends View {
   startResume(id, cx) {
     if (this.resumeBusy) return;
     this.resumeBusy = id;
-    cx.spawn(async (cx) => { try { await resumeSquad(id); } finally { this.resumeBusy = null; this.refreshNow(); cx.notify(); } });
+    cx.spawn(async (cx) => { try { await resumeSquad(id, { focus: true }); } finally { this.resumeBusy = null; this.refreshNow(); cx.notify(); } });
     cx.notify();
   }
 

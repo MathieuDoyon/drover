@@ -407,7 +407,7 @@ class Picker {
     const reportTo = report ? this.droverAt() : null;
     cx.notify();
     cx.spawn(async () => {
-      const run = await launch(task, runner, { worktree, reportTo });
+      const run = await launch(task, runner, { worktree, reportTo, focus: true });
       // launch stays silent when reportTo is set (the CLI gets the error): the picker shows it.
       if (run.error && reportTo) notify({ title: `${task.id} not started`, body: run.error, level: "error" });
       else if (reportTo) {
