@@ -24,7 +24,7 @@ import { exportName } from "./herd-share.js";
 import { createLock, lockKey } from "./accept.js";
 import { linkedRun } from "./taskrun.js";
 import { classifyChecks, reviewOf, proofPathOf, buildEvidence, ghCall, ghProblem, repoOfUrl, ENV_BIN } from "./evidence.js";
-import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, maxRuns, keptRuns, pruneRuns } from "./runs.js";
+import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, maxRuns, keptRuns, pruneRuns } from "./runs.js";
 
 export const load = () => list(shared(KEY));
 
@@ -313,7 +313,7 @@ export function runsWorld({ resume = false } = {}) {
 }
 // What the Jump palette reads, once per refresh (never in render): every card (local + the already loaded remote cache: no watch, no probe), projects, runs, agents AND terminals.
 export function jumpWorld() {
-  return { tasks: loadMerged().tasks, projects: loadProjects(), runs: loadRuns(), agents: agents(), terminals: terminals() };
+  return { tasks: loadMerged().tasks, projects: loadProjects(), runs: loadRuns(), agents: agents(), terminals: terminals(), panes: panes(), spaces: spaces() };
 }
 // A screen's Needs-you cache: refreshed once now and every second by its own timer (live agent status has no event), repainting only when the result changed.
 // gate(): the screen's switch (false: no refresh, no remote read). remote: this screen also keeps the remote boards fresh (a mod copy may be the only one open).
@@ -1754,7 +1754,34 @@ export function observeEnded(now = Date.now()) {
   const cards = load(), freed = freeEndedRuns(cards, next, alive); // a finished run's agent must not keep its card out of the queue
   if (freed !== cards) setShared(KEY, freed);
   reapOrphans(next, alive); // background: the stamps are written before its first await
+  rebindResumed(alive); // background
   return next !== runs;
+}
+
+// #157: a resumed Drover has a new address but keeps its session, and Herdr's revive.session label names it. For each Drover
+// terminal whose address is gone, look the live terminal up by that label; one live match that no run owns takes over the old
+// address everywhere (its run, every reportTo, every wakeup target). A failed lookup changes nothing and is retried later.
+const rebindLooked = new Map();
+const REBIND_RETRY_MS = 30000, REBIND_MAX = 5;
+async function rebindResumed(alive) {
+  const now = Date.now();
+  // Least recently looked-up first (never looked up = first, newest run first among those): dead history never starves an older resumed Drover.
+  const seen = (d) => rebindLooked.get(d.address) ?? 0;
+  const todo = staleDrovers(loadRuns(), alive).filter((d) => seen(d) + REBIND_RETRY_MS <= now).sort((a, b) => seen(a) - seen(b)).slice(0, REBIND_MAX);
+  for (const d of todo) {
+    rebindLooked.set(d.address, now);
+    try {
+      const r = await hc(["ls", "--label", `revive.session=${d.session}`, "--json"]);
+      if (r.code !== 0) continue;
+      const found = (JSON.parse(r.stdout).terminals ?? []).map((t) => t.address).filter((a) => alive.has(a));
+      const owned = new Set(loadRuns().flatMap((x) => (x.terminals ?? []).map((m) => m.address)));
+      const fresh = found.filter((a) => !owned.has(a));
+      if (fresh.length !== 1) continue;
+      const runs = loadRuns(), wakes = loadWakes(), out = rebindDrover(runs, wakes, d.address, fresh[0]);
+      if (out.runs !== runs) setShared(RUNS_KEY, out.runs);
+      if (out.wakes !== wakes) setShared(WAKE_KEY, out.wakes);
+    } catch { /* best effort: the next tick retries */ }
+  }
 }
 
 // A closed space or leader tab leaves its parked workers (no pane) running: kill each, then stamp `reaped` so it

@@ -678,3 +678,31 @@ test("markEnded: a line on an already-ended run is dropped on the next pass", ()
   assert.equal("line" in out[0], false);
   assert.equal(out[0].ended, 50, "the end time is not restamped");
 });
+
+// #157: a resumed Drover gets a new terminal address; its run, every reportTo and every wakeup target follow it.
+import { rebindDrover, staleDrovers } from "./runs.js";
+const SID = "11111111-2222-3333-4444-555555555555";
+test("rebindDrover: moves the Drover's terminal, reportTo of its squads and wake targets; clears the false end", () => {
+  const runs = [
+    { id: "R-d", started: 1, ended: 5, terminals: [{ address: "t1y6", agent: "drover", session: SID, started: 1, ended: 5 }] },
+    { id: "R-s", started: 2, reportTo: "t1y6", terminals: [{ address: "t9", agent: "wrangler" }] },
+    { id: "R-o", started: 3, reportTo: "t1xf", terminals: [{ address: "t1xf", agent: "drover" }] },
+  ];
+  const wakes = [{ id: "W-1", target: "t1y6" }, { id: "W-2", target: "T-X" }];
+  const r = rebindDrover(runs, wakes, "t1y6", "t1yt");
+  assert.equal(r.runs[0].terminals[0].address, "t1yt");
+  assert.equal(r.runs[0].terminals[0].ended, undefined);
+  assert.equal(r.runs[0].ended, undefined);
+  assert.equal(r.runs[1].reportTo, "t1yt");
+  assert.equal(r.runs[2], runs[2]);
+  assert.deepEqual(r.wakes.map((w) => w.target), ["t1yt", "T-X"]);
+  assert.equal(rebindDrover(runs, wakes, "t0", "t1").runs, runs);
+});
+test("staleDrovers: Drover terminals with a session id whose address is gone, newest run first", () => {
+  const runs = [
+    { id: "a", started: 1, terminals: [{ address: "t1", agent: "drover", session: SID }] },
+    { id: "b", started: 9, terminals: [{ address: "t2", agent: "drover", session: SID }, { address: "t3", agent: "wrangler", session: SID }] },
+    { id: "c", started: 5, terminals: [{ address: "t4", agent: "drover" }, { address: "t5", agent: "drover", session: SID }] },
+  ];
+  assert.deepEqual(staleDrovers(runs, new Set(["t5"])), [{ address: "t2", session: SID }, { address: "t1", session: SID }]);
+});

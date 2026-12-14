@@ -36,7 +36,7 @@ const keysOf = () => v.cache.get().results.map((x) => x.key);
 beforeEach(() => boot());
 
 test("typing filters the results and resets the selection to the first", () => {
-  assert.equal(keysOf().length, 5);
+  assert.equal(keysOf().length, 6); // 3 cards, 2 projects, 1 terminal (t7)
   v.key(K("down"), cx);
   type("fix");
   assert.deepEqual(keysOf(), ["card:T-1", "card:T-2"]);

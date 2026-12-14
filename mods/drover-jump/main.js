@@ -7,7 +7,7 @@ import { props, closeOverlay, setShared, run, theme, spaces, panes } from "herdr
 import { jumpWorld, edit, sidebarSpace } from "./io.js";
 import { createJumpCache, jumpTarget, firstKey, keepKey, moveKey, projectFilter, projectPage, queryResetKey } from "./jump.js";
 
-const KIND = { card: "Card", run: "Run", project: "Project" };
+const KIND = { card: "Card", run: "Run", project: "Project", terminal: "Terminal" };
 
 export default class Jump extends View {
   init(_props, cx) {
@@ -23,7 +23,7 @@ export default class Jump extends View {
     this.sel = firstKey(this.cache.get().results);
     cx.timer.every(1000, (cx) => { if (this.done) return; if (this.cache.refresh()) { this.sel = keepKey(this.cache.get().results, this.sel); this.reveal(); cx.notify(); } });
     this.handle = cx.focus_handle();
-    this.input = InputState.new({ placeholder: "Jump to a card, run or project…" });
+    this.input = InputState.new({ placeholder: "Jump to a card, run, project or terminal address…" });
     this.input.on("change", (_e, cx) => { this.cache.setQuery(this.input.value()); this.sel = firstKey(this.cache.get().results); this.reveal(); cx.notify(); });
     this.input.on("focus", () => { this.typing = true; });
     this.input.on("blur", () => { this.typing = false; });
@@ -72,7 +72,11 @@ export default class Jump extends View {
   }
 
   go(t) {
-    if (t.type === "focus") run(t.command, { terminal: t.terminal });
+    if (t.type === "focus") {
+      if (t.space) run("space.select", { id: t.space });
+      if (t.tab) run("tab.select", { id: t.tab });
+      run(t.command, { terminal: t.terminal });
+    }
     else if (t.type === "edit") edit(t.id, undefined, undefined, undefined, undefined, t.task ?? undefined);
     else if (t.type === "runs") this.openRuns();
     else if (t.type === "project") {

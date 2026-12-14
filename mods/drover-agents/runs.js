@@ -637,6 +637,38 @@ export function droverTerminal(runs, onScreen) {
   return live.reduce((best, x) => (!best || (x.r.started ?? 0) > (best.r.started ?? 0) ? x : best), null)?.t.address ?? null;
 }
 
+// A resumed Drover gets a new terminal address (#157). Drover terminals recorded with a session id whose address is not alive,
+// newest run first: the sweep looks each session up by its revive.session label. Pure.
+export function staleDrovers(runs, alive) {
+  const out = [];
+  for (const r of [...runs].sort((a, b) => (b.started ?? 0) - (a.started ?? 0)))
+    for (const m of r.terminals ?? []) if (m.agent === "drover" && UUID.test(String(m.session)) && !alive.has(m.address)) out.push({ address: m.address, session: m.session });
+  return out;
+}
+
+// Moves a Drover from its old address to its new one: its own terminal record (a false "ended" stamp goes), the reportTo of every
+// run, and every wakeup target. Returns the same arrays when nothing mentions `from`. Pure.
+export function rebindDrover(runs, wakes, from, to) {
+  if (!from || !to || from === to) return { runs, wakes };
+  const own = (r) => (r.terminals ?? []).some((m) => m.agent === "drover" && m.address === from);
+  const nr = runs.map((r) => {
+    if (!own(r) && r.reportTo !== from) return r;
+    let out = r.reportTo === from ? { ...r, reportTo: to } : r;
+    if (own(r)) {
+      const terminals = out.terminals.map((m) => {
+        if (m.agent !== "drover" || m.address !== from) return m;
+        const { ended, ...rest } = m;
+        return { ...rest, address: to };
+      });
+      const { ended, ...rest } = out;
+      out = { ...rest, terminals };
+    }
+    return out;
+  });
+  const nw = wakes.some((w) => w.target === from) ? wakes.map((w) => (w.target === from ? { ...w, target: to } : w)) : wakes;
+  return { runs: nr.some((r, i) => r !== runs[i]) ? nr : runs, wakes: nw };
+}
+
 // Every Drover terminal on screen, newest run first (one entry for each address).
 // spaceOf(address) -> { id, name } | null: the space the terminal is shown in.
 export function droverChoices(runs, onScreen, spaceOf = () => null) {

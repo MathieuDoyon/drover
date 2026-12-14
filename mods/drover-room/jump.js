@@ -16,9 +16,10 @@ const statusWord = (run, live, alive) => {
   return s === "stopped" ? "running" : s; // a live member that is neither working nor blocked is still running
 };
 
-// -> frozen [{ kind: "card" | "run" | "project", key, label, sub, lower }]: cards, then runs, then projects (the order a tie keeps).
+// -> frozen [{ kind: "card" | "run" | "project" | "terminal", key, label, sub, lower }]: cards, runs, projects, then terminals (the order a tie keeps).
 // live: Map address -> status (liveStatuses). alive: Set of terminal addresses. A done card is included (its column shows in `sub`).
-export function jumpIndex({ tasks = [], runs = [], projects = [], live = new Map(), alive = new Set() } = {}) {
+// terminals: the host's live terminals; panes + spaces say where each one is shown (a terminal with no pane is a parked sub-agent).
+export function jumpIndex({ tasks = [], runs = [], projects = [], live = new Map(), alive = new Set(), terminals = [], panes = [], spaces = [] } = {}) {
   const byId = new Map(tasks.filter((t) => !t.remote).map((t) => [t.id, t]));
   const out = [];
   for (const t of tasks) {
@@ -33,13 +34,29 @@ export function jumpIndex({ tasks = [], runs = [], projects = [], live = new Map
     out.push({ kind: "run", key: `run:${r.id}`, label: card?.title ?? r.title ?? r.task ?? r.id ?? "", sub, lower: lowerOf(card?.title ?? r.title, sub) });
   }
   for (const p of projects) out.push({ kind: "project", key: `project:${p.id}`, label: p.name ?? p.id ?? "", sub: p.id ?? "", lower: lowerOf(p.name, p.id) });
+  const members = new Map(runs.flatMap((r) => (r.terminals ?? []).map((m) => [m.address, { role: m.role, task: r.task }])));
+  for (const t of terminals) {
+    const where = paneWhere(t.address, panes, spaces), m = members.get(t.address);
+    const label = where?.paneName || t.name || t.program?.name || t.agent || t.address; // the pane's own name, then the program's display name
+    const sub = [t.address, where?.spaceName, where?.tabName, m?.role, m?.task].filter(Boolean).join(" · ");
+    out.push({ kind: "terminal", key: `terminal:${t.address}`, label, sub, lower: lowerOf(label, sub), address: String(t.address).toLowerCase() });
+  }
   return Object.freeze(out);
 }
 
-// Rank of one token: 0 = the label starts with it, 1 = a word of the label starts with it, 2 = it is somewhere in the haystack, null = no match.
+// Where a terminal is shown: { space, tab, paneName, spaceName, tabName } from its pane, else null.
+function paneWhere(address, panes, spaces) {
+  const pane = panes.find((p) => p.terminal === address), tab = pane?.tab;
+  if (!tab) return null;
+  const space = spaces.find((s) => s.tabs?.some((x) => x.id === tab));
+  return { space: space?.id ?? null, tab, paneName: pane.name, spaceName: space?.name, tabName: space?.tabs.find((x) => x.id === tab)?.name };
+}
+
+// Rank of one token: -1 = it is a terminal's whole address, 0 = the label or a terminal address starts with it, 1 = a word of the label starts with it, 2 = it is somewhere in the haystack, null = no match.
 function rankOf(item, token) {
   const label = String(item.label).toLowerCase();
-  if (label.startsWith(token)) return 0;
+  if (item.address === token) return -1;
+  if (label.startsWith(token) || item.address?.startsWith(token)) return 0;
   for (let i = label.indexOf(token); i >= 0; i = label.indexOf(token, i + 1)) if (!/[a-z0-9]/.test(label[i - 1] ?? " ")) return 1;
   return item.lower.includes(token) ? 2 : null;
 }
@@ -67,8 +84,8 @@ export function moveKey(results, sel, delta) {
   return results[Math.max(0, Math.min(results.length - 1, (i < 0 ? 0 : i) + delta))].key;
 }
 
-// What Enter does for a result, from the CURRENT snapshot (a card, run or project removed since the list was drawn gives null).
-// -> { type: "focus", command, terminal } | { type: "edit", id, task } | { type: "runs" } | { type: "project", id } | null
+// What Enter does for a result, from the CURRENT snapshot (a card, run, project or terminal gone since the list was drawn gives null).
+// -> { type: "focus", command, terminal, space?, tab? } | { type: "edit", id, task } | { type: "runs" } | { type: "project", id } | null
 export function jumpTarget(item, snap) {
   if (!item || !snap) return null;
   const id = item.key.slice(item.key.indexOf(":") + 1);
@@ -86,6 +103,12 @@ export function jumpTarget(item, snap) {
     return m ? { type: "focus", command: openCommand({ parked: m.parked, role: m.role }), terminal: m.address } : { type: "runs" };
   }
   if (item.kind === "project") return snap.projects.has(id) ? { type: "project", id } : null;
+  if (item.kind === "terminal") {
+    if (!snap.alive.has(id)) return null;
+    const at = snap.panes?.get(id);
+    if (!at) return { type: "focus", command: "terminal.peek", terminal: id }; // a sub-agent with no pane
+    return { type: "focus", command: snap.agentAddrs.has(id) ? "agent.focus" : "pane.focus", terminal: id, space: at.space, tab: at.tab };
+  }
   return null;
 }
 
@@ -97,7 +120,7 @@ export const projectPage = () => [["layout.show", { id: COLUMN }], ...showPage("
 export const QUERY_RESET = "drover.tasks.query-reset";
 export const queryResetKey = (space) => (space ? `${QUERY_RESET}:${space}` : QUERY_RESET);
 
-const EMPTY = Object.freeze({ index: Object.freeze([]), results: Object.freeze([]), query: "", snap: Object.freeze({ byCard: new Map(), runs: new Map(), projects: new Set(), agentAddrs: new Set(), alive: new Set() }) });
+const EMPTY = Object.freeze({ index: Object.freeze([]), results: Object.freeze([]), query: "", snap: Object.freeze({ byCard: new Map(), runs: new Map(), projects: new Set(), agentAddrs: new Set(), alive: new Set(), panes: new Map() }) });
 const signatureOf = (index) => index.map((x) => `${x.key}|${x.label}|${x.sub}`).join("\n");
 
 // read() returns { tasks, projects, runs, agents, terminals } (one read of each). refresh() recomputes (index, snapshot, results for the current
@@ -110,11 +133,11 @@ export function createJumpCache({ read }) {
     query: () => query,
     setQuery(q) { query = String(q ?? ""); value = { ...value, query, results: jumpFilter(value.index, query) }; },
     refresh() {
-      const { tasks = [], projects = [], runs = [], agents = [], terminals = [] } = read() ?? {};
+      const { tasks = [], projects = [], runs = [], agents = [], terminals = [], panes = [], spaces = [] } = read() ?? {};
       const alive = new Set(terminals.map((x) => x.address));
       const live = liveStatuses(agents, terminals);
-      const index = jumpIndex({ tasks, runs, projects, live, alive });
-      const snap = { byCard: new Map(tasks.map((t) => [cardKey(t), t])), runs: new Map(runs.map((r) => [r.id, r])), projects: new Set(projects.map((p) => p.id)), agentAddrs: new Set(agents.map((a) => a.address)), alive };
+      const index = jumpIndex({ tasks, runs, projects, live, alive, terminals, panes, spaces });
+      const snap = { byCard: new Map(tasks.map((t) => [cardKey(t), t])), runs: new Map(runs.map((r) => [r.id, r])), projects: new Set(projects.map((p) => p.id)), agentAddrs: new Set(agents.map((a) => a.address)), alive, panes: new Map(panes.filter((p) => p.terminal).map((p) => { const w = paneWhere(p.terminal, panes, spaces); return [p.terminal, { space: w?.space ?? null, tab: p.tab }]; })) };
       const next = signatureOf(index);
       const changed = next !== sig;
       sig = next;
