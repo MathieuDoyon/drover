@@ -5,35 +5,37 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, setShared, shared } from "herdr";
 import { RUNS_KEY, stopTargets, openCommand } from "./runs.js";
 import { STRIP_MAX } from "./runsview.js";
+import { EMPTY_TEXT, nextShow } from "./runspage.js";
 import { createRunsCache } from "./runscache.js";
 import { loadRuns, edit, observeEnded, modSettings, resumeSquad, cancelResume, recoverResume, runsWorld } from "./io.js";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
-import { gated } from "./ui.js";
+import { gated, showChip, sidebarButton } from "./ui.js";
 
 export default class Runs extends View {
   init(_props, cx) {
     this.confirm = null;
-    this.showEnded = false;
+    this.show = "today"; // the Show chip: today (active + ended today) | active | all
+    this.showEnded = true; // ended rows are drawn in the table, so their resume state is read
     this.resumeBusy = null;
     this.open = new Set(); // runs whose members and actions are expanded
     this.hover = null; // the table row under the pointer: its actions show
     this.copied = null; // the run whose worktree path was just copied
     this.stripAll = false; // false: the strip stops at STRIP_MAX cards ("+N more")
     this.query = "";
-    this.search = InputState.new({ placeholder: "Search ended runs: title, id, task" });
+    this.search = InputState.new({ placeholder: "Search ended runs" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value(); this.refreshNow(); cx.notify(); });
     bind({ shared, modSettings });
     this.started = false;
     this.stopped = false; // seen off since the last tick that was on
     // Everything render draws is derived HERE (init, a 1 s tick, after the screen's own saves), never in render: render reads this.cache.get() only.
-    this.cache = createRunsCache({ read: () => runsWorld({ resume: this.showEnded }), opts: () => ({ showEnded: this.showEnded, query: this.query, stripAll: this.stripAll }) });
+    this.cache = createRunsCache({ read: () => runsWorld({ resume: this.showEnded }), opts: () => ({ show: this.show, showEnded: this.showEnded, query: this.query, stripAll: this.stripAll }) });
     this.cache.refresh();
     // The 1 s tick: starts the screen when it is on (idempotent: also the off -> on transition, which observes again) and refreshes the cache; a repaint only when it changed.
     cx.timer.every(1000, (cx) => { this.ensureStarted(cx); if (this.started && isEnabled("drover-runs") && this.cache.refresh()) cx.notify(); });
     whenLoaded("drover-runs", cx, (cx) => this.ensureStarted(cx));
   }
 
-  forget(id) { setShared(RUNS_KEY, loadRuns().filter((x) => x.id !== id)); }
+  forget(id) { setShared(RUNS_KEY, loadRuns().filter((x) => x && x.id !== id)); }
 
   // After the screen's own save or toggle: derive again now, so the next render shows it without waiting for the tick.
   refreshNow() { this.cache.refresh(); }
@@ -74,7 +76,6 @@ export default class Runs extends View {
     const link = (id, text, action, fg = t.muted) => div().id(id).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(fg)
       .cursor_pointer().hover((s) => s.bg(t.raised).text_color(t.foreground)).on_click((_e, cx) => { action(cx); this.refreshNow(); cx.notify(); }).child(text);
     const toggle = (set, id) => { if (set.has(id)) set.delete(id); else set.add(id); };
-    const hue = (e) => (e.waiting && !e.attention ? t.dim : color[e.status]);
 
     const stopLink = (e) => link(`stop-${e.r.id}`, this.confirm === e.r.id ? "Click again to kill all" : "Stop", () => {
       if (this.confirm !== e.r.id) { this.confirm = e.r.id; return; }
@@ -107,80 +108,84 @@ export default class Runs extends View {
       .child(div().text_size(10.5).text_color(t.dim).truncate().child([e.r.id, `started ${e.startedText} ago`, e.task ? `column ${e.task.column}` : null, e.r.worktree?.branch].filter(Boolean).join(" · ")))
       .when(!onCard, (el) => el.child(actions(e)));
     const expand = (e) => (_ev, cx) => { toggle(this.open, e.r.id); this.copied = null; cx.notify(); };
-    const dot = (c, n = 8) => div().w(n).h(n).rounded(n / 2).flex_none().bg(c);
 
-    // ---- the attention strip: a card for each run that needs the person
-    const card = (e) => v_flex().id(`run-${e.r.id}`).flex_1().min_w(0).p(8).gap(4).rounded(8).bg(t.background).border_1().border_color(color[e.status])
-      .child(h_flex().gap(6).items_center().child(dot(color[e.status])).child(div().flex_1().truncate().text_size(11.5).font_semibold().text_color(color[e.status]).child(e.badge))
-        .child(div().text_size(11).text_color(t.dim).truncate().child(e.projectName ?? "")).child(div().text_size(11).text_color(t.dim).child(e.startedText)))
-      .child(div().id(`title-${e.r.id}`).truncate().text_size(12.5).font_semibold().cursor_pointer().on_click(expand(e)).child(e.title))
-      .when(Boolean(e.line), (el) => el.child(div().truncate().text_size(11).text_color(e.line.stale ? t.dim : t.muted).when(e.line.stale, (d) => d.opacity(0.5)).child(e.lineText)))
-      .when(tags(e).length > 0, (el) => el.child(h_flex().gap(4).children(tags(e))))
-      .child(actions(e))
-      .when(this.open.has(e.r.id), (el) => el.child(detail(e, { onCard: true })));
-    const chunks = []; for (let i = 0; i < m.strip.length; i += 3) chunks.push(m.strip.slice(i, i + 3));
-    const strip = v_flex().id("strip").p(8).gap(6).border_b_1().border_color(t.border)
-      .child(h_flex().gap(8).items_center().px(2)
-        .child(div().text_size(12).font_semibold().child("Needs you"))
-        .child(div().px(5).rounded(4).bg(t.raised).text_size(10.5).text_color(t.blocked).child(String(m.strip.length + m.more)))
-        .child(div().flex_1().text_size(11).text_color(t.dim).truncate().child("Blocked on a dialog, or stopped with a result to check"))
-        .when(m.more > 0, (el) => el.child(link("strip-more", `+${m.more} more`, () => { this.stripAll = true; }, t.foreground)))
-        .when(this.stripAll && m.strip.length > STRIP_MAX, (el) => el.child(link("strip-less", "Show fewer", () => { this.stripAll = false; }))))
-      .children(chunks.map((row, i) => h_flex().id(`strip-row-${i}`).gap(8).children([...row.map(card), ...Array.from({ length: 3 - row.length }, () => div().flex_1())])));
+    // ---- Needs you: a card for each run that needs the person; it keeps only Open room (the other actions are in the run's row)
+    const pg = v.page;
+    const card = (c) => v_flex().id(`run-${c.id}`).w(420).flex_none().p(12).px(14).gap(6).rounded(10).bg(t.raised).border_1().border_color(t.blocked)
+      .child(div().truncate().text_size(11).text_color(t.dim).font_family("JetBrains Mono").child(c.head))
+      .child(div().id(`title-${c.id}`).truncate().text_size(13).font_medium().child(c.title))
+      .child(h_flex().gap(8).items_center().text_size(12).text_color(t.muted)
+        .child(div().flex_1().min_w(0).truncate().child(c.sub))
+        .when(Boolean(c.space), (el) => el.child(div().id(`card-room-${c.id}`).px(10).py(4).flex_none().rounded(6).border_1().border_color(t.input).text_color(t.foreground).font_medium()
+          .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => run("space.select", { id: c.space })).child("Open room"))));
+    const strip = v_flex().id("strip").px(24).pt(16).gap(10)
+      .child(h_flex().gap(10).items_center()
+        .child(div().text_size(12).font_semibold().text_color(t.blocked).child(`NEEDS YOU · ${pg.strip.count}`))
+        .when(pg.strip.more > 0, (el) => el.child(link("strip-more", `+${pg.strip.more} more`, () => { this.stripAll = true; this.refreshNow(); }, t.foreground)))
+        .when(this.stripAll && pg.strip.count > STRIP_MAX, (el) => el.child(link("strip-less", "Show fewer", () => { this.stripAll = false; this.refreshNow(); }))))
+      .child(h_flex().gap(12).flex_wrap().children(pg.strip.cards.map(card)));
 
-    // ---- the table: every other run, one line each; hover or click shows the actions and the members
-    const tableRow = (e) => {
-      const open = this.open.has(e.r.id), hot = open || this.hover === e.r.id;
+    // ---- the table: every run (the Needs you ones too), one line each; hover or click shows the actions and the members
+    // The artboard's columns as percentages of the table area (13/30/15/10/20/12), then the ended-run actions at a fixed width; the table scrolls sideways below its minimum.
+    const W = { id: "13%", task: "30%", squad: "15%", state: "10%", line: "20%", started: "12%", end: 230 };
+    const cell = (w, el) => el.w(w).flex_none().min_w(0).px(12);
+    const tone = { working: t.working, asks: t.blocked, stopped: t.done, waiting: t.dim, ended: t.muted };
+    // Ended runs: Resume squad / Cancel resume / Recover, then Forget. The same controls as before, now in the run's action bar.
+    const endedActions = (e) => {
+      const { r, status, resume } = e;
+      return [
+        ...(status === "ended" && (this.resumeBusy === r.id || resume?.state === "live") ? [link(`resume-cancel-${r.id}`, "Cancel resume", () => cancelResume(r.id))] : []),
+        ...(status === "ended" && this.resumeBusy !== r.id && resume?.state === "needs-recovery" ? [
+          div().h(22).px(7).flex().items_center().text_size(11.5).text_color(t.blocked).child("Resume needs recovery"),
+          div().id(`resume-recover-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.foreground).cursor_pointer().hover((x) => x.bg(t.raised))
+            .on_click((_e, cx) => this.startRecover(r.id, true, cx)).child("Recover"),
+          div().id(`resume-abandon-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.muted).cursor_pointer().hover((x) => x.bg(t.raised))
+            .on_click((_e, cx) => this.startRecover(r.id, false, cx)).child("Cancel")] : []),
+        ...(status === "ended" && this.resumeBusy !== r.id && resume?.state === "none" && resume.can ? [div().id(`resume-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.muted)
+          .cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).on_click((_e, cx) => this.startResume(r.id, cx)).child("Resume squad")] : []),
+        link(`forget-${r.id}`, "Forget", () => this.forget(r.id)),
+      ];
+    };
+    const tableRow = (row) => {
+      const e = row.e, open = this.open.has(e.r.id), hot = open || this.hover === e.r.id, ended = e.status === "ended";
       // The hover sits on the container (row + action bar): the pointer moving down to the bar stays inside it.
-      return v_flex().id(`run-${e.r.id}`).on_hover((on, cx) => { if (on) this.hover = e.r.id; else if (this.hover === e.r.id) this.hover = null; cx.notify(); }).child(h_flex().id(`row-${e.r.id}`).h(30).px(8).gap(8).items_center().rounded(6).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(expand(e))
-        .child(dot(hue(e)))
-        .child(div().w(104).flex_none().truncate().text_size(10.5).text_color(t.dim).child(e.r.task ?? e.r.id))
-        .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().truncate().text_size(12.5).child(e.title)).children(tags(e)))
-        .child(div().w(110).flex_none().truncate().text_size(11).text_color(t.muted).child(e.projectName ?? ""))
-        .child(h_flex().w(70).flex_none().gap(3).items_center().children(e.dots.map((d) => dot(color[d.status] ?? t.idle, 7))))
-        .child(div().w(130).flex_none().truncate().text_size(11).text_color(hue(e)).child(e.badge))
-        .child(div().w(48).flex_none().text_size(11).text_color(t.dim).child(e.startedText)))
-        .when(hot && !open, (el) => el.child(h_flex().pl(120).pb(4).child(actions(e))))
+      return v_flex().id(`run-${e.r.id}`).on_hover((on, cx) => { if (on) this.hover = e.r.id; else if (this.hover === e.r.id) this.hover = null; cx.notify(); })
+        .child(h_flex().id(`row-${e.r.id}`).h(40).items_center().text_size(13).border_b_1().border_color(t.border).cursor_pointer().hover((x) => x.bg(t.hover)).on_click(expand(e))
+          .child(h_flex().flex_1().min_w(0).items_center()
+            .child(cell(W.id, div().truncate().text_size(12).text_color(t.muted).font_family("JetBrains Mono")).child(String(row.id ?? "")))
+            .child(cell(W.task, h_flex().gap(6).items_center()).child(div().truncate().child(String(row.task ?? ""))).children(tags(e)))
+            .child(cell(W.squad, div().truncate()).child(String(row.squad ?? "—")))
+            .child(cell(W.state, div().truncate().text_color(tone[row.tone] ?? t.muted)).child(ended ? String(row.state ?? "ended") : `● ${row.state ?? ""}`))
+            .child(cell(W.line, div().truncate().text_color(t.muted).when(Boolean(e.line?.stale), (d) => d.opacity(0.5))).child(String(row.line ?? "")))
+            .child(cell(W.started, div().truncate().text_color(t.muted)).child(String(row.started ?? "—"))))
+          // An ended run keeps its Resume squad / Recover / Forget in the row, always drawn (a hidden Resume would not be found). A live run leaves the cell empty.
+          .child(h_flex().w(W.end).flex_none().gap(2).items_center().justify_end().px(8).children(ended ? endedActions(e) : [])))
+        .when(hot && !open && !ended, (el) => el.child(h_flex().pl(12).pb(4).child(actions(e))))
         .when(open, (el) => el.child(detail(e)));
     };
-
-    // ---- ended runs: collapsed behind one button; a search narrows the 141
-    const endedRow = (e) => {
-      const { r, status, resume } = e;
-      return v_flex().id(`run-${r.id}`).child(h_flex().id(`row-${r.id}`).min_h(28).px(8).gap(8).items_center().rounded(6).hover((x) => x.bg(t.hover)).cursor_pointer().on_click(expand(e))
-        .child(dot(t.dim, 6))
-        .child(div().w(104).flex_none().truncate().text_size(10.5).text_color(t.dim).child(r.id))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(e.title))
-        .children(tags(e))
-        .child(div().text_size(11).text_color(t.dim).flex_none().child(`started ${e.startedText} ago`))
-        .when(status === "ended" && (this.resumeBusy === r.id || resume?.state === "live"), (el) => el.child(link(`resume-cancel-${r.id}`, "Cancel resume", () => cancelResume(r.id))))
-        .when(status === "ended" && this.resumeBusy !== r.id && resume?.state === "needs-recovery", (el) => el
-          .child(div().h(22).px(7).flex().items_center().text_size(11.5).text_color(t.blocked).child("Resume needs recovery"))
-          .child(div().id(`resume-recover-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.foreground).cursor_pointer().hover((x) => x.bg(t.raised))
-            .on_click((_e, cx) => this.startRecover(r.id, true, cx)).child("Recover"))
-          .child(div().id(`resume-abandon-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.muted).cursor_pointer().hover((x) => x.bg(t.raised))
-            .on_click((_e, cx) => this.startRecover(r.id, false, cx)).child("Cancel")))
-        .when(status === "ended" && this.resumeBusy !== r.id && resume?.state === "none" && resume.can, (el) => el.child(div().id(`resume-${r.id}`).h(22).px(7).flex().items_center().rounded(5).text_size(11.5).text_color(t.muted)
-          .cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).on_click((_e, cx) => this.startResume(r.id, cx)).child("Resume squad")))
-        .child(link(`forget-${r.id}`, "Forget", () => this.forget(r.id))))
-        .when(this.open.has(r.id), (el) => el.child(detail(e)));
-    };
-    const ended = v_flex().id("ended-section").border_t_1().border_color(t.border).p(8).gap(4)
-      .child(h_flex().gap(8).items_center()
-        .child(link("ended", this.showEnded ? `Hide ended (${m.ended.count})` : `Show ended (${m.ended.count})`, () => { this.showEnded = !this.showEnded; }))
-        .when(this.showEnded, (el) => el.child(Input.new(this.search).w(280).h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(11.5))
-          .child(div().flex_1().text_size(11).text_color(t.dim).child(m.ended.matches > m.ended.shown.length ? `showing ${m.ended.shown.length} newest of ${m.ended.matches}: search to narrow` : `${m.ended.matches} ended`))))
-      .children(m.ended.shown.map(endedRow))
-      .when(this.showEnded && m.ended.shown.length === 0, (el) => el.child(div().p(6).text_size(11.5).text_color(t.dim).child(this.query ? "No ended run matches." : "No ended runs.")));
+    const head = (w, text) => cell(w, div().text_size(12).text_color(t.muted).font_medium()).child(text);
 
     return v_flex().id("root").size_full().bg(t.surface).text_color(t.foreground)
-      .child(h_flex().h(36).px(12).gap(8).items_center().border_b_1().border_color(t.border)
-        .child(div().flex_1().text_size(13).font_semibold().child("Runs"))
-        .children(m.chips.map((c, i) => div().id(`slots-${i}`).h(22).px(8).flex().items_center().rounded(11).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(c.text))))
+      .child(h_flex().h(60).flex_none().px(24).gap(12).items_center().border_b_1().border_color(t.border)
+        .child(div().text_size(18).font_semibold().child("Runs"))
+        .child(div().id("header-count").text_size(12).text_color(t.muted).child(pg.header))
+        .children(m.chips.map((c, i) => div().id(`slots-${i}`).h(22).px(8).flex().items_center().rounded(11).border_1().border_color(t.border).text_size(11).text_color(t.muted).child(c.text)))
+        .child(div().flex_1())
+        .child(showChip(t, pg.chip, () => { this.show = nextShow(this.show); this.showEnded = this.show !== "active"; this.refreshNow(); }))
+        .child(Input.new(this.search).w(220).h(32).px(10).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(13))
+        .child(sidebarButton(t, "mods/drover-runs/icons/clipboard-list.svg")))
       .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar()
-        .when(m.strip.length > 0, (el) => el.child(strip))
-        .when(m.empty !== null && !m.strip.length, (el) => el.child(div().p(14).text_size(12).text_color(t.dim).child(m.empty === "no-active" ? "No active runs." : "No runs yet. Press ▶ on a task.")))
-        .when(m.rows.length > 0, (el) => el.child(v_flex().id("table").p(8).gap(1).children(m.rows.map(tableRow))))
-        .child(ended));
+        .when(pg.strip.count > 0, (el) => el.child(strip))
+        .when(pg.rows.length > 0, (el) => el.child(v_flex().id("table-wrap").px(24).pt(20).pb(20)
+          // The table scrolls sideways when the page is narrower than its columns: the header, the rows and the ended-run actions move together.
+          .child(v_flex().id("table-scroll").w_full().overflow_x_scrollbar()
+            .child(v_flex().id("table").w_full().min_w(1100)
+              .child(h_flex().h(28).items_center().border_b_1().border_color(t.border)
+                .child(h_flex().flex_1().min_w(0).items_center()
+                  .child(head(W.id, "Run")).child(head(W.task, "Task")).child(head(W.squad, "Squad")).child(head(W.state, "State")).child(head(W.line, "Line")).child(head(W.started, "Started")))
+                .child(div().w(W.end).flex_none()))
+              .children(pg.rows.map(tableRow))))
+          .when(pg.endedMore > 0, (x) => x.child(div().id("ended-more").pt(10).text_size(12).text_color(t.dim).child(`${pg.endedMore} older ended runs not shown: search to narrow.`)))))
+        .when(pg.empty !== null, (el) => el.child(div().id("empty").p(24).text_size(12.5).text_color(t.dim).child(EMPTY_TEXT[pg.empty]))));
   }
 }

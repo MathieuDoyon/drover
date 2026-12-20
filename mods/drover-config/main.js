@@ -6,12 +6,14 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, theme, props, closeOverlay } from "herdr";
 import { SCHEMA, validate } from "./config-schema.js";
 import { KEY, isOverride, setOverride, resetOverride, resolve } from "./config.js";
-import { modSettings, readKeys, setShortcut, builtinKeys, workFolderOffers, moveWorkFolder } from "./io.js";
+import { factoryRefresh, modSettings, readKeys, setShortcut, builtinKeys, workFolderOffers, moveWorkFolder } from "./io.js";
 import { confirmText, moveSummary } from "./workfolder.js";
 import { SHORTCUTS, status as keyStatus } from "./keys.js";
 import { toggle } from "./ui.js";
 import { createModel } from "./model.js";
 import { parseQuery } from "./query.js";
+import { parseUrl } from "./factory.js";
+import { createFactorySettings, DEFAULT_URL } from "./factory-settings.js";
 
 const model = createModel({ SCHEMA, validate, isOverride, setOverride, resetOverride, resolve, parseQuery });
 
@@ -30,7 +32,11 @@ const current = () => {
   return s !== null && typeof s === "object" && !Array.isArray(s) ? s : {};
 };
 const SHORTCUTS_TAB = "@shortcuts"; // a left-list entry that is not in the config SCHEMA: it edits keys.json, not drover.config
+const FACTORY_TAB = "@factory"; // "Squads & factory": the factory_url setting has its own page, not a row in General
 const idOf = (mod, key) => `${mod}/${key}`;
+const FACTORY_ID = idOf("drover-config", "factory_url");
+const hhmm = (at) => { const d = new Date(at); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export default class DroverConfig extends View {
   init(_props, cx) {
@@ -47,7 +53,13 @@ export default class DroverConfig extends View {
     this.confirm = null; // the project id whose move waits for the explicit Move click
     this.moveMsg = new Map(); // project id -> result or error text
     this.loadOffers();
+    this.fx = createFactorySettings({ parseUrl, refresh: factoryRefresh, saved: model.rows(current(), "drover-config").find((r) => r.key === "factory_url")?.value ?? "" });
+    this.fxInput = InputState.new({ placeholder: DEFAULT_URL });
+    this.fxInput.set_value(this.fx.view().url);
+    this.fxInput.on("change", (_e, cx) => { this.fx.setUrl(this.fxInput.value()); cx.notify(); });
+    this.fxInput.on("submit", (_e, cx) => { this.fxCheck(cx); }); // Enter checks
     for (const f of SCHEMA) {
+      if (idOf(f.mod, f.key) === FACTORY_ID) continue; // edited on the factory page
       if (f.type === "boolean" || f.type === "enum") continue; // an enum is picked with buttons, not typed
       const id = idOf(f.mod, f.key);
       const input = InputState.new({ placeholder: f.type === "list" ? (f.of ? f.of.join(", ") : "a, b, c") : "" });
@@ -98,6 +110,80 @@ export default class DroverConfig extends View {
         .when(this.confirm !== o.id, (el) => el.child(btn(`move-${o.id}`, "Move…", (_e, cx) => { this.confirm = o.id; cx.notify(); }, false)))
         .when(this.confirm === o.id, (el) => el.child(btn(`move-confirm-${o.id}`, "Move", () => { this.moveOffer(o); }, true))
           .child(btn(`move-cancel-${o.id}`, "Cancel", (_e, cx) => { this.confirm = null; cx.notify(); }, false))));
+  }
+
+  // Check: the only network step of this page, and it only refreshes the catalog cache (factoryRefresh). A url that found a factory is saved to
+  // drover.config, so it is the url the next open shows. The result is applied only if it still belongs to this url (the state machine's token).
+  // The event cx is used only inside the handler (the Checking repaint); the completion repaints through the live context cx.spawn gives the work.
+  fxCheck(cx) { return this.fxRun(cx, () => this.fx.check()); }
+  fxChoose(i, cx) { return this.fxRun(cx, () => this.fx.choose(i)); }
+  fxRun(cx, start) {
+    const done = start();
+    cx.notify();
+    return cx.spawn(async (acx) => {
+      await done;
+      this.fxSave();
+      acx.notify();
+    });
+  }
+
+  fxSave() {
+    const url = this.fx.view().saveUrl;
+    if (url === null || url === this.rowOf("drover-config", "factory_url").value) return;
+    const r = model.set(current(), "drover-config", "factory_url", url);
+    if (r.ok) setShared(KEY, r.shared);
+  }
+
+  // The Squads & factory page (artboard SettingsFactory): title, one URL field and Check, the parsed fields, the result line, the three fixed rules, the warning.
+  factoryPage(t) {
+    const v = this.fx.view();
+    const tile = (id, name, value) => v_flex().id(id).flex_1().min_w(0).px(10).py(8).gap(2).rounded(8).bg(t.raised).border_1().border_color(t.border)
+      .child(div().text_size(11).text_color(t.dim).child(name))
+      .child(div().text_size(13).truncate().child(value));
+    const rule = (name, value, pill) => h_flex().gap(12).items_center().text_size(13)
+      .child(div().flex_1().child(name))
+      .child(pill ? div().px(10).py(4).rounded(6).border_1().border_color(t.input).child(value) : div().text_color(t.muted).child(value));
+    const result = () => {
+      const line = (text, color) => h_flex().id("fx-result").gap(8).items_center().text_size(13).child(div().text_color(color ?? t.foreground).child(v.icon)).child(div().flex_1().child(text));
+      if (v.status === "idle") return v.firstRun
+        ? v_flex().id("fx-result").gap(6)
+          .child(div().text_size(13).child("No factory yet. Paste the link to your squad factory, or start from the suggestion."))
+          .child(h_flex().gap(8).items_center()
+            .child(div().id("fx-suggest").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.input).bg(t.raised).text_size(12).cursor_pointer()
+              .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.fx.useSuggestion(); this.fxInput.set_value(DEFAULT_URL); cx.notify(); }).child("Use the suggestion"))
+            .child(div().text_size(11.5).text_color(t.dim).truncate().child(DEFAULT_URL)))
+        : line(`${v.label}. Press Check to read the factory.`, t.dim);
+      if (v.status === "loading") return line("Checking… nothing is imported.", t.muted);
+      if (v.status === "fresh") return line(`Found ${plural(v.count.squads, "squad")} and ${plural(v.count.agents, "agent")}${v.checkedAt ? ` · checked ${hhmm(v.checkedAt)}` : ""}`, t.accent);
+      if (v.status === "empty") return line("Nothing found: the folder has no squads or agents. Check the folder in the link.", t.muted);
+      if (v.status === "stale") return line(`${v.label}: ${plural(v.count.squads, "squad")} and ${plural(v.count.agents, "agent")}${v.checkedAt ? ` · last fetched ${hhmm(v.checkedAt)}` : ""}. ${v.message}`, t.blocked);
+      if (v.status === "ambiguous") return v_flex().id("fx-result").gap(6)
+        .child(line("That link can mean more than one branch and folder. Choose the one you mean; nothing is guessed.", t.blocked))
+        .children(v.candidates.map((c, i) => div().id(`fx-choose-${i}`).h(28).px(10).flex().items_center().rounded(6).border_1().border_color(t.input).bg(t.raised).text_size(12).cursor_pointer()
+          .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.fxChoose(i, cx); }).child(`${c.repo} · branch ${c.branch} · folder /${c.folder}`)));
+      return line(`${v.label}. ${v.message}`, t.blocked); // error (refused link) and unavailable: a label and a glyph, then the safe message
+    };
+    return v_flex().id("fx-page").flex_1().min_h(0).overflow_y_scrollbar().px(26).py(18).gap(14)
+      .child(v_flex().gap(4)
+        .child(div().text_size(17).font_medium().child("Squads & factory"))
+        .child(div().text_size(12).text_color(t.muted).child("Squads and agents come from a git factory you own. Drover ships none built in.")))
+      .child(v_flex().gap(6)
+        .child(div().text_size(13).font_medium().child("Factory URL"))
+        .child(h_flex().gap(8)
+          .child(Input.new(this.fxInput).flex_1().h(34).px(10).rounded(8).border_1().border_color(v.status === "error" ? t.blocked : t.input).bg(t.background).text_size(12))
+          .child(div().id("fx-check").h(34).px(14).flex().items_center().rounded(8).bg(t.foreground).text_color(t.background).text_size(13).font_medium().cursor_pointer()
+            .on_click((_e, cx) => { this.fxCheck(cx); }).child(v.status === "loading" ? "Checking…" : "Check")))
+        .child(div().text_size(12).text_color(t.muted).child("GitHub or GitLab tree URL. Drover reads squads/*.md and agents/*.md under it. Private repos use your Git credential helper.")))
+      .child(h_flex().gap(8)
+        .child(tile("fx-host", "Host", v.fields?.host ?? "—")).child(tile("fx-repo", "Repo", v.fields?.repo ?? "—"))
+        .child(tile("fx-branch", "Branch", v.fields?.branch ?? "—")).child(tile("fx-folder", "Folder", v.fields?.folder ?? "—")))
+      .child(result())
+      .child(v_flex().gap(8).pt(12).border_t_1().border_color(t.border)
+        .child(rule("Refresh", "When Squads opens + Refresh button", true))
+        .child(rule("On a name clash", "Keep mine, show “Differs”", true))
+        .child(rule("Offline", "Use the last fetched copy, marked stale", false)))
+      .child(h_flex().gap(10).px(12).py(10).rounded(8).bg(t.raised).border_1().border_color(t.border).text_size(12).text_color(t.muted)
+        .child(div().child("⚠")).child(div().flex_1().child("A factory agent's launch command is shown on import and never runs without your confirm. Env values and secrets are never read from the factory.")));
   }
 
   // keys.json is the truth: read on open, on selecting Shortcuts and after every write.
@@ -239,21 +325,25 @@ export default class DroverConfig extends View {
     const mods = model.mods(sh);
     const cur = mods.find((m) => m.mod === this.mod) ?? mods[0];
     const shortcuts = this.mod === SHORTCUTS_TAB;
-    const rows = shortcuts ? [] : model.rows(sh, cur.mod, this.inherited.get(cur.mod));
+    const factory = this.mod === FACTORY_TAB;
+    const rows = shortcuts || factory ? [] : model.rows(sh, cur.mod, this.inherited.get(cur.mod)).filter((r) => idOf(r.mod, r.key) !== FACTORY_ID);
     const side = v_flex().id("cfg-mods").w(200).flex_none().h_full().p(8).gap(2).border_r_1().border_color(t.border).overflow_y_scrollbar()
       .children(mods.map((m) => h_flex().id(`mod-${m.mod}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer().text_size(13)
-        .bg(!shortcuts && m.mod === cur.mod ? t.selected : t.popover).hover((s) => s.bg(t.hover))
+        .bg(!shortcuts && !factory && m.mod === cur.mod ? t.selected : t.popover).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { this.mod = m.mod; cx.notify(); })
         .child(div().flex_1().truncate().child(m.title))
         .when(m.changed > 0, (el) => el.child(h_flex().gap(4).items_center().text_size(11).text_color(t.muted)
           .child(div().size(6).rounded(3).bg(t.accent)).child(String(m.changed)))))
-        .concat([h_flex().id("mod-shortcuts").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer().text_size(13)
+        .concat([h_flex().id("mod-factory").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer().text_size(13)
+          .bg(factory ? t.selected : t.popover).hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.mod = FACTORY_TAB; cx.notify(); })
+          .child(div().flex_1().truncate().child("Squads & factory")), h_flex().id("mod-shortcuts").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer().text_size(13)
           .bg(shortcuts ? t.selected : t.popover).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.mod = SHORTCUTS_TAB; this.loadKeys(); cx.notify(); })
           .child(div().flex_1().truncate().child("Shortcuts"))]));
     const head = h_flex().px(16).h(48).flex_none().gap(8).items_center().border_b_1().border_color(t.border)
-      .child(div().flex_1().text_size(15).font_medium().child(shortcuts ? "Shortcuts" : `${cur.title} settings`))
-      .when(!shortcuts && cur.changed > 0, (el) => el.child(div().id("reset-all").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border)
+      .child(div().flex_1().text_size(15).font_medium().child(shortcuts ? "Shortcuts" : factory ? "Squads & factory" : `${cur.title} settings`))
+      .when(!shortcuts && !factory && cur.changed > 0, (el) => el.child(div().id("reset-all").h(26).px(10).flex().items_center().rounded(6).border_1().border_color(t.border)
         .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => this.resetAll(cur.mod, cx)).child(`Reset all (${cur.changed})`)))
       .child(div().id("close").h(26).px(10).flex().items_center().rounded(6).bg(t.raised).text_size(12).cursor_pointer()
@@ -263,7 +353,8 @@ export default class DroverConfig extends View {
       .child(v_flex().flex_1().min_w(0).h_full()
         .child(head)
         .when(shortcuts, (el) => el.child(div().px(16).py(8).flex_none().text_size(11.5).text_color(t.dim).child(SHORTCUTS_NOTICE)))
-        .child(v_flex().id("cfg-rows").flex_1().min_h(0).overflow_y_scrollbar()
-          .children(shortcuts ? SHORTCUTS.map((sc) => this.shortcutRow(t, sc)) : [...rows.map((r) => this.settingRow(t, r)), ...(cur.mod === "drover-config" ? this.offers.map((o) => this.offerRow(t, o)) : [])])));
+        .when(factory, (el) => el.child(this.factoryPage(t)))
+        .when(!factory, (el) => el.child(v_flex().id("cfg-rows").flex_1().min_h(0).overflow_y_scrollbar()
+          .children(shortcuts ? SHORTCUTS.map((sc) => this.shortcutRow(t, sc)) : [...rows.map((r) => this.settingRow(t, r)), ...(cur.mod === "drover-config" ? this.offers.map((o) => this.offerRow(t, o)) : [])]))));
   }
 }

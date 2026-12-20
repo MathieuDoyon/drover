@@ -18,6 +18,8 @@
 // | drover-config.work_folder      | io.js launch() -> runs.js prompts (T-MWFPX2MUYRU) | enum repo|project, default project (workfolder.js) |
 // | drover-room.refresh_minutes    | room main.js refresh(), cfg() on each use (card 5)  | = 5 (the old EVERY_MIN), clamp 1-1440 |
 // | drover-room.pr_cap / kept_contexts | io.js loadContext (10), room main.js (30) (card 5) | = 10 / 30, tunables.test.js              |
+// | drover-config.queue_default    | store.js addProject() via io.js projectAdd and the Projects dialog | false: a new project starts with queue off (_lib/queue.test.js) |
+// | drover-config.factory_url      | drover-config main.js "Squads & factory" page (F5, T-MXTQGZ4E3W4), _lib/factory-settings.js | "" = no factory yet: the page asks (first run), nothing is fetched until Check (_lib/factory-settings.test.js) |
 // | drover-runs.max_parallel       | runs.js maxRuns() (card 5)               | = MAX_RUNS (runs.js)                            |
 // | drover-runs.kept               | io.js launch() via pruneRuns (card 5)    | = 200; only ended runs are dropped              |
 // | drover-runs.hold_load / hold_memory / hold_disk / hold_machines | io.js holdFor() in launch() and the resume paths (T-MWO2HEU32E4) | 1 / 80 / 90 / "" (_lib/loadhold.test.js, _test/load-hold.test.js); owner's limits: not agent-settable |
@@ -32,6 +34,10 @@
 // | drover-board.visible_columns   | board main.js columns() (card 6)         | all 6 ids of store.js COLUMNS; unknown ids and an empty list are rejected |
 // | drover-board.default_sort      | board main.js sort per column (card 6)   | manual (a column's own Sort menu choice wins)   |
 // | drover-reader.max_text         | reader main.js (card 5)                  | = 4000                                          |
+// | drover-nav.full_pages / hide_agent_list | nav main.js tick() and clicks (FP1, T-MXTPTF3F5XK) | true / true (_test/config.test.js, _test/nav-pages.test.js) |
+// | drover-nav.t3_tabs            | tabs main.js render() (T-MXTFCOSXCVA)   | false: off = today's capsule tabs, live (_test/config.test.js, _test/tabs-t3.test.js) |
+// | drover-nav.agent_sidebar | drover-t3-inbox + sidebarSettle() (T-MXTFCP5TN5O, _lib/agentside.js) | false: off = today's sidebar, live (_test/config.test.js, _lib/agentside.test.js, _test/agent-sidebar.test.js) |
+// | drover-nav.drover_sidebar_button / right_column | tabs main.js t3Bar() + dockSettle() (T-MXTPTXDVE4X, _lib/dock.js) | true / true: each switch hides its icon and closes its dock, live (_test/config.test.js, _test/tabs-t3.test.js) |
 // | drover-tasks.machine_polling   | io.js watchMachines -> health.js (T-MWO2HEHGIEC), read with cfg() each tick | false: off by default, live (_test/machines-sidebar.test.js) |
 //
 // `live: false` is only for a timer interval, which the host fixes when the timer starts ("applies when the screen reopens").
@@ -72,6 +78,22 @@ const enabled = (name) => ({
 export const SCHEMA = [
   { mod: "drover-config", key: "work_folder", title: "Work folder", type: "enum", enum: ["repo", "project"], default: "project", live: true, alias: { run: "project" }, // a saved "run" (removed mode) reads as project in every layer
     description: "Where agents write plans, scouts, reviews and lane logs. Applies to runs started after a change.\nproject — ~/.config/drover-herdr/work/<project>/, shared by all runs of a project; later runs read earlier plans and reviews.\nrepo — .drover/ in the repo or worktree." },
+  { mod: "drover-config", key: "queue_default", title: "Queue on for new projects", type: "boolean", default: false, live: true,
+    description: "Queue mode lets a project's Drover take the cards in Ready by itself, every 15 minutes. Off by default: you turn it on for each project (drover queue on <project>). On, a project made after this change starts with its queue on. A project that already exists keeps its own switch." },
+  { mod: "drover-nav", key: "full_pages", title: "Full pages", type: "boolean", default: true, live: true,
+    description: "A click in the left nav shows that screen over the whole center of the window, in place of the agents. The right sidebar stays. Off: each screen opens as a tab, as before. Click the same item again, or Agents, to go back to the agents." },
+  { mod: "drover-nav", key: "hide_agent_list", title: "Hide agent list on pages", type: "boolean", default: true, live: true,
+    description: "Hide the left sidebar (spaces and agents) while a page is shown, and show it again when you leave. Needs Full pages. A restore button stays in the left nav while the sidebar is hidden." },
+  { mod: "drover-nav", key: "t3_tabs", title: "T3-style tabs", type: "boolean", default: false, live: true,
+    description: "Slim tabs after a project / agent breadcrumb. The breadcrumb holds the agent in view and opens a list of the space's agents and New tab; the strip holds only that agent's sub-agents and the tabs with no agent. Off: today's capsule tabs." },
+  { mod: "drover-nav", key: "agent_sidebar", title: "Agent sidebar with Inbox", type: "boolean", default: false, live: true,
+    description: "Use the copied T3 agent inbox (drover-t3-inbox) in place of the left spaces and agents lists. Click a project name to see its tabs, an agent name to open it; each row has a menu (Pin, Settle, Snooze, Mark unread, Open room, Open card, Rename, Copy address, Close pane). Off: today's sidebar." },
+  { mod: "drover-nav", key: "drover_sidebar_button", title: "Drover sidebar button", type: "boolean", default: true, live: true,
+    description: "Its own icon opens the room and tasks on the right. Needs T3-style tabs. Off: no icon, and that dock stays closed." },
+  { mod: "drover-nav", key: "right_column", title: "Right column: files, changes", type: "boolean", default: true, live: true,
+    description: "The panel-right icon opens Files and Changes on the right. It shares the right dock with the Drover sidebar: one at a time. Needs T3-style tabs. Off: no icon, and that dock stays closed." },
+  { mod: "drover-config", key: "factory_url", title: "Factory URL", type: "text", default: "", empty: true, live: true,
+    description: "The GitHub or GitLab tree URL of your squad factory. Edited on the Squads & factory page. Empty until you set one: nothing is fetched and nothing is built in." },
   ...TOGGLEABLE.map(enabled),
   { mod: "drover-tabs", key: "dock_badge", title: "Dock badge", type: "boolean", default: true, live: true,
     description: "Show how many cards wait for you (the Needs you count, all projects) as a red badge on the Dock icon, hidden at 0. macOS only. Off clears it." },

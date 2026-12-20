@@ -1,11 +1,11 @@
-// Drover Tabs: capsule tabs with agent status and the Tasks column toggle. The screens and presets live in drover-nav (S1, #145). The Needs count lives in the switch tab and the Dock badge.
-// Made for the "drover" layout (a copy of main with a right "drover" column). Based on the shipped tabs mod.
+// Drover Tabs: capsule tabs with agent status, the Tasks column toggle, and TR1 right-column / actions parts.
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, layout, settings, shared, setBadge } from "herdr";
-import { bind, isEnabled, load as loadCfg, cfg, ready as cfgReady } from "./config.js";
-import { createDockBadge } from "./dockbadge.js";
-import { modSettings, startNeeds } from "./io.js";
+import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { spaces, panes, run, exec, openOverlay, closeOverlay, props, theme, window, layout, settings, shared, setShared } from "herdr";
+import { bind, cfg, isEnabled, load as loadCfg } from "./config.js";
+import { modSettings } from "./io.js";
+import { DROVER, PANEL, PANEL_STACK, PANEL_TABS, shownIn } from "./dock.js";
+import { ACTIONS_KEY, actionsFor, addAction, removeAction, actionTabArgs, reviewCommands } from "./actions.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -18,28 +18,153 @@ function find(node, id) {
 
 export default class DroverTabs extends View {
   init(_props, cx) {
-    bind({ shared, modSettings }); // the Tasks switch lives in shared "drover.config"; read live on each render
-    // Tasks' and this mod's own mod.json settings are the layer under that override: load them, then repaint (each in its own task).
-    for (const mod of ["drover-tasks", "drover-tabs"]) cx.spawn(async (cx) => { await loadCfg(mod); cx.notify(); });
-    this.needs = startNeeds(cx); // the Dock badge count: own cache and 1 s timer, read-only in render
-    // The Dock badge (T-MWO6FADBCH4): THIS bar is the only writer of setBadge (no other mod writes it).
-    // The write runs from this 1 s timer and from close(), never from render; it reads the cache's memory and the setting (it waits for the mod.json layer).
-    this.badge = createDockBadge({
-      count: () => this.needs.get().counts.needs,
-      enabled: () => cfg("drover-tabs", "dock_badge") !== false,
-      setBadge: (text) => setBadge(text),
-    });
-    const sync = () => { if (cfgReady("drover-tabs")) this.badge.sync(); }; // nothing is written before the mod.json layer is known
-    cx.timer.every(1000, sync);
-    sync();
+    bind({ shared, modSettings });
+    this.part = props()?.part ?? null;
+    if (this.part) { cx.spawn(async (cx) => { await loadCfg("drover-nav"); cx.notify(); }); return; }
+    cx.spawn(async (cx) => { await loadCfg("drover-tasks"); cx.notify(); });
     this.pressed = null; // index of the tab pressed; release on another tab moves it there
     this.scroll = ScrollHandle.new();
   }
 
-  // The host closes the bar at quit: clear the badge.
-  async close(_cx) { this.badge?.clear(); }
-
   render() {
+    if (this.part === "actions") return this.actionsMenu();
+    if (this.part === "panel-tabs") return this.panelTabs();
+    if (this.part) return div();
+    return this.capsuleBar();
+  }
+
+  close() {
+    this.actionName?.release?.();
+    this.actionCmd?.release?.();
+  }
+
+  // The actions popup (props part "actions"): machine, Open in Finder, saved per-space actions, + Add action, and Review (Changes panel).
+  actionsMenu() {
+    const t = theme();
+    const space = spaces().find((p) => p.active);
+    const machine = space?.machine ?? null;
+    const done = () => { const id = props()?.overlay; if (id) closeOverlay(id); };
+    const local = !machine && Boolean(space?.folder);
+    const fail = (why, cx) => { this.openError = `Could not open the folder: ${String(why || "unknown error").trim().split("\n")[0]}`; cx.notify(); };
+    // The open runs in a spawned task: the event's context ends with the handler, so a failure repaints with the task's own (acx).
+    const open = (cx) => cx.spawn(async (acx) => {
+      let r;
+      try { r = await exec("open", [space.folder]); } catch (e) { return fail(e?.message ?? e, acx); }
+      if (r?.code === 0) done(); else fail(r?.stderr || `exit ${r?.code}`, acx);
+    });
+    let tab = 1;
+    const row = (id) => h_flex().id(id).h(30).px(10).gap(10).items_center().flex_none().rounded(6).text_size(13).text_color(t.foreground);
+    const interactive = (fn) => (el) => el.hover((s) => s.bg(t.hover)).tab_index(tab++)
+      .on_click((_e, cx) => { cx.stop_propagation(); return fn(cx); })
+      .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); return fn(cx); } });
+
+    const machineRow = h_flex().id("act-machine").h(32).px(10).gap(10).items_center().flex_none().text_size(13).text_color(t.foreground)
+      .child(svg("mods/drover-tabs/icons/monitor.svg").size(14).text_color(t.muted))
+      .child(div().flex_1().truncate().child(machine ?? "this Mac"))
+      .child(svg("mods/drover-tabs/icons/folder.svg").size(14).text_color(t.muted));
+
+    const finder = row("act-finder").when(local, interactive(open))
+      .when(!local, (el) => el.text_color(t.dim))
+      .child(div().flex_1().truncate().child("Open in Finder"));
+
+    const saved = actionsFor(shared(ACTIONS_KEY), space);
+    const runSaved = (a) => () => { run("tab.new", actionTabArgs(space, a)); done(); };
+    const removeSaved = (id) => (cx) => { setShared(ACTIONS_KEY, removeAction(shared(ACTIONS_KEY), space, id)); cx.notify(); };
+    const savedRows = saved.map((a) => interactive(runSaved(a))(row(`act-run-${a.id}`))
+      .child(div().flex_1().truncate().child(a.name))
+      .child(interactive(removeSaved(a.id))(h_flex().id(`act-rm-${a.id}`).size(20).flex_none().items_center().justify_center().rounded(4)
+        .accessibility_label(`Remove ${a.name}`)).hover((s) => s.bg(t.raised))
+        .child(svg("mods/drover-tabs/icons/x.svg").size(12).text_color(t.dim))));
+
+    const cancelAdd = (cx) => { this.adding = false; this.formError = null; cx.notify(); };
+    const saveAdd = (cx) => {
+      const sp = spaces().find((p) => p.active);
+      const r = addAction(shared(ACTIONS_KEY), sp, { name: this.actionName?.value() ?? "", command: this.actionCmd?.value() ?? "" });
+      if (!r.ok) { this.formError = r.error; cx.notify(); return; }
+      setShared(ACTIONS_KEY, r.store);
+      this.adding = false;
+      this.formError = null;
+      cx.notify();
+    };
+    const startAdd = (cx) => {
+      if (!this.actionName) {
+        this.actionName = InputState.new({ placeholder: "Name (e.g. Tests)" });
+        this.actionName.on("submit", () => this.actionCmd?.focus());
+      }
+      if (!this.actionCmd) {
+        this.actionCmd = InputState.new({ placeholder: "Command (e.g. npm test)" });
+        this.actionCmd.on("submit", (_e, c) => saveAdd(c));
+      }
+      this.actionName.set_value("");
+      this.actionCmd.set_value("");
+      this.formError = null;
+      this.adding = true;
+      this.actionName.focus();
+      cx.notify();
+    };
+
+    const addRow = interactive(startAdd)(row("act-add"))
+      .child(svg("mods/drover-tabs/icons/plus.svg").size(16).text_color(t.foreground))
+      .child(div().flex_1().truncate().child("Add action"));
+
+    const addForm = this.adding ? v_flex().id("act-add-form").px(8).py(6).gap(6).flex_none().rounded(6).bg(t.surface)
+      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); cancelAdd(cx); } })
+      .child(Input.new(this.actionName).h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground))
+      .child(Input.new(this.actionCmd).h(26).px(8).rounded(6).border_1().border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground))
+      .when(Boolean(this.formError), (el) => el.child(div().id("act-form-error").text_size(11).text_color(t.blocked).child(this.formError)))
+      .child(h_flex().gap(6).justify_end()
+        .child(interactive(cancelAdd)(h_flex().id("act-cancel").h(24).px(8).items_center().rounded(5).text_size(12).text_color(t.muted).child("Cancel")))
+        .child(interactive(saveAdd)(h_flex().id("act-save").h(24).px(10).items_center().rounded(5).bg(t.solid).text_size(12).text_color(t.solid_foreground).child("Add")))) : null;
+
+    const divider = div().id("act-divider").h(1).my(4).flex_none().bg(t.border);
+
+    const hasGit = Boolean(space?.branch);
+    const rightColumn = cfg("drover-nav", "right_column") !== false;
+    const canReview = hasGit && rightColumn;
+    const reviewTip = !hasGit ? "No git branch" : !rightColumn ? "Right column off" : "";
+    const openReview = () => {
+      const root = layout();
+      for (const [cmd, args] of reviewCommands({ drover: shownIn(root, DROVER), panel: shownIn(root, PANEL), rightColumn, hasGit })) run(cmd, args);
+      done();
+    };
+    const reviewRow = row("act-review")
+      .accessibility_label(canReview ? "Review" : `Review, unavailable: ${reviewTip}`)
+      .when(canReview, interactive(openReview))
+      .when(!canReview, (el) => el.text_color(t.dim))
+      .child(div().flex_1().truncate().child("Review"))
+      .when(!canReview, (el) => el.child(div().text_size(11).text_color(t.dim).child(reviewTip)))
+      .when(canReview, (el) => el.child(svg("mods/drover-tabs/icons/chevron-right.svg").size(14).text_color(t.muted)));
+
+    return v_flex().size_full().p(6).gap(1).bg(t.popover).border(1).border_color(t.border).rounded(10)
+      .child(machineRow)
+      .child(finder)
+      .when(Boolean(this.openError), (el) => el.child(div().id("act-error").px(10).py(4).text_size(12).text_color(t.blocked).child(this.openError)))
+      .when(savedRows.length > 0, (el) => el.child(v_flex().id("act-saved-list").max_h(240).overflow_y_scroll().gap(1).children(savedRows)))
+      .child(addRow)
+      .when(Boolean(addForm), (el) => el.child(addForm))
+      .child(divider)
+      .child(reviewRow);
+  }
+
+  // The selector above the right column (props part "panel-tabs"): Files | Changes, as the artboard's segmented control.
+  panelTabs() {
+    const t = theme();
+    const active = find(layout(), PANEL_STACK)?.active ?? PANEL_TABS[0];
+    const stop = (_e, cx) => cx.stop_propagation();
+    const pick = (id) => (cx) => { run("layout.select", { stack: PANEL_STACK, child: id }); cx.notify(); };
+    let tab = 1;
+    const seg = (id) => h_flex().id(`seg-${id}`).h(28).px(12).flex_none().items_center().rounded(6).text_size(13)
+      .accessibility_label(`${id[0].toUpperCase()}${id.slice(1)}${id === active ? ", selected" : ""}`)
+      .text_color(id === active ? t.foreground : t.muted).when(id === active, (el) => el.bg(t.raised)).hover((s) => s.bg(id === active ? t.raised : t.hover))
+      .on_mouse_down("left", stop).tab_index(tab++)
+      .on_click((_e, cx) => { cx.stop_propagation(); pick(id)(cx); })
+      .on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") { cx.stop_propagation(); pick(id)(cx); } })
+      .child(`${id[0].toUpperCase()}${id.slice(1)}`);
+    return h_flex().id("panel-head").size_full().px(10).gap(4).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .children(PANEL_TABS.map(seg));
+  }
+
+  capsuleBar() {
     const t = theme();
     const space = spaces().find((p) => p.active);
     const shown = space?.tabs ?? [];

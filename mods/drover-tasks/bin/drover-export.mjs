@@ -1,19 +1,28 @@
 // Headless `drover agents export`: reads <home>/shared.json and the soul files (read-only; a missing saved herd means the default herd, as in the mods) and runs the SAME core as the mods
 // (../herd-export.js). It never opens an environment file (agents/*.json) and never writes. The shell script is only a transport.
 // Usage: node drover-export.mjs --home <dir> [--agent <id>]... [--squad <id>]...
+//        node drover-export.mjs --home <dir> --factory <dir> [--defaults] [--souls <dir>]   (F4: writes a factory folder, the only write of this script)
 // Output (stdout): "ok: exported …" header lines, "---", then the file; or a line starting "error:" and exit 1.
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, rmdirSync, renameSync, lstatSync } from "node:fs";
+import { dirname, resolve, basename } from "node:path";
 import { homedir } from "node:os";
 
 const fail = (msg, code = 1) => { process.stdout.write(`${msg}\n`); process.exit(code); };
 const args = process.argv.slice(2);
-let home = "";
+let home = "", factory = "", soulsDir = "", defaults = false;
 const agents = [], squads = [];
-for (let i = 0; i < args.length; i += 2) {
-  const [k, v] = [args[i], args[i + 1]];
+for (let i = 0; i < args.length;) {
+  const k = args[i];
+  if (k === "--defaults") { defaults = true; i += 1; continue; }
+  const v = args[i + 1];
+  i += 2;
   if (typeof v !== "string") fail("error: bad arguments");
-  if (k === "--home") home = v; else if (k === "--agent") agents.push(v); else if (k === "--squad") squads.push(v); else fail("error: bad arguments");
+  if (k === "--home") home = v; else if (k === "--agent") agents.push(v); else if (k === "--squad") squads.push(v);
+  else if (k === "--factory") factory = v; else if (k === "--souls") soulsDir = v; else fail("error: bad arguments");
 }
+if (defaults && !factory) fail("error: --defaults is only for --factory");
+if (soulsDir && !factory) fail("error: --souls is only for --factory");
+if (factory && (agents.length || squads.length)) fail("error: --factory exports the whole herd; drop --agent and --squad");
 if (!home) fail("error: --home is required");
 
 // The core is plain ESM with two small imports (runs.js, store.js chain), none of them Herdr-only. A Node that cannot load it (too old to
@@ -24,9 +33,11 @@ try { HE = await import("../herd-export.js"); RUNS = await import("../runs.js");
 // Same rule as the mods (loadConfig): no saved herd (no file, no key, a malformed value) exports the shipped defaults, from the same runs.js.
 // A shared.json that exists but cannot be read or parsed is an error: defaults must not stand in for a damaged board.
 let raw;
-try { raw = JSON.parse(readFileSync(`${home}/shared.json`, "utf8"))["drover.agents"]; }
+if (!defaults) try { raw = JSON.parse(readFileSync(`${home}/shared.json`, "utf8"))["drover.agents"]; }
 catch (e) { if (e?.code !== "ENOENT") fail("error: cannot read shared.json"); }
 const cfg = RUNS.config(raw);
+
+if (factory) await writeFactory();
 
 const souls = {};
 try {
@@ -45,3 +56,66 @@ if (squads.length) opts.squads = squads;
 const sum = HE.exportSummary(HE.exportHerd(cfg, opts));
 if (sum.error) fail(sum.error);
 process.stdout.write([...sum.header, "---", sum.file].join("\n") + "\n");
+
+// --factory <dir>: the Markdown tree of scope 4.1 (_lib/factory-export.js). The folder must not exist, be empty, or hold a factory.md of an earlier run
+// (then it is replaced whole, so a removed agent leaves no stale file). Anything else is refused and nothing is touched.
+async function writeFactory() {
+  let FX;
+  try { FX = await import("../factory-export.js"); } catch { fail("error: this node cannot load the export core", 3); }
+  const dir = soulsDir || `${home}/mods/drover-agents/souls`;
+  const souls = {};
+  try { for (const f of readdirSync(dir)) { const m = /^(_herd|[a-z0-9-]{1,64})\.md$/.exec(f); if (m) souls[m[1]] = readFileSync(`${dir}/${f}`, "utf8"); } }
+  catch { fail("error: cannot read the soul files"); }
+  const r = FX.factoryTree(cfg, { souls, home: homedir(), name: "Drover starter herd", description: "The built-in herd of Drover: its agents, squads and souls." });
+  if (!r.ok) fail(["error: the factory export was refused:", ...r.errors.map((e) => `  ${e.path} · ${e.rule}`)].join("\n"));
+  // The target is a new or empty real folder, or an exact earlier export: factory.md plus agents/ and squads/ holding only regular .md files, and nothing
+  // else, all real (no link anywhere). Anything else is refused before a byte is touched. The new tree is written beside it and swapped in by rename,
+  // so a failed write leaves the previous folder as it was.
+  const parent = dirname(resolve(factory)), name = basename(resolve(factory));
+  const lst = (p) => { try { return lstatSync(p); } catch { return null; } };
+  const st = lst(factory);
+  let replace = false;
+  if (st) {
+    if (!st.isDirectory()) fail("error: the factory target is not a real folder (a link or a file is never replaced); nothing was written");
+    const entries = readdirSync(factory);
+    if (entries.length) {
+      // Positive identification: every file is a regular file under factory.md, agents/ or squads/, and the whole folder is a valid factory that
+      // the importer parses with nothing left over. Prose, notes or a half-edited file make it "not ours" and nothing is touched.
+      const files = {};
+      let ours = entries.every((e) => ["factory.md", "agents", "squads"].includes(e)) && lst(`${factory}/factory.md`)?.isFile() === true;
+      if (ours) {
+        files["factory.md"] = readFileSync(`${factory}/factory.md`, "utf8");
+        for (const d of ["agents", "squads"]) {
+          if (!entries.includes(d)) continue;
+          if (!lst(`${factory}/${d}`)?.isDirectory()) { ours = false; break; }
+          for (const f of readdirSync(`${factory}/${d}`)) {
+            if (!/\.md$/.test(f) || !lst(`${factory}/${d}/${f}`)?.isFile()) { ours = false; break; }
+            files[`${d}/${f}`] = readFileSync(`${factory}/${d}/${f}`, "utf8");
+          }
+        }
+      }
+      if (ours) { let P; try { P = await import("../factory.js"); } catch { fail("error: this node cannot load the export core", 3); } const pr = P.parseFactory(files); ours = pr.ok && pr.ignored.length === 0; }
+      if (!ours) fail("error: the factory target is not empty and is not a valid earlier factory export; nothing was written");
+      replace = true;
+    }
+  }
+  const stage = `${parent}/.${name}.new-${process.pid}`, backup = `${parent}/.${name}.old-${process.pid}`;
+  // Before the swap a failure changes nothing. The swap is two renames; if the second fails the first is undone, and if that fails too the message says where the old folder is.
+  try {
+    mkdirSync(stage, { recursive: true });
+    for (const [p, t] of Object.entries(r.files)) { mkdirSync(`${stage}/${p.split("/").slice(0, -1).join("/")}`, { recursive: true }); writeFileSync(`${stage}/${p}`, t); }
+  } catch { rmSync(stage, { recursive: true, force: true }); fail("error: cannot write the factory folder; the previous folder is unchanged"); }
+  try { if (st) { if (replace) renameSync(factory, backup); else rmdirSync(factory); } }
+  catch { rmSync(stage, { recursive: true, force: true }); fail("error: cannot replace the factory folder; the previous folder is unchanged"); }
+  try { renameSync(stage, factory); }
+  catch {
+    let undone = true;
+    try { if (replace) renameSync(backup, factory); else mkdirSync(factory); } catch { undone = false; }
+    rmSync(stage, { recursive: true, force: true });
+    fail(undone ? "error: cannot put the new factory folder in place; the previous folder is unchanged" : `error: cannot put the new factory folder in place and could not restore the old one; it is at ${backup}`);
+  }
+  let left = "";
+  if (replace) { try { rmSync(backup, { recursive: true }); } catch { left = ` (the old copy could not be removed: ${backup})`; } }
+  const a = Object.keys(r.files).filter((p) => /^agents\/(?!_herd)/.test(p)).length, s = Object.keys(r.files).filter((p) => p.startsWith("squads/")).length;
+  fail(`ok: wrote ${a} agents, ${s} squads to ${factory}${left}`, 0);
+}

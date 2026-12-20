@@ -1,10 +1,12 @@
 // Needs-you view (T-MWO2HFFHWRB): which group each card sits in, and the counts. Pure and memory-only: no I/O, no globals.
 // needsCounts() derives; createNeedsCache() keeps the last result. refresh() runs OUTSIDE render (init and a timer), get() only reads memory.
-import { attention, sorted } from "./store.js";
+import { attention, sorted, revOf } from "./store.js";
 import { liveAgents, reviewLive, dotKind, runStatus } from "./runs.js";
 import { lineOf } from "./runline.js";
 import { createAsksState, askReason } from "./asks.js";
 import { isDismissed } from "./dismiss.js";
+import { stateOf, isSettled, isSnoozeHidden, sectionsOf } from "./inbox.js";
+import { terminalIdOk } from "./asks.js";
 
 export { bannerKey, visibleBanners } from "./dismiss.js"; // a remote banner's Dismiss (T-MWZE693FFB9)
 
@@ -35,7 +37,9 @@ export function wakeAttention(wakes, now) {
 // no ask (no hooks, an unknown scan) keeps the fallback reason, and no group or count ever depends on it.
 // dismissed: { key: { reason, at } } (dismiss.js). A dismissed row (same key and reason) moves from `attention` to `hidden` (same shape), so counts.needs,
 // the page, the switch and the chip all drop it; the card keeps its group. A card row has `gone`: its agent is not alive (else it is blocked on a question).
-export function needsCounts(tasks, live, alive, runs = [], wakes = [], now = Date.now(), asks = new Map(), dismissed = {}) {
+// inbox: { key: { settled, snoozed } } (inbox.js, T-MXTPTGVHH55). A settled row (its turn, the card's rev, not above the settled one) or a snoozed row (wake time not
+// passed) is PARKED: out of `attention` and counts.needs, still in `items` (every row that is not dismissed, as an inbox.js item) for the shelves.
+export function needsCounts(tasks, live, alive, runs = [], wakes = [], now = Date.now(), asks = new Map(), dismissed = {}, inbox = {}) {
   const statuses = new Map([...live].map(([k, v]) => [k, v?.status]).filter(([, s]) => s));
   const rows = new Map();
   const byGroup = Object.fromEntries(GROUP_IDS.map((g) => [g, []]));
@@ -52,12 +56,16 @@ export function needsCounts(tasks, live, alive, runs = [], wakes = [], now = Dat
   byGroup.needs = byGroup.needs.slice().sort(oldest);
   const needCards = byGroup.needs;
   for (const g of GROUP_IDS) byGroup[g] = byGroup[g].map(cardKey);
-  const every = [...needCards.map((t) => ({ kind: "card", key: cardKey(t), at: t.created ?? 0, reason: rows.get(cardKey(t)).reason, gone: !(t.agent && alive.has(t.agent)) })), ...wakeAttention(wakes, now)]
+  const every = [...needCards.map((t) => ({ kind: "card", key: cardKey(t), at: t.created ?? 0, reason: rows.get(cardKey(t)).reason, gone: !(t.agent && alive.has(t.agent)), blocked: Boolean(!t.remote && t.agent && alive.has(t.agent) && (statuses.get(t.agent) === "blocked" || statuses.get(t.agent) === "error")), turn: revOf(t), since: t.updated ?? t.created ?? 0, claims: t.agent ?? null })), ...wakeAttention(wakes, now).map((a) => ({ ...a, turn: a.at, since: a.at }))]
     .sort((a, b) => a.at - b.at || a.key.localeCompare(b.key));
-  const list = every.filter((a) => !isDismissed(dismissed, a)), hidden = every.filter((a) => isDismissed(dismissed, a));
+  const shown = every.filter((a) => !isDismissed(dismissed, a)), hidden = every.filter((a) => isDismissed(dismissed, a));
+  const inboxMap = inbox && typeof inbox === "object" && !Array.isArray(inbox) ? inbox : {};
+  const items = shown.map((a) => ({ key: a.key, kind: a.kind, state: a.blocked ? "blocked" : "need", turn: a.turn, since: a.since, claims: a.claims ?? null, reason: a.reason, gone: a.gone, wake: a.wake, ...stateOf(inboxMap[a.key]) }));
+  const parked = new Set(items.filter((i) => isSettled(i.settled, i) || isSnoozeHidden(i.snoozed, i, now)).map((i) => i.key));
+  const list = shown.filter((a) => !parked.has(a.key));
   const counts = Object.fromEntries(GROUP_IDS.map((g) => [g, byGroup[g].length]));
   counts.needs = list.length;
-  return { rows, byGroup, attention: list, hidden, counts, lines: lineViews(tasks, runs, statuses, alive, now) };
+  return { rows, byGroup, attention: list, hidden, items, counts, lines: lineViews(tasks, runs, statuses, alive, now) };
 }
 
 // The live run line (drover line) of each LOCAL card: from the latest started run of the card that is still active (not stamped ended, not ended by the
@@ -82,7 +90,19 @@ function lineViews(tasks, runs, statuses, alive, now) {
   return lines;
 }
 
-const EXTRA = { tasks: [], byId: new Map(), remotes: [], dismissed: {}, controls: {}, agentAddrs: new Set(), live: new Map() };
+// The live agents as inbox.js items (T-MXTPTGVHH55): state from the status (a failed turn counts as blocked), turn and the settled/snoozed labels from the
+// terminal record. `claimed`: addresses of the agents that cards already show; a card's agent is not a second row. Only this machine's terminals.
+const AGENT_STATE = { blocked: "blocked", error: "blocked", working: "working", done: "done", idle: "idle" };
+export function agentItems(agents, terminals, claimed = new Set()) {
+  const byAddr = new Map((terminals ?? []).map((t) => [t.address, t]));
+  return (agents ?? []).filter((a) => a && terminalIdOk(a.address) && !claimed.has(a.address) && AGENT_STATE[a.status]).map((a) => {
+    const t = byAddr.get(a.address) ?? {};
+    return { key: `agent/${a.address}`, kind: "agent", address: a.address, state: AGENT_STATE[a.status], turn: Number.isSafeInteger(t.turn) && t.turn > 0 ? t.turn : 0,
+      since: Number.isFinite(a.since) ? a.since : 0, title: a.pane_name || a.title || a.address, space: a.space_name ?? "", app: a.app ?? "", ...stateOf(t.labels) };
+  });
+}
+
+const EXTRA = { tasks: [], byId: new Map(), remotes: [], dismissed: {}, controls: {}, agentAddrs: new Set(), live: new Map(), inbox: {}, rowItems: [], itemsByKey: new Map(), placement: "" };
 const EMPTY = Object.freeze({ ...needsCounts([], new Map(), new Set(), []), ...EXTRA });
 // Structural (JSON), never delimiter-joined: a valid line text may contain any delimiter and must not collide with another set of lines.
 const linesSig = (v) => JSON.stringify([...v.lines].map(([k, l]) => [k, l.text, l.progress, l.ageMin, l.stale]));
@@ -90,6 +110,8 @@ const signatureOf = (v) => linesSig(v) + "##" + v.hidden.map((a) => `${a.key}|${
 // What else a screen draws from the cache must also change the signature, or the screen would not repaint: the card fields a row shows,
 // the remote banners, the remote write controls and the set of live pane agents.
 const fingerprintOf = (v) => [
+  v.placement,
+  v.rowItems.map((i) => `${i.key}|${i.state}|${i.title ?? ""}|${i.space ?? ""}|${i.turn}`).join("\n"),
   v.tasks.map((t) => `${cardKey(t)}|${t.rev ?? ""}|${t.updated ?? ""}|${t.title}|${t.priority}|${(t.tags ?? []).join(",")}|${t.project ?? ""}|${t.column}`).join("\n"),
   v.remotes.map((r) => `${r.localId}|${r.state}|${r.banner ?? ""}`).join("\n"),
   Object.entries(v.dismissed).filter(([k]) => k.startsWith("remote-banner:")).map(([k, e]) => `${k}|${e?.reason}`).sort().join("\n"),
@@ -109,11 +131,15 @@ export function createNeedsCache({ read, now = () => Date.now() }) {
     get: () => value,
     signature: () => sig,
     refresh() {
-      const { tasks = [], runs = [], agents = [], terminals = [], remotes = [], controls = {}, wakes = [], asksScan = null, dismissed = {} } = read();
+      const { tasks = [], runs = [], agents = [], terminals = [], remotes = [], controls = {}, wakes = [], asksScan = null, dismissed = {}, inbox = {} } = read();
       const alive = new Set(terminals.map((x) => x.address));
       const live = liveAgents(agents, terminals);
       const asks = asksState.update({ scan: asksScan, statuses: new Map([...live].map(([k, v]) => [k, v?.status])), alive, now: now() });
-      const next = { ...needsCounts(tasks, live, alive, runs, wakes, now(), asks, dismissed), tasks, byId: new Map(tasks.map((t) => [cardKey(t), t])), remotes, dismissed: dismissed && typeof dismissed === "object" ? dismissed : {}, controls, agentAddrs: new Set(agents.map((a) => a.address)), live };
+      const counted = needsCounts(tasks, live, alive, runs, wakes, now(), asks, dismissed, inbox);
+      const rowItems = [...counted.items, ...agentItems(agents, terminals, new Set(counted.items.map((i) => i.claims).filter(Boolean)))];
+      const sec = sectionsOf(rowItems, now(), { settledSteps: 1e6 }); // the order of every shelf, so a snooze that wakes or a state change repaints
+      const placement = [sec.active.map((i) => `${i.key}${i.woke ? "!" : ""}`), sec.working.map((i) => i.key), sec.snoozed.map((i) => i.key), sec.settled.rows.map((i) => i.key)].map((l) => l.join(",")).join(";");
+      const next = { ...counted, rowItems, itemsByKey: new Map(rowItems.map((i) => [i.key, i])), placement, inbox: inbox && typeof inbox === "object" ? inbox : {}, tasks, byId: new Map(tasks.map((t) => [cardKey(t), t])), remotes, dismissed: dismissed && typeof dismissed === "object" ? dismissed : {}, controls, agentAddrs: new Set(agents.map((a) => a.address)), live };
       const nextSig = signatureOf(next) + fingerprintOf(next);
       const changed = nextSig !== sig;
       value = { ...next, at: now() };

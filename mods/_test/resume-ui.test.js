@@ -41,7 +41,7 @@ async function setup(Screen, { runs = [OLD()], tasks = [CARD()], live = [], focu
   sim = makeSim(host); sim.exists.add("/wt"); sim.exists.add("/r"); sim.git = gitOk;
   for (const a of live) sim.terms.set(a, { b: { status: () => "idle", delivered: () => true }, reads: 0, killed: false, argv: [], task: "" });
   cx = { notify() {}, stop_propagation() {}, write_to_clipboard() {}, timer: { every() {}, after() {} }, spawn: (fn) => Promise.resolve().then(() => fn(cx)) };
-  view = new Screen(); view.init({}, cx); view.showEnded = true; // Runs hides ended runs by default
+  view = new Screen(); view.init({}, cx); view.showEnded = true; view.show = "all"; // the Runs page shows only ended-today runs by default: these runs ended long ago
   await until(() => { draw(); return Screen === Room ? view.run : true; }, "the screen is ready"); // gated until its settings load
   return draw();
 }

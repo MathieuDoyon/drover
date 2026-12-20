@@ -1,14 +1,17 @@
 // Drover Agents & Squads: agent profiles (command + instructions) and squads (leader + members).
 // Dialog modes: props.pick (▶ on a task), props.agent / props.squad (editors).
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover, Toggle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, shared, setShared, notify, exec, appHome, home, hc, focused, readTextFile } from "herdr";
 import { lessonPaths } from "./lessons.js";
 import { AGENTS_KEY, START_IN_KEY, saveAgent, saveSquad, removeFrom, addDefaults, defaultDrover, droverLabel, envProblem } from "./runs.js";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
-import { gated } from "./ui.js";
+import { gated, sidebarButton } from "./ui.js";
+import { buildSquadsPage, EMPTY_TEXT } from "./squadspage.js";
 import { toChoices as toChoicesOf, allTicked, toggle, lockedAgents, exportView, previewImport, applyImport, settleFacts, soulNames, labelOf } from "./herd-share.js";
-import { localSoulHashes, envIdsFor, saveExport, readImportFile, exportsDir, load, loadConfig, loadRuns, loadProjects, launch, startFromSquads, droverList, startDefaults, observeEnded, readEnvNames, writeAgentEnv, deleteAgentEnv, envCounts, modSettings } from "./io.js";
+import { importView, confirmImport, sameConfirmedPlan, sameLocalFacts, catalogDigest, sameExactFacts, compare, squadStatus, barView } from "./factory-view.js";
+import { parseFactory } from "./factory.js";
+import { seedHerd, factoryServices, importedCommits, soulDirs, localSoulHashes, envIdsFor, saveExport, readImportFile, exportsDir, load, loadConfig, loadRuns, loadProjects, launch, startFromSquads, droverList, startDefaults, observeEnded, readEnvNames, writeAgentEnv, deleteAgentEnv, envCounts, modSettings } from "./io.js";
 
 const LAST = "drover.agents.last";
 const close = () => closeOverlay(props().overlay);
@@ -68,6 +71,8 @@ class AgentEditor {
   // Called once with a live context: reads the saved variable names (never values).
   async load() {
     if (!this.agent) return;
+    // Open soul edits the file a run reads: the data-dir copy when there is one (the lookup runs here, never in render).
+    this.soulDir = this.agent.soul ? (await soulDirs([this.agent.soul]))[this.agent.soul] ?? null : null;
     const r = await readEnvNames(this.agent.id);
     if (r.error) { this.envError = r.error; return; }
     this.savedNames = r.names;
@@ -153,7 +158,7 @@ class AgentEditor {
       u.label("Command (no shell quoting)"), u.field(Input.new(this.command).h(34)),
       ...(a?.soul ? [u.label("Soul (sent first; edit the file to change it)"),
         h_flex().id("soul").h(34).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background).cursor_pointer()
-          .hover((s) => s.bg(t.hover)).on_click(() => exec("open", ["-t", `${appHome()}/mods/drover-agents/souls/${a.soul}.md`]))
+          .hover((s) => s.bg(t.hover)).on_click(() => { if (this.soulDir) exec("open", ["-t", `${this.soulDir}/${a.soul}.md`]); }) // inactive until the lookup has settled: never the mod copy by default
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(`souls/${a.soul}.md + souls/_herd.md`))
           .child(div().flex_none().text_size(11.5).text_color(t.muted).child("Open ↗"))] : []),
       u.label(a?.soul ? "Extra instructions (sent after the soul)" : "Instructions"), u.field(Textarea.new(this.instructions)).py(6),
@@ -461,11 +466,244 @@ class Picker {
   }
 }
 
+// ---- Factory import (F6). The dry run, Compare and the bar. Nothing here starts an agent: the only writes are the one Import click
+// (herd-export apply through confirmImport, then the new souls, then the config) and nothing at all for Cancel, Compare and Refresh.
+const PLAN_COLOR = { add: "#7fb2ff", differs: "#f5b544", skip: "#8e8e98" };
+const AMBER = "#f5b544";
+const factoryDialog = (p) => openOverlay({ mod: "drover-agents", kind: "dialog", width: 860, height: 620, props: p });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const AUTO_MS = 5 * 60 * 1000;
+
+// The cached catalog as a snapshot, the local facts and the plan. `res` is a fetch result (state fresh|stale|unavailable); none is read when it is given.
+// verify: a plan that is stable. The catalog is read, then the facts, then BOTH again; the two reads must be the same content (files included)
+// and the two fact reads equal, and your herd unchanged, or there is no plan ({ unstable: true }). The plan is built from the second reads.
+async function factoryPlanFor(picks, res, verify = false) {
+  const S = factoryServices;
+  const url = S.url();
+  if (!url) return { none: true };
+  const parsed = S.parse(url);
+  if (!parsed.ok) return { url, res: { state: "unavailable", message: parsed.message ?? "The factory address is not valid" } };
+  const snapOf = (r) => ({ files: r.files, commit: r.commit, url, fetchedAt: r.fetchedAt, stale: r.state === "stale", error: r.error ?? null });
+  const usable = (r) => r && r.state !== "unavailable" && r.files;
+  const r1 = res ?? await S.read(parsed);
+  if (!usable(r1)) return { url, res: r1 ?? { state: "unavailable", message: "The factory is unavailable" } };
+  const cfg = loadConfig();
+  const ctx1 = await S.facts(cfg, snapOf(r1));
+  if (!verify || res) return { url, res: r1, snapshot: snapOf(r1), cfg, ctx: ctx1, view: importView(cfg, snapOf(r1), ctx1, picks) };
+  const r2 = await S.read(parsed);
+  if (!usable(r2)) return { url, res: r2 ?? r1, unstable: true };
+  const ctx2 = await S.facts(cfg, snapOf(r2));
+  if (catalogDigest(r1) !== catalogDigest(r2) || !sameExactFacts(ctx1, ctx2) || !same(loadConfig(), cfg)) return { url, res: r2, unstable: true };
+  return { url, res: r2, snapshot: snapOf(r2), cfg, ctx: ctx2, view: importView(cfg, snapOf(r2), ctx2, picks) };
+}
+
+const CHANGED_BASE = "The factory or your agents changed since the preview.";
+const CHANGED = `${CHANGED_BASE} Review the new plan, then click Import again.`;
+const retainedMessage = (n) => `Import did not finish. ${n} new soul files were saved; no agents or squads were added. Review the retained files before retrying.`;
+const para = (t, text, color) => div().text_size(12).text_color(color ?? t.muted).child(text);
+
+class FactoryImportDialog {
+  constructor() { this.phase = "loading"; this.picks = {}; this.view = null; this.error = null; this.result = null; this.busy = false; this.shown = {}; this.problem = null; }
+  async load() { await this.reload(null); }
+  async reload(note) {
+    let r;
+    try { r = await factoryPlanFor(this.picks); } catch { r = { res: { state: "unavailable", message: "Could not read the factory" } }; }
+    this.view = r.view ?? null;
+    this.res = r.res ?? null;
+    this.problem = r.none ? "No factory is set. Set its address in Settings." : r.view ? null : (r.res?.message || "The factory is unavailable");
+    this.error = note;
+    this.phase = this.view ? "ready" : "error";
+  }
+  // A pick changes the plan and its token: the plan is made again.
+  pick(key, on, cx) {
+    if (this.busy) return;
+    if (on) this.picks = { ...this.picks, [key]: { action: "skip" } }; else { const { [key]: _x, ...rest } = this.picks; this.picks = rest; }
+    this.busy = true; cx.notify();
+    cx.spawn(async (cx) => { try { await this.reload(null); } finally { this.busy = false; cx.notify(); } });
+  }
+  // The click confirms the plan that was shown. ONE sequence, nothing is ever deleted:
+  //   1 GATE FIRST: a stable plan (catalog files and local facts each read twice, equal) that is the confirmed plan (confirmImport token);
+  //   2 create-only soul writes (an existing file is never overwritten);
+  //   3 a stable plan again; the second GATE: same catalog content, same herd, the confirmed rows, the local facts as before except the souls written,
+  //     and every soul written still holding exactly its text;
+  //   4 publish in the same synchronous step as that gate (no await between them).
+  // Any refusal or exception after a write keeps the files this run created and says so (the exact message); the next preview sees them as your souls.
+  confirm(cx) {
+    if (this.busy || !this.view?.canImport) return;
+    const reviewed = this.view;
+    this.busy = true; this.error = null; cx.notify();
+    cx.spawn(async (cx) => {
+      const S = factoryServices;
+      let written = [], published = false, refused = false, error = null, note = null;
+      try {
+        const first = await factoryPlanFor(reviewed.picks, undefined, true);
+        if (!first.view) refused = true;
+        else {
+          const r = confirmImport(reviewed, first.cfg, first.snapshot, first.ctx);
+          if (r.stale) refused = true;
+          else if (r.error) error = r.error;
+          else {
+            if (r.souls.length) {
+              const w = await S.writeSouls(r.souls);
+              if (w.error) error = w.retained ? retainedMessage(w.retained) : w.error;
+              else written = r.souls.filter((x) => w.created.includes(x.name));
+            }
+            if (!error) {
+              const last = await factoryPlanFor(reviewed.picks, undefined, true);
+              const names = written.map((x) => x.name);
+              const ok = Boolean(last.view) && same(loadConfig(), first.cfg) && catalogDigest(last.res) === catalogDigest(first.res)
+                && sameConfirmedPlan(reviewed, last.view, names) && sameLocalFacts(first.ctx, last.ctx, names)
+                && written.every((x) => last.ctx.localSoulTexts?.[x.name] === x.text);
+              if (ok) {
+                setShared(AGENTS_KEY, r.config);
+                published = true;
+                this.result = `Imported ${r.applied.length} new item${r.applied.length === 1 ? "" : "s"}. Nothing was started.`;
+                this.view = null;
+                this.phase = "done";
+              } else refused = true;
+            }
+          }
+        }
+      } catch { error = "The import failed. Review the plan again before retrying."; }
+      if (!published && written.length) { refused = true; error = null; note = retainedMessage(written.length); }
+      else if (refused) note = CHANGED;
+      this.busy = false;
+      if (note) await this.reload(note); else if (error) this.error = error;
+      cx.notify();
+    });
+  }
+  more(id) { return [this.shown[id], (_e, cx) => { this.shown[id] = (this.shown[id] ?? CHUNK) + CHUNK; cx.notify(); }]; }
+  label(t, text) { return div().pt(4).text_size(11).text_color(t.dim).child(text); }
+  detail(t, u, r) {
+    if (r.state === "blocked") return [div().text_size(12).text_color(t.blocked).child(`✕ ${r.reason}`)];
+    const out = [];
+    if (r.kind === "agent" && r.effective) {
+      const e = r.effective, box = (id, text, max) => textBox(t, `${r.key}-${id}`, text === "" ? "(none)" : text, max, ...this.more(`${r.key}-${id}`));
+      if (r.state === "skip") out.push(div().text_size(11.5).text_color(t.dim).child("Identical to yours; a new squad of this plan uses it"));
+      out.push(this.label(t, r.state === "differs" ? "Your command (kept, used)" : "Command used"), box("cmd", e.command, 80));
+      out.push(this.label(t, "Your extra instructions"), box("extra", e.extra, 100));
+      out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
+      out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
+      if (e.incomingCommand !== undefined) {
+        out.push(this.label(t, "In the factory: command (not used)"), box("in-cmd", e.incomingCommand, 80));
+        out.push(this.label(t, "In the factory: soul text (not used; untrusted text)"), box("in-soul", e.incomingSoulText, 120));
+      }
+    } else if (r.kind === "agent") {
+      out.push(this.label(t, "Launch command"), textBox(t, `${r.key}-cmd`, r.command, 80, ...this.more(`${r.key}-cmd`)));
+      if (r.soul) out.push(this.label(t, `Instructions (soul ${r.soul}; untrusted text)`), textBox(t, `${r.key}-ins`, r.instructions || "(none)", 120, ...this.more(`${r.key}-ins`)));
+    } else if (r.kind === "squad") {
+      out.push(div().text_size(12).text_color(t.muted).child(`Leader ${r.leader} · members ${r.members.map((m) => `${m.agent}${m.role ? ` (${m.role})` : ""}`).join(", ") || "none"}`));
+      for (const c of r.clashes ?? []) out.push(this.label(t, `${c.agent} clashes with yours: your command is used`), textBox(t, `${r.key}-${c.agent}-mine`, c.localCommand, 60, ...this.more(`${r.key}-${c.agent}-mine`)), this.label(t, "the factory's command (not used)"), textBox(t, `${r.key}-${c.agent}-theirs`, c.incomingCommand, 60, ...this.more(`${r.key}-${c.agent}-theirs`)));
+    } else if (r.kind === "soul") out.push(this.label(t, "Soul text (untrusted text)"), textBox(t, `${r.key}-text`, r.text || "(none)", 120, ...this.more(`${r.key}-text`)));
+    for (const w of r.warnings ?? []) out.push(div().text_size(11.5).text_color(t.dim).child(`⚠ ${w}`));
+    return out;
+  }
+  planRow(t, u, r) {
+    const color = r.state === "blocked" ? t.blocked : PLAN_COLOR[r.state];
+    const picked = Boolean(this.picks[r.key]);
+    const control = r.state === "add" ? u.chip(`skip-${r.key}`, "Skip", false, (_e, cx) => this.pick(r.key, true, cx))
+      : r.state === "skip" && picked ? u.chip(`unskip-${r.key}`, "Add", false, (_e, cx) => this.pick(r.key, false, cx))
+      : r.state === "differs" ? u.chip(`compare-${r.key}`, "Compare", false, () => factoryDialog({ factoryCompare: r.key })) : div();
+    return h_flex().id(`row-${r.key}`).gap(10).py(8).items_start().border_b_1().border_color(t.border)
+      .child(div().flex_none().w(150).text_size(12.5).font_semibold().text_color(color).child(r.stateLabel))
+      .child(div().flex_none().w(190).min_w(0).text_size(12.5).child(`${r.kind[0].toUpperCase()}${r.kind.slice(1)} ${r.name || r.id || "?"}`))
+      .child(v_flex().flex_1().min_w(0).gap(3).children(this.detail(t, u, r)))
+      .child(div().flex_none().child(control));
+  }
+  identicalRow(t, rows) {
+    const n = (k) => rows.filter((r) => r.kind === k).length;
+    const parts = [[n("squad"), "squad"], [n("agent"), "agent"], [n("soul"), "soul"]].filter(([c]) => c).map(([c, k]) => `${c} ${k}${c === 1 ? "" : "s"}`);
+    return h_flex().id("row-identical").gap(10).py(8).items_start()
+      .child(div().flex_none().w(150).text_size(12.5).font_semibold().text_color(PLAN_COLOR.skip).child("Skip"))
+      .child(div().flex_none().w(190).text_size(12.5).child(parts.join(", ")))
+      .child(div().flex_1().text_size(12).text_color(t.dim).child("Identical to yours"));
+  }
+  render(cx) {
+    const t = theme(), u = ui(t), v = this.view;
+    if (this.phase === "loading") return u.frame("Import from factory", div().flex_1().text_size(12).text_color(t.dim).child("Reading the factory…"), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))).h_full();
+    if (this.phase === "done") return u.frame("Import from factory", div().id("import-body").flex_1().text_size(13).child(this.result), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("close", "Close", false, close))).h_full();
+    if (!v) return u.frame("Import from factory", v_flex().id("import-body").flex_1().gap(6).child(div().text_size(13).text_color(t.blocked).child(this.problem ?? "The factory is unavailable")), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))).h_full();
+    const paras = v.text ? v.text.split("\n\n") : [];
+    const badge = this.res?.state === "stale" ? barView({ url: v.url, fetchedAt: this.res.fetchedAt, lastTry: this.res.lastTry, stale: true }, null, {}).staleBadge : null;
+    const staleLine = badge ? ` · ${badge}` : "";
+    const identical = v.rows.filter((r) => r.state === "skip" && !this.picks[r.key] && !r.inUse);
+    const listed = v.rows.filter((r) => !identical.includes(r));
+    const body = v_flex().id("import-body").flex_1().min_h(0).overflow_y_scrollbar().gap(8)
+      .child(div().text_size(11.5).text_color(t.dim).child(`${v.source} · dry run, nothing written yet${staleLine}`))
+      .children(paras.slice(0, 3).map((p) => para(t, p)))
+      .child(h_flex().gap(10).pb(4).border_b_1().border_color(t.border).children(["Plan", "Item", "Detail"].map((h, i) => div().flex_none().w(i === 0 ? 150 : i === 1 ? 190 : 120).text_size(11.5).text_color(t.dim).child(h))))
+      .children(listed.map((r) => this.planRow(t, u, r)))
+      .children(identical.length ? [this.identicalRow(t, identical)] : [])
+      .children(v.ok ? [] : v.errors.map((e) => div().text_size(12).text_color(t.blocked).child(e)))
+      .child(v_flex().id("import-warning").gap(5).p(10).rounded(8).border_1().border_color(AMBER).children(paras.slice(3, 5).map((p) => para(t, p, t.foreground))))
+      .children(paras.slice(5).map((p) => para(t, p)))
+      .child(!v.canImport && v.why ? div().id("import-why").text_size(12.5).text_color(AMBER).child(v.why) : div())
+      .child(this.error ? div().id("import-note").text_size(12.5).text_color(AMBER).child(this.error) : div());
+    return u.frame("Import from factory", body,
+      h_flex().flex_none().pt(14).gap(8).items_center()
+        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))
+        .child(btn(t, u, "import", this.busy ? "Importing…" : v.buttonLabel, true, v.canImport && !this.busy, (_e, cx) => this.confirm(cx)))).h_full();
+  }
+}
+
+// Compare: read-only. Your copy and the factory's, side by side. No field to edit and no write.
+class FactoryCompareDialog {
+  constructor() { this.phase = "loading"; this.c = null; this.shown = {}; }
+  async load() {
+    let r;
+    try { r = await factoryPlanFor({}); } catch { r = {}; }
+    this.c = r.view ? compare(r.view, props().factoryCompare) : null;
+    this.phase = this.c ? "ready" : "error";
+  }
+  more(id) { return [this.shown[id], (_e, cx) => { this.shown[id] = (this.shown[id] ?? CHUNK) + CHUNK; cx.notify(); }]; }
+  side(t, title, id, d) {
+    const field = (name, text, max = 100) => [div().pt(6).text_size(11).text_color(t.dim).child(name), textBox(t, `${id}-${name}`, text === "" || text == null ? "(none)" : String(text), max, ...this.more(`${id}-${name}`))];
+    const rows = !d ? [div().pt(6).text_size(12).text_color(t.dim).child("Not in your herd")]
+      : this.c.kind === "agent" ? [...field("Name", d.name, 40), ...field("Soul", d.soul, 40), ...field("Command", d.command, 120), ...field("Extra instructions", d.instructions, 120), ...field("Soul text", d.soulText, 220)]
+      : this.c.kind === "squad" ? [...field("Name", d.name, 40), ...field("Leader", d.leader, 40), ...field("Members", (d.members ?? []).map((m) => `${m.agent}${m.role ? ` (${m.role})` : ""}`).join("\n"), 120)]
+      : field("Soul text", d.soulText, 300);
+    return v_flex().id(id).flex_1().min_w(0).gap(2).child(div().text_size(12).font_semibold().child(title)).children(rows);
+  }
+  render() {
+    const t = theme(), u = ui(t);
+    const foot = h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("close", "Close", false, close));
+    if (this.phase !== "ready") return u.frame("Compare", div().flex_1().text_size(13).text_color(this.phase === "error" ? t.blocked : t.dim).child(this.phase === "error" ? "Nothing to compare" : "Reading the factory…"), foot).h_full();
+    const c = this.c;
+    return u.frame(`Compare · ${c.kind} ${c.id}`,
+      v_flex().id("compare-body").flex_1().min_h(0).overflow_y_scrollbar().gap(8)
+        .child(div().text_size(11.5).text_color(t.dim).child("Read-only. Your copy is kept; nothing here changes it."))
+        .child(h_flex().gap(14).items_start().child(this.side(t, "Your copy", "mine", c.local)).child(this.side(t, "In the factory", "theirs", c.incoming))),
+      foot).h_full();
+  }
+}
+
+// The factory bar of the Agents & Squads panel. bar: { loaded, busy, none, res, view, bv, error }; act: { refresh, review, settings }.
+function factoryBarView(t, u, bar, act) {
+  const box = () => h_flex().id("factory-bar").gap(10).px(10).py(8).items_center().flex_wrap().rounded(8).border_1().border_color(t.border).bg(t.background);
+  const settings = u.button("factory-settings", "Change in Settings", false, act.settings);
+  if (!bar?.loaded && !bar?.busy) return box().child(div().flex_1().text_size(12).text_color(t.dim).child("Factory")).child(settings);
+  if (bar.none) return box().child(div().flex_1().text_size(12.5).text_color(t.muted).child("No factory set")).child(settings);
+  const b = bar.bv;
+  const refresh = u.button("factory-refresh", bar.busy ? "Refreshing…" : "Refresh", false, bar.busy ? () => {} : act.refresh);
+  const review = btn(t, u, "factory-review", "Review import", true, Boolean(b?.canReview) && !bar.busy, act.review);
+  const info = [b?.fetched, b?.counts].filter(Boolean).join(" · ");
+  return box()
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(h_flex().gap(8).items_center().child(div().text_size(12.5).font_semibold().child("Factory")).child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(b?.source ?? bar.url ?? "")))
+      .child(info ? div().text_size(11.5).text_color(t.dim).child(info) : div())
+      .child(bar.error || (bar.res?.state === "unavailable" && bar.res?.message) ? div().text_size(11.5).text_color(t.blocked).child(bar.error ?? bar.res.message) : div()))
+    .children(b?.staleBadge ? [div().id("factory-stale").px(7).py(2).rounded(6).border_1().border_color(AMBER).text_size(11).text_color(AMBER).child(b.staleBadge)] : [])
+    .children(b?.updateLabel ? [div().id("factory-update").px(7).py(2).rounded(6).border_1().border_color(PLAN_COLOR.add).text_size(11).text_color(PLAN_COLOR.add).child(b.updateLabel)] : [])
+    .child(settings).child(refresh).child(review);
+}
+
 export default class Agents extends View {
   init(_props, cx) {
+    seedHerd();
     bind({ shared, modSettings });
+    this.tab = "squads"; // the Squads | Agents switch of the page
     const p = props() ?? {};
-    this.dialog = p.pick ? new Picker() : p.agent !== undefined ? new AgentEditor() : p.squad !== undefined ? new SquadEditor() : p.export ? new ExportDialog() : p.import ? new ImportDialog() : null;
+    this.dialog = p.pick ? new Picker() : p.agent !== undefined ? new AgentEditor() : p.squad !== undefined ? new SquadEditor() : p.export ? new ExportDialog() : p.import ? new ImportDialog() : p.factoryImport ? new FactoryImportDialog() : p.factoryCompare ? new FactoryCompareDialog() : null;
     if (this.dialog?.load) cx.spawn(async (cx) => { await this.dialog.load(); cx.notify(); });
     if (this.dialog?.probeLessons) cx.spawn(async (cx) => { await this.dialog.probeLessons(); cx.notify(); });
     // The pickers and editors are dialogs other screens open: they are not the Squads screen and are never switched off.
@@ -479,6 +717,36 @@ export default class Agents extends View {
     if (this.started || !isEnabled("drover-agents") || !cfgReady("drover-agents")) return;
     this.started = true;
     cx.timer?.every?.(30000, () => { if (isEnabled("drover-agents")) observeEnded(); });
+    this.loadBar(cx, false);
+  }
+
+  // The factory bar. On open: ask the network at most once per 5 minutes, else show the cache. The Refresh button always asks (force).
+  // It replaces only the catalog cache: an imported copy is never touched here.
+  loadBar(cx, force) {
+    const S = factoryServices;
+    if (this.bar?.busy) return;
+    const url = S.url();
+    if (!url) { this.bar = { loaded: true, none: true }; return cx.notify(); }
+    const parsed = S.parse(url);
+    if (!parsed.ok) { this.bar = { loaded: true, url, error: parsed.message ?? "The factory address is not valid" }; return cx.notify(); }
+    const ask = force || Date.now() - S.autoAt >= AUTO_MS;
+    if (ask && !force) S.autoAt = Date.now();
+    this.bar = { ...this.bar, busy: true, url };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const bar = { loaded: true, busy: false, url };
+      try {
+        const res = ask ? await S.refresh(parsed, { force }) : await S.read(parsed);
+        bar.res = res;
+        const r = await factoryPlanFor({}, res);
+        bar.view = r.view ?? null;
+        bar.snapshot = r.snapshot ?? null;
+        const meta = { url, commit: res.commit, fetchedAt: res.fetchedAt, lastTry: res.lastTry, stale: res.state === "stale", unavailable: !r.view && res.state === "unavailable", error: res.error };
+        bar.bv = barView(meta, r.view?.counts ?? null, { now: Date.now(), importedCommits: importedCommits(loadConfig()) });
+      } catch { bar.error = "The check failed; the last copy is kept"; bar.bv = barView({ url, unavailable: !this.bar?.view }, null, { now: Date.now() }); }
+      this.bar = bar;
+      cx.notify();
+    });
   }
 
   // Env counts for the list: names only, reloaded when an agent profile changes (every env save bumps its version).
@@ -501,9 +769,6 @@ export default class Agents extends View {
     { const g = gated("drover-agents"); if (g) return g; }
     const t = theme(), u = ui(t), cfg = loadConfig();
     const envs = this.counts(cfg, cx);
-    const section = (title, add, rows) => v_flex().gap(4)
-      .child(h_flex().h(28).items_center().child(div().flex_1().text_size(12).font_medium().text_color(t.muted).child(title)).child(add))
-      .children(rows);
     // ▶ starts the agent or squad with no task, in a new tab of this space (Drover, a free helper),
     // in the "Opens in" project's repo, else the space's folder. A project on another machine is not offered (its paths are there).
     const projects = loadProjects().filter((p) => !p.remote);
@@ -515,33 +780,68 @@ export default class Agents extends View {
     };
     const pickIn = (pid) => (_e, cx) => { setShared(START_IN_KEY, pid); cx.notify(); };
     const opensIn = h_flex().flex_wrap().gap(6).items_center()
-      .child(div().text_size(12).text_color(t.muted).child("▶ opens in"))
+      .child(div().text_size(12).text_color(t.muted).child("Project"))
       .child(u.chip("in-space", "Space folder", !startIn, pickIn(null)))
       .children(projects.map((p) => u.chip(`in-${p.id}`, p.name, startIn === p.id, pickIn(p.id))));
-    const row = (id, name, detail, version, open, start) => h_flex().id(id).min_h(36).px(10).gap(10).items_center().rounded(7)
-      .cursor_pointer().bg(t.background).hover((s) => s.bg(t.hover)).on_click(open)
-      .child(div().flex_none().text_size(13).child(name)).child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(detail))
-      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(`v${version}`))
-      .child(div().id(`go-${id}`).flex_none().px(7).h(24).flex().items_center().rounded(6).text_size(11.5).text_color(t.muted)
-        .hover((s) => s.bg(t.raised).text_color(t.foreground)).on_click(start).child(this.starting === id.slice(2) ? "Starting…" : "▶ Start"));
-    const names = (s) => [s.leader, ...s.members.map((m) => m.agent)].map((id) => cfg.agents.find((a) => a.id === id)?.name ?? id).join(" + ");
-    return v_flex().id("root").size_full().bg(t.surface).text_color(t.foreground).p(12).gap(14).overflow_y_scrollbar()
-      .child(h_flex().items_center().child(div().flex_1().text_size(13).font_semibold().child("Agents & Squads"))
-        .child(u.button("defaults", "Add default herd", false, (_e, cx) => {
-          const r = addDefaults(cfg);
-          if (r.added) setShared(AGENTS_KEY, r.config);
-          notify({ title: r.added ? `Added ${r.added} default agents and squads` : "The default herd is already here", level: "info" });
-          cx.notify();
-        })))
-      .child(opensIn)
-      .child(section("Agents", u.button("add-agent", "+ Agent", false, () => dialog({ agent: null }, false, true)),
-        cfg.agents.map((a) => row(`a-${a.id}`, a.name, (a.soul ? `soul ${a.soul} · ` : "") + a.command + (a.instructions ? " · instructions" : "") + (envs[a.id] ? ` · ${envs[a.id]} env` : ""), a.version, () => dialog({ agent: a.id }, false, true), startNow("agent", a.id)))))
-      .child(section("Squads", u.button("add-squad", "+ Squad", false, () => dialog({ squad: null }, false, true)),
-        cfg.squads.map((s) => row(`s-${s.id}`, s.name, names(s), s.version, () => dialog({ squad: s.id }, false, true), startNow("squad", s.id)))))
-      .child(section("Share", div(), [
-        div().px(10).text_size(11.5).text_color(t.dim).child("Move your agents and squads to another machine or a friend. Environment variables are never exported."),
-        h_flex().px(10).pt(4).gap(8)
+    const pg = buildSquadsPage(cfg, { tab: this.tab, envs });
+    // F6's factory columns on FP4's table: a Status cell per squad, only once a catalog is loaded.
+    const fx = this.bar?.snapshot ? squadStatus(cfg, parseFactory(this.bar.snapshot.files)) : [];
+    const status = Object.fromEntries(fx.map((r) => [r.id, r.status])), source = Object.fromEntries(fx.map((r) => [r.id, r.source]));
+    if (pg.tab === "squads") for (const r of fx) if (r.status === "New in factory") pg.rows.push({ id: r.id, name: r.name, leader: r.leader, members: r.members, detail: "", version: "", factoryOnly: true });
+    if (pg.tab === "squads" && pg.rows.length) pg.empty = null;
+    const statusCell = (id) => cell(COLS.c, div().id(`status-${id}`).truncate().text_size(11.5).text_color(status[id] === "Same" ? t.dim : status[id] === "Yours only" ? t.muted : AMBER)).child(status[id] ?? "");
+    // The artboard's columns: Squad | Leader | Members, then the team names (not on the artboard) and the row's ▶ Start at a fixed width.
+    const COLS = pg.tab === "squads" ? { name: "22%", a: "16%", b: "8%", c: "12%", d: "9%" } : { name: "26%", a: "58%", b: "0%" };
+    const cell = (w, el) => el.w(w).flex_none().min_w(0).px(12);
+    const headCell = (w, text) => cell(w, div().text_size(12).text_color(t.muted).font_medium()).child(text);
+    const START = 150;
+    const start = (r) => div().id(`go-${pg.tab === "squads" ? "s" : "a"}-${r.id}`).flex_none().px(7).h(24).flex().items_center().rounded(6).text_size(11.5).text_color(t.muted)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground)).on_click(startNow(pg.tab === "squads" ? "squad" : "agent", r.id)).child(this.starting === r.id ? "Starting…" : "▶ Start");
+    const openSquad = (s) => () => dialog({ squad: s.id }, false, true), openAgent = (a) => () => dialog({ agent: a.id }, false, true); // a definite height: the editor body scrolls
+    const open = pg.tab === "squads" ? openSquad : openAgent;
+    const row = (r, i) => h_flex().id(`${pg.tab === "squads" ? "s" : "a"}-${r.id}`).h(44).items_center().text_size(13).cursor_pointer()
+      .when(i < pg.rows.length - 1, (el) => el.border_b_1().border_color(t.border)).hover((s) => s.bg(t.hover)).on_click(r.factoryOnly ? () => {} : open(r))
+      .child(h_flex().flex_1().min_w(0).items_center()
+        .child(cell(COLS.name, div().truncate().font_medium()).child(r.name))
+        .when(pg.tab === "squads", (el) => el
+          .child(cell(COLS.a, div().truncate()).child(r.leader))
+          .child(cell(COLS.b, div().text_color(t.muted)).child(String(r.members)))
+          .child(statusCell(r.id))
+          .child(cell(COLS.d, div().truncate().text_size(12).text_color(t.muted)).child(source[r.id] ?? "Yours"))
+          .child(cell(0, div().truncate().text_size(12).text_color(t.dim)).child(r.detail).flex_1()))
+        .when(pg.tab === "agents", (el) => el.child(cell(COLS.a, div().truncate().text_size(12).text_color(t.muted)).child(r.detail))))
+      .child(h_flex().w(START).flex_none().justify_end().gap(8).items_center().px(12)
+        .child(div().text_size(10.5).text_color(t.dim).child(r.factoryOnly ? "" : `v${r.version}`)).child(r.factoryOnly ? div() : start(r)));
+    const tab = (x) => Toggle.new(`tab-${x.id}`).accessibility_label(x.text).pressed(x.on).h(28).px(14).flex().items_center().rounded(6).cursor_pointer().text_size(13)
+      .bg(x.on ? t.hover : t.raised).text_color(x.on ? t.foreground : t.muted).on_change((_v, cx) => { this.tab = x.id; cx.notify(); }).child(x.text);
+    return v_flex().id("root").size_full().bg(t.surface).text_color(t.foreground)
+      .child(h_flex().h(60).flex_none().px(24).gap(12).items_center().border_b_1().border_color(t.border)
+        .child(div().text_size(18).font_semibold().child("Squads"))
+        .child(h_flex().id("show-tabs").p(3).rounded(9).bg(t.raised).border_1().border_color(t.input).children(pg.tabs.map(tab)))
+        .child(div().flex_1())
+        .child(u.button("add-new", pg.newLabel, true, pg.tab === "squads" ? () => dialog({ squad: null }, false, true) : () => dialog({ agent: null }, false, true)).h(32).px(12).rounded(8).text_size(13).font_semibold())
+        .child(sidebarButton(t, "mods/drover-agents/icons/clipboard-list.svg")))
+      .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar().px(24).py(16).gap(14)
+        .child(factoryBarView(t, u, this.bar, { refresh: (_e, bcx) => this.loadBar(bcx ?? cx, true), review: () => factoryDialog({ factoryImport: true }), settings: () => openOverlay({ mod: "drover-config", kind: "dialog", width: 860, height: 620 }) }))
+        // What the old screen offered and the artboard does not draw: where ▶ Start opens, the default herd, Export and Import.
+        .child(h_flex().id("tools").flex_wrap().gap(10).items_center().child(opensIn).child(div().flex_1())
+          .child(u.button("defaults", "Add default herd", false, (_e, cx) => {
+            const r = addDefaults(cfg);
+            if (r.added) setShared(AGENTS_KEY, r.config);
+            notify({ title: r.added ? `Added ${r.added} default agents and squads` : "The default herd is already here", level: "info" });
+            cx.notify();
+          }))
           .child(u.button("export", "Export…", false, () => dialog({ export: true }, true)))
-          .child(u.button("import", "Import…", false, () => dialog({ import: true }, true)))]));
+          .child(u.button("import", "Import…", false, () => dialog({ import: true }, true))))
+        .child(v_flex().id("table-scroll").w_full().overflow_x_scrollbar()
+          .child(v_flex().id("table").w_full().min_w(760)
+            .child(h_flex().h(28).items_center().border_b_1().border_color(t.border)
+              .child(h_flex().flex_1().min_w(0).items_center()
+                .child(headCell(COLS.name, pg.tab === "squads" ? "Squad" : "Agent"))
+                .when(pg.tab === "squads", (el) => el.child(headCell(COLS.a, "Leader")).child(headCell(COLS.b, "Members")).child(headCell(COLS.c, "Status")).child(headCell(COLS.d, "Source")).child(headCell(0, "Team").flex_1()))
+                .when(pg.tab === "agents", (el) => el.child(headCell(COLS.a, "Command"))))
+              .child(div().w(START).flex_none()))
+            .children(pg.rows.map(row))
+            .when(pg.empty !== null, (el) => el.child(div().id("empty").pt(16).px(12).text_size(12.5).text_color(t.dim).child(EMPTY_TEXT[pg.empty]))))));
   }
 }

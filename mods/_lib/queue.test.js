@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { freeEndedRuns, add, addProject, applyCommand, attention, queue, squadFor, nextReport, claim, release } from "./store.js";
+import { freeEndedRuns, add, addProject, applyCommand, attention, queue, squadFor, nextReport, claim, release, queueOn, setQueue } from "./store.js";
+import { addWake, setQueueWake } from "./wake.js";
 import { droverOf, activeFor, waitingFor, slotSnapshot, slotsOf, startGuard, projectOfDrover, resumeGuard, markEnded } from "./runs.js";
 
-const { projects } = addProject(addProject([], { name: "A", repos: "/a" }, 1).projects, { name: "B", repos: "/b" }, 2);
+// Queue is off for a new project: these two have it turned on, the way the owner does, so the queue tests below exercise queue mode.
+const fresh = addProject(addProject([], { name: "A", repos: "/a" }, 1).projects, { name: "B", repos: "/b" }, 2).projects;
+const projects = fresh.map((p) => setQueue(fresh, p.id, true).projects.find((x) => x.id === p.id));
 const [A, B] = projects;
 const card = (title, fields = {}) => ({ title, column: "todo", project: A.id, ...fields });
 const seed = (...cards) => cards.reduce((tasks, c, i) => add(tasks, c, 1000 + i).tasks, []);
@@ -151,7 +154,7 @@ test("startGuard: queue mode needs Ready, same project, a repo, and a free slot"
   const full = [...runs, sq("T-1", A.id, "t1"), sq("T-2", A.id, "t2")];
   const f = startGuard(ctx(tasks, full, { alive: new Set(["t81", "t1", "t2"]) }), { task: idOf(tasks, "x"), from: "t81" });
   assert.match(f.error, /no free slot/);
-  const noRepo = addProject([], { name: "Empty" }, 9).project;
+  const noRepo = addProject([], { name: "Empty" }, 9, true).project;
   const t2 = seed(card("y", { project: noRepo.id }));
   assert.match(startGuard({ ...ctx(t2, [drv("t81", noRepo.id)]), projects: [noRepo] }, { task: t2[0].id, from: "t81" }).error, /repo/);
 });
@@ -401,4 +404,57 @@ test("freeEndedRuns: a parked card of an ended run is freed and queued; a live, 
   assert.equal(freeEndedRuns(out, runs, new Set(["t9", "t1"])), out); // idempotent
   const moved = applyCommand(out, { op: "move", id: out[0].id, column: "ready" }, 2000).tasks;
   assert.match(nextReport(moved, projects, A.id, 1), /a$/m);
+});
+
+// ---- queue is off by default (T-MXTFCEUIAJX) ----
+test("queue switch: a new project has it off; the setting turns it on for new projects; legacy projects read as off", () => {
+  const off = addProject([], { name: "N", repos: "/n" }, 5);
+  assert.equal(queueOn(off.projects, off.project.id), false);
+  assert.ok(!("queue" in off.project) || off.project.queue === false);
+  const on = addProject([], { name: "N", repos: "/n" }, 5, true);
+  assert.equal(queueOn(on.projects, on.project.id), true);
+  assert.equal(queueOn([{ id: "P-OLD", name: "old", repos: [] }], "P-OLD"), false); // no flag stored: off, no migration
+  assert.equal(queueOn([], "P-NONE"), false);
+});
+
+test("queue switch: setQueue turns it on and off, keeps the other fields, and refuses an unknown project", () => {
+  const p = fresh;
+  const on = setQueue(p, A.id, true);
+  assert.equal(queueOn(on.projects, A.id), true);
+  assert.equal(queueOn(on.projects, B.id), false, "only that project");
+  assert.equal(on.projects.find((x) => x.id === A.id).name, "A");
+  assert.equal(queueOn(setQueue(on.projects, A.id, false).projects, A.id), false);
+  assert.match(setQueue(p, "P-NOPE", true).error, /not found/);
+});
+
+test("queue switch: drover next works by hand with the queue off, and lists the Ready cards", () => {
+  const tasks = seed(card("one"));
+  assert.match(nextReport(tasks, fresh, A.id, 2), /^T-\S+ P2 squad=scouting one$/m);
+  assert.match(nextReport(tasks, projects, A.id, 2), /^T-\S+ P2 squad=scouting one$/m);
+});
+
+test("queue switch: a bound Drover with the queue off may start a Ready card (queue off never blocks a start)", () => {
+  const tasks = seed(card("x"));
+  const runs = [drv("t81", A.id)];
+  assert.equal(startGuard({ ...ctx(tasks, runs), projects: fresh }, { task: tasks[0].id, from: "t81" }).ok, true);
+  assert.equal(startGuard(ctx(tasks, runs), { task: tasks[0].id, from: "t81" }).ok, true);
+});
+
+test("queue switch: setQueueWake disables the Queue wakeup of that Drover only, and enables it again with no second wakeup", () => {
+  let list = addWake([], { target: "t81", text: "Queue", when: "now", every: "15m", source: "agent" }, 1000).list;
+  list = addWake(list, { target: "t81", text: "Check CI", when: "now", every: "30m", source: "agent" }, 2000).list;
+  list = addWake(list, { target: "t82", text: "Queue", when: "now", every: "15m", source: "agent" }, 3000).list;
+  const off = setQueueWake(list, "t81", false);
+  assert.deepEqual(off.map((w) => w.enabled), [false, true, true]);
+  const on = setQueueWake(off, "t81", true);
+  assert.equal(on.length, 3, "no second wakeup");
+  assert.deepEqual(on.map((w) => w.enabled), [true, true, true]);
+  assert.deepEqual(setQueueWake([], "t81", true), []); // none yet: nothing is made here
+});
+
+test("queue switch: the setting 'Queue on for new projects' exists and is off by default", async () => {
+  const { SCHEMA } = await import("./config-schema.js");
+  const f = SCHEMA.find((x) => x.mod === "drover-config" && x.key === "queue_default");
+  assert.equal(f?.type, "boolean");
+  assert.equal(f.default, false);
 });

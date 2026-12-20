@@ -157,7 +157,7 @@ test("remote card: Resume, Start and Send are hidden; Dismiss stays", () => {
   const v = needsCounts([rc], new Map(), new Set(), [], [], NOW);
   assert.equal(v.attention[0].gone, true);
   const base = s.v.cache.get();
-  s.v.cache = { get: () => ({ ...base, ...v, byId: new Map([["box1/P-9/T-R1", rc]]) }) };
+  s.v.cache = { get: () => ({ ...base, ...v, rowItems: v.items, byId: new Map([["box1/P-9/T-R1", rc]]) }) }; // the page draws rowItems (T-MXTPTGVHH55)
   const ids = rec(s.v, s.cx).ids;
   assert.ok(ids.includes("needact-dismiss-box1/P-9/T-R1"));
   for (const b of ["resume", "start", "send"]) assert.ok(!ids.includes(`needact-${b}-box1/P-9/T-R1`), b);

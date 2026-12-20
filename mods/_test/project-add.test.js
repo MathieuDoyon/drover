@@ -220,8 +220,16 @@ test("g. the drover CLI usage and `drover projects` mention `project add`; it se
 });
 
 test("g. the op is not in any laptop remote whitelist (nothing sends it remotely)", () => {
-  const out = spawnSync("grep", ["-rln", "project-add", new URL("..", import.meta.url).pathname, "--include=*.js", "--exclude=*.test.js"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
-  assert.deepEqual(out.map((f) => f.split("/mods/")[1]).filter((f) => !/^(_lib\/(io|store|headless-board)\.js|drover-[a-z]+\/(io|store|headless-board)\.js)$/.test(f)), []);
+  const scan = spawnSync("grep", ["-rln", "project-add", new URL("..", import.meta.url).pathname, "--include=*.js", "--exclude=*.test.js"], { encoding: "utf8" });
+  assert.equal(scan.status, 0, scan.stderr);
+  const unexpected = [];
+  for (const path of scan.stdout.trim().split("\n")) {
+    const f = path.split("/mods/")[1];
+    if (/^_lib\/(io|store|headless-board)\.js$/.test(f)) continue;
+    const copy = f.match(/^drover-[a-z0-9-]+\/((?:io|store|headless-board)\.js)$/);
+    if (!copy || !readFileSync(path).equals(readFileSync(new URL(`../_lib/${copy[1]}`, import.meta.url)))) unexpected.push(f);
+  }
+  assert.deepEqual(unexpected, []);
 });
 
 test("h. org on the inbox is refused (never silently dropped); nothing is written; an org-bound project's org-less replay stays idempotent", async () => {
@@ -238,4 +246,25 @@ test("h. org on the inbox is refused (never silently dropped); nothing is writte
   assert.equal(await send({ name: "multi", repo }), `ok: ${id} exists`);
   assert.match(await send({ name: "multi", repo, org: "acme" }), /^error: .*org/i);
   assert.equal(projects()[0].org, "acme");
+});
+
+// T-MXTFCEUIAJX: "Queue on for new projects" can come from the drover-config mod.json layer. A cold consumer (nothing loaded that layer yet)
+// must read it before it creates the project, or a new project silently starts with its queue off.
+test("queue_default from the mod.json layer is applied to a cold project-add", async () => {
+  const C = await import("../_lib/config.js");
+  C.resetCache();
+  host.readTextFile = async (p) => (/mods\/drover-config\/mod\.json$/.test(p) ? JSON.stringify({ settings: { queue_default: true } }) : null);
+  const repo = mkRepo();
+  await send({ name: "queued", repo });
+  assert.equal(projects()[0].queue, true, "the inherited setting reached the new project");
+  C.resetCache();
+  host.readTextFile = async () => null;
+  await send({ name: "plain", repo: mkRepo() });
+  assert.ok(projects().find((p) => p.name === "plain").queue !== true, "no setting: queue off");
+});
+
+test("the Projects dialog Save reads the drover-config policy before it adds a project", () => {
+  const src = readFileSync(new URL("../drover-projects/main.js", import.meta.url), "utf8");
+  const save = src.slice(src.indexOf("async save(cx)"));
+  assert.ok(save.indexOf('loadPolicy("drover-config")') > 0 && save.indexOf('loadPolicy("drover-config")') < save.indexOf("const apply = () =>"), "loadPolicy comes before apply()");
 });

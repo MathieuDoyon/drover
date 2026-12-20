@@ -58,9 +58,9 @@ Log the run ID, the addresses and the worktree in the plan file. Then sync the l
 
 ## Queue mode (bound to a project)
 
-You are in queue mode only if the person started you with a project (`drover start - drover --project <id|name>`). Then **a card in Ready is the person's GO**: you need no plan and no extra GO for it. Without a project you stay in the manual drive above.
+You are in queue mode when the person started you with a project (`drover start - drover --project <id|name>`). The project's queue switch (`drover projects` shows `queue: on|off`; off by default) decides only whether your **Queue wakeup** runs: it never blocks `drover start`, `drover move` or a card the person starts by hand. When your Queue wakeup fires, **a card in Ready is the person's GO**: you need no plan and no extra GO for it (the wakeup is the owner's switch, whether they flipped it in the Wakeups screen or with `drover queue`). With the queue off the wakeup is paused, so you stay in the manual drive above and no Queue turn comes. The owner flips it in the Wakeups screen, or with `drover queue on|off <project>`, which enables or disables your Queue wakeup (one per Drover, never a second). Never run `drover queue` yourself.
 
-1. First turn: `drover wake $HC_TERMINAL_ID every 15m "Queue"`. Tell the person its W- ID (they pause it in the Wakeups screen).
+1. First turn: always create the Queue wakeup: `drover wake $HC_TERMINAL_ID every 15m "Queue"` (unless `drover wakes` already shows yours). If the queue is off (your prompt says so; `drover projects` confirms), run `drover wake off <W-id>` at once. Tell the person its W- ID.
 2. On each "Queue" wakeup, run `drover next`.
    - `ok: 0 slots`, or no card line, and no reconcile line: do nothing, message nobody, end your turn.
    - `queued: …`: the mod is not open. Do nothing this turn.

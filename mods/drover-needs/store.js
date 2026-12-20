@@ -291,6 +291,12 @@ export function shiftVisible(tasks, id, step, visible, now) {
   return update(tasks, id, { column: COLUMN_IDS[i] }, now);
 }
 
+// Move-arrow availability for a card of status `column` among the configured visible columns: the card's own place in that order, never its index in the rendered subset (the Done list shows one column).
+export function shiftAvail(visible, column) {
+  const i = visible.indexOf(column);
+  return { left: i > 0, right: i >= 0 && i < visible.length - 1 };
+}
+
 export function reorder(tasks, id, column, beforeId, now = Date.now()) {
   const cur = tasks.find((t) => t.id === id);
   if (!cur) return { error: `Task ${id} not found` };
@@ -594,11 +600,22 @@ function validateProject(projects, fields, selfId) {
   return { value: { name, repos, folders: [...new Set(lines(fields.folders))], branch: String(fields.branch ?? "").trim() || "main", ...(org ? { org } : {}), ...(squad ? { release_squad: squad } : {}) } };
 }
 
-export function addProject(projects, fields, now = Date.now()) {
+// queueDefault: the setting "Queue on for new projects" (default off). A project with no `queue` key reads as off (no migration).
+export function addProject(projects, fields, now = Date.now(), queueDefault = false) {
   const v = validateProject(projects, fields);
   if (v.error) return v;
-  const project = { id: "P-" + now.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(), ...v.value, created: now };
+  const project = { id: "P-" + now.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(), ...v.value, ...(queueDefault === true ? { queue: true } : {}), created: now };
   return { projects: [...projects, project], project };
+}
+
+// The queue switch of one project: only an explicit true is on. Off keeps no key, so a project the owner turned off looks like a new one.
+export const queueOn = (projects, id) => projects.find((p) => p.id === id)?.queue === true;
+export function setQueue(projects, id, on) {
+  const cur = projects.find((p) => p.id === id);
+  if (!cur) return { error: `Project ${id} not found` };
+  const { queue: _q, ...rest } = cur;
+  const project = on ? { ...rest, queue: true } : rest;
+  return { projects: projects.map((p) => (p.id === id ? project : p)), project };
 }
 
 // Inbox op project-add: the shape of the request (no Git here). Returns { error } or { value: { name, repo, branch, folders } };
@@ -833,6 +850,29 @@ export function clearFilters(state = {}, field) {
   if (field === undefined) return {};
   const { [field]: _gone, ...rest } = state;
   return rest;
+}
+
+// The Work board's last filters live in shared state under this key (one record per page): { filters, at }. It outlives the window.
+export const FILTERS_KEY = "drover.board.filters";
+
+// The saved record, cleaned: only known fields with string values survive. null when nothing usable is left (nothing to restore, no banner).
+export function savedFilters(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !raw.filters || typeof raw.filters !== "object" || Array.isArray(raw.filters)) return null;
+  const known = new Set(FILTER_FIELDS.map(([id]) => id));
+  const filters = {};
+  for (const [field, values] of Object.entries(raw.filters)) {
+    const kept = Array.isArray(values) ? values.filter((v) => typeof v === "string") : [];
+    if (known.has(field) && kept.length) filters[field] = kept;
+  }
+  return Object.keys(filters).length ? { filters, at: Number.isFinite(raw.at) ? raw.at : 0 } : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const two = (n) => String(n).padStart(2, "0");
+// "Dec 18, 16:42" in local time, the banner's time.
+export function restoredLabel(ms) {
+  const d = new Date(ms);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 // ctx: { now, projects, runs, agentsByAddress (address -> {status}), tasks }

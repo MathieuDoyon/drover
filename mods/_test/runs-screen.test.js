@@ -49,13 +49,21 @@ test("a run with no worktree has no Copy path", () => {
   assert.equal(nodeOf(draw(v).root, "copy-R1"), undefined);
 });
 
-test("a strip card has no Focus button; it keeps Open room and Stop, and its action row wraps so Stop is never cut", () => {
+// FP4 (T-MXTPTG5M3YS, the Runs artboard): a Needs you card keeps only Open room; Stop, Task and Copy path are in the run's own table row (hover or click).
+test("a Needs you card has no Focus button and only Open room; the run's row keeps Stop in an action bar that wraps so Stop is never cut", () => {
   const r = mk("1", "blocked", { member: "m1", memberStatus: "blocked" }); r.space = "sp-1";
   boot([r]);
-  const o = draw(v);
+  let o = draw(v);
   assert.ok(!o.ids.some((x) => /^focus-/.test(x)) && !o.texts.some((x) => x.startsWith("Focus ")));
-  assert.ok(o.ids.includes("room-R1") && o.ids.includes("stop-R1"));
-  assert.ok(nodeOf(o.root, "actions-R1").calls.includes("flex_wrap"), "the card action row wraps");
+  assert.ok(o.ids.includes("card-room-R1"), "the card has Open room");
+  assert.ok(!o.ids.includes("stop-R1") && !o.ids.includes("task-R1") && !o.ids.includes("copy-R1"), "the card has no other action");
+  assert.ok(o.ids.includes("row-R1"), "the needs-you run is in the table too");
+  v.open.add("R1");
+  o = draw(v);
+  assert.ok(o.ids.includes("stop-R1"), "its row has Stop");
+  assert.ok(nodeOf(o.root, "actions-R1").calls.includes("flex_wrap"), "the row action bar wraps");
+  click(v, "card-room-R1");
+  assert.deepEqual(ranCommands, [["space.select", { id: "sp-1" }]]);
 });
 
 test("strip cap: 8 blocked runs show 6 cards and '+2 more'; the link shows all 8 and 'Show fewer' folds them back", () => {
@@ -63,7 +71,7 @@ test("strip cap: 8 blocked runs show 6 cards and '+2 more'; the link shows all 8
   let o = draw(v);
   assert.equal(o.ids.filter((x) => /^title-/.test(x)).length, 6, "6 cards");
   assert.ok(o.texts.includes("+2 more"));
-  assert.ok(o.ids.includes("row-R1") || o.ids.includes("row-R2") || o.ids.some((x) => /^row-/.test(x)), "the 2 left over lead the table");
+  assert.equal(o.ids.filter((x) => /^row-/.test(x)).length, 8, "the table lists every run, the 2 left over too");
   click(v, "strip-more");
   o = draw(v);
   assert.equal(o.ids.filter((x) => /^title-/.test(x)).length, 8);
@@ -74,6 +82,7 @@ test("strip cap: 8 blocked runs show 6 cards and '+2 more'; the link shows all 8
 
 test("Stop: the first click arms it, the second kills every live member, nothing is killed before", () => {
   boot([mk("1", "blocked", { member: "m1" })]);
+  v.open.add("R1"); // Stop is in the run's row, not on the Needs you card
   click(v, "stop-R1");
   assert.deepEqual(ranCommands, []);
   assert.ok(draw(v).texts.includes("Click again to kill all"));
@@ -101,26 +110,32 @@ test("a run with no task has no Task link; Open room only when the run has a spa
   assert.ok(o.ids.includes("task-R1") && o.ids.includes("room-R1"));
 });
 
-test("Show ended: collapsed shows only the count; open shows the ended runs and the search narrows them", () => {
-  const list = [mk("1", "working"), ...["2", "3", "4"].map((i) => ({ ...mk(i, "idle", { ended: true }), title: `old ${i === "3" ? "needle" : "hay"}` }))];
+// FP4: ended runs are table rows; the Show chip picks active + ended today, active only, or active + all ended; the search narrows the ended rows.
+test("Show chip: today and all list the ended runs, active only hides them; the search narrows the ended rows", () => {
+  const list = [mk("1", "working"), ...["2", "3", "4"].map((i) => ({ ...mk(i, "idle", { ended: true }), title: `old ${i === "3" ? "needle" : "hay"}`, ended: NOW - MIN }))];
   boot(list, [{ id: "T-1", title: "live", column: "doing", project: "P" }]);
   let o = draw(v);
-  assert.ok(o.texts.includes("Show ended (3)"));
-  assert.ok(!o.ids.includes("forget-R2"));
-  click(v, "ended");
+  assert.ok(o.texts.includes("Show: active + ended today ×"));
+  assert.ok(o.ids.includes("row-R2") && o.ids.includes("row-R3") && o.ids.includes("row-R4"), "default: ended today are rows");
+  click(v, "show-chip");
   o = draw(v);
-  assert.ok(o.texts.includes("Hide ended (3)") && o.ids.includes("forget-R2") && o.ids.includes("forget-R3") && o.ids.includes("forget-R4"));
-  assert.ok(!o.ids.includes("stop-R2"), "an ended run has no Stop");
+  assert.ok(o.texts.includes("Show: active only ×") && o.ids.includes("row-R1") && !o.ids.includes("row-R2"), "active only");
+  click(v, "show-chip");
+  o = draw(v);
+  assert.ok(o.texts.includes("Show: active + all ended") && o.ids.includes("row-R2"));
   v.query = "needle"; v.cache.refresh();
   o = draw(v);
-  assert.ok(o.ids.includes("forget-R3") && !o.ids.includes("forget-R2") && !o.ids.includes("forget-R4"));
+  assert.ok(o.ids.includes("row-R3") && !o.ids.includes("row-R2") && !o.ids.includes("row-R4") && o.ids.includes("row-R1"), "search keeps live runs, narrows ended ones");
+  v.open.add("R3");
+  o = draw(v);
+  assert.ok(o.ids.includes("forget-R3") && !o.ids.includes("stop-R3"), "an ended run has Forget, no Stop");
 });
 
-test("an empty world says so; only ended runs says 'No active runs.'", () => {
+test("an empty world says so; runs all hidden by Show say so", () => {
   boot([]);
   assert.ok(draw(v).texts.includes("No runs yet. Press ▶ on a task."));
-  boot([mk("2", "idle", { ended: true })]);
-  assert.ok(draw(v).texts.includes("No active runs."));
+  boot([{ ...mk("2", "idle", { ended: true }), ended: NOW - 40 * 3600000, started: NOW - 41 * 3600000 }]);
+  assert.ok(draw(v).texts.includes("No runs to show. Click the Show chip to see more."), "ended before today: hidden by the default mode");
 });
 
 // Review s9-1: the hover belongs to the container that holds the row AND its action bar, so moving the pointer down to the bar keeps it.
@@ -150,8 +165,8 @@ test("open card, open table row, open ended row: each action id is drawn exactly
   const row = mk("2", "working", { wt: WT }); row.space = "sp-2";
   const old = { ...mk("3", "idle", { wt: WT, ended: true }), space: "sp-3" };
   boot([card, row, old]);
-  v.showEnded = true; v.cache.refresh();
-  click(v, "title-R1"); click(v, "row-R2"); click(v, "row-R3");
+  v.show = "all"; v.cache.refresh();
+  click(v, "row-R1"); click(v, "row-R2"); click(v, "row-R3");
   const o = draw(v);
   const count = (id) => o.ids.filter((x) => x === id).length;
   for (const n of ["1", "2"]) for (const p of ["room", "task", "copy", "stop", "actions"]) assert.equal(count(`${p}-R${n}`), 1, `${p}-R${n}`);
@@ -159,4 +174,34 @@ test("open card, open table row, open ended row: each action id is drawn exactly
   assert.equal(count("stop-R3"), 0, "an ended run has no Stop");
   assert.equal(new Set(o.ids.filter((x) => /^(room|task|copy|stop|actions)-/.test(x))).size, o.ids.filter((x) => /^(room|task|copy|stop|actions)-/.test(x)).length, "no duplicate action id anywhere");
   assert.ok(o.ids.includes("m-R1-t1") && o.ids.includes("m-R2-t2"), "the members are drawn");
+});
+
+test("malformed run and task records in shared state do not crash Runs.init() or render(); valid runs still render", () => {
+  const active = mk("1", "working");
+  const ended = mk("2", "idle", { ended: true });
+  H.state["drover.runs"] = [
+    null,
+    "corrupt",
+    {},
+    { id: "R-BAD-1", task: "T-1", project: "P", terminals: "not-an-array" },
+    { id: "R-BAD-2", task: "T-BAD", project: "P", name: { bad: true }, title: 42, worktree: "not-an-object", terminals: [null, { address: "t-dead" }] },
+    active,
+    ended,
+  ];
+  H.state["drover.tasks"] = [
+    null,
+    {},
+    { id: "T-BAD", title: { weird: 1 }, column: 123 },
+    { id: "T-1", title: "Valid active task", column: "doing", project: "P" },
+    { id: "T-2", title: "Valid ended task", column: "review", project: "P" },
+  ];
+  H.state["drover.projects"] = [null, { id: "P", name: "Alpha", repos: [], folders: [], branch: "main" }];
+  assert.doesNotThrow(() => { v = new Runs(); v.init({}, cx); });
+  v.show = "all";
+  let o;
+  assert.doesNotThrow(() => { o = draw(v); });
+  assert.ok(o.ids.includes("row-R1"), "valid active run renders");
+  assert.ok(o.ids.includes("row-R2"), "valid ended run renders");
+  assert.ok(o.texts.includes("Valid active task"), "valid active task title renders");
+  assert.ok(o.texts.includes("Valid ended task"), "valid ended task title renders");
 });

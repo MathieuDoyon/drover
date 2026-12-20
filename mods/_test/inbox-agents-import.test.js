@@ -37,7 +37,7 @@ beforeEach(() => {
   sets = []; envFiles = new Map(); envFail = false; envReads = 0;
   const state = new Proxy({}, { set(o, k, v) { sets.push(k); o[k] = v; return true; } });
   host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state, agents: [], terminals: [], watchFolder: () => new Promise(() => {}) };
-  host.readTextFile = async (p) => { envReads++; if (envFail) throw Object.assign(new Error("boom"), { code: "EIO" }); return envFiles.has(p) ? envFiles.get(p) : null; };
+  host.readTextFile = async (p) => { if (/\/agents\/[^/]+\.json$/.test(p)) envReads++; if (envFail) throw Object.assign(new Error("boom"), { code: "EIO" }); return envFiles.has(p) ? envFiles.get(p) : null; };
   host.exec = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { encoding: "utf8" }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
   host.state[CFG] = base();
   sets.length = 0;

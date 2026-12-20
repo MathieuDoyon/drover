@@ -44,7 +44,7 @@ test("finder: home with spaces and an apostrophe is printed whole", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------- 3. the manifest
-test("manifest: the shipped list is the 13 files of the plan plus hold.js and publish.js (machines.js imports them) and the headless writer (bin/drover-headless, its .mjs and headless-board.js)", async () => {
+test("manifest: the shipped list is exactly the fixture contract", async () => {
   const mod = await M();
   assert.deepEqual([...mod.SHIPPED].sort(), [...SHIPPED].sort());
   assert.deepEqual(mod.buildManifest(TASKS).files.map((f) => f.path).sort(), [...SHIPPED].sort());

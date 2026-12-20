@@ -4,11 +4,12 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { theme, setShared, props, closeOverlay, openOverlay, exec, notify, shared, readTextFile, home } from "herdr";
 import { PROJECTS_KEY, addProject, updateProject, removeProject } from "./store.js";
-import { load, loadProjects, loadConfig, modSettings, remote, setRemoteWrites } from "./io.js";
+import { loadPolicy, load, loadProjects, loadConfig, modSettings, remote, setRemoteWrites, projectDroverNow, openProjectDrover, setProjectQueue, projectsPageNow } from "./io.js";
+import { projectRows, showRows, headerText, QUEUE_NOTE, SHOW_ACTIVE, SHOW_ALL } from "./projectpage.js";
 import { writesToggle } from "./remote-write-ui.js";
 import { withRemote, remoteOf } from "./remote.js";
-import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
-import { gated } from "./ui.js";
+import { bind, isEnabled, whenLoaded, ready as cfgReady, cfg } from "./config.js";
+import { gated, pageSwitch, showChip, sidebarButton } from "./ui.js";
 import { lessonPaths } from "./lessons.js";
 
 const button = (t, id, text, primary, action) =>
@@ -84,7 +85,8 @@ export class ProjectEditor {
     if (this.closed || this.saving) return;
     this.saving = true;
     const f = { name: this.name.value(), repos: this.repos.value(), folders: this.folders.value(), branch: this.branch.value(), org: this.org.value(), release_squad: this.squad };
-    const apply = () => (this.project ? updateProject(loadProjects(), this.project.id, f) : addProject(loadProjects(), f));
+    await loadPolicy("drover-config").catch(() => {}); // the mod.json layer of queue_default
+    const apply = () => (this.project ? updateProject(loadProjects(), this.project.id, f) : addProject(loadProjects(), f, Date.now(), cfg("drover-config", "queue_default") === true));
     const r = apply();
     const bad = r.error || remoteOf(loadProjects(), this.project?.id) ? null : await badRepo(r.project.repos.map((x) => x.path)); // a remote project's paths are on the other machine
     // Recompute from the list as it is now: another dialog may have saved during the git checks.
@@ -218,15 +220,51 @@ export default class Projects extends View {
     bind({ shared, modSettings });
     whenLoaded("drover-projects", cx);
     this.confirm = null; // id of the project whose ✕ was clicked once
+    this.show = SHOW_ACTIVE; this.queueBusy = new Set(); // the Show chip; project ids with a queue switch in flight
+    // The Drover button state of every project: read here, on a timer, never in render (render only reads this cache).
+    this.drover = new Map(); this.sig = "";
+    this.refreshDrover();
+    cx.timer.every(1000, (cx) => { if (isEnabled("drover-projects") && this.refreshDrover()) cx.notify(); });
+  }
+
+  // true when something changed (the screen then repaints).
+  refreshDrover() {
+    const next = new Map(loadProjects().map((p) => [p.id, projectDroverNow(p)]));
+    const sig = JSON.stringify([...next]);
+    if (sig === this.sig) return false;
+    this.sig = sig; this.drover = next;
+    return true;
+  }
+
+  openDrover(id, cx) {
+    cx.spawn(async (cx) => {
+      const done = openProjectDrover(id); // errors are notified by the open itself; a failed open leaves no dot
+      this.refreshDrover(); cx.notify(); // Opening… at once
+      try { await done; } finally { this.refreshDrover(); cx.notify(); }
+    });
+  }
+
+  // The queue switch: the same path as `drover queue on|off` (setProjectQueue). The screen repaints at once, so the header count follows the click.
+  setQueue(id, on, cx) {
+    if (this.queueBusy.has(id)) return; // one switch at a time per project
+    this.queueBusy.add(id);
+    cx.spawn(async (acx) => {
+      try {
+        const r = await setProjectQueue(id, on);
+        if (r.error) notify({ title: "Queue not changed", body: r.error, level: "error" });
+        else if (r.noWake) notify({ title: "Queue on", body: r.told ? "The project's Drover has no Queue wakeup: told it to create one." : "The project's Drover has no Queue wakeup: tell it \"queue is on\".", level: "info" });
+      } finally { this.queueBusy.delete(id); acx.notify(); }
+    });
+    cx.notify();
   }
 
   render(cx) {
     if (this.editor) return this.editor.render(cx);
     const t = theme();
     { const g = gated("drover-projects"); if (g) return g; }
-    const projects = loadProjects(), tasks = load().filter((x) => !x.archived);
-    const link = (id, text, action, color = t.muted) => div().id(id).px(6).h(22).flex().items_center().rounded(5).text_size(11.5).text_color(color)
-      .cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => { action(cx); cx.notify(); }).child(text);
+    const projects = loadProjects(), now = projectsPageNow();
+    const all = projectRows({ projects, tasks: now.tasks, runs: now.runs, live: now.live, alive: now.alive, squads: loadConfig().squads, home: home() });
+    const rows = showRows(all, this.show, Date.now()), hidden = all.length - rows.length;
     const remove = (p) => (cx) => {
       if (this.confirm !== p.id) { this.confirm = p.id; cx.timer.after(4000, (cx) => { if (this.confirm === p.id) { this.confirm = null; cx.notify(); } }); return; }
       this.confirm = null;
@@ -234,28 +272,60 @@ export default class Projects extends View {
       if (r.error) notify({ title: `${p.name} not removed`, body: r.error, level: "error" });
       else setShared(PROJECTS_KEY, r.projects);
     };
-    const row = (p) => {
-      const n = tasks.filter((x) => x.project === p.id).length;
-      return h_flex().id(`p-${p.id}`).px(16).py(10).gap(12).items_start().text_size(13).border_b_1().border_color(t.border).hover((s) => s.bg(t.hover))
-        .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(h_flex().gap(8).items_center()
-            .child(div().truncate().font_medium().child(p.name))
-            .child(div().flex_none().text_size(11).text_color(t.dim).child(p.id))
-            .child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${n} task${n === 1 ? "" : "s"} · ${p.branch}`)))
-          .children(p.repos.map((r) => div().truncate().text_size(12).text_color(t.muted).child(r.default ? `${r.path} (default)` : r.path)))
-          .children(p.folders.map((f) => div().truncate().text_size(12).text_color(t.dim).child(f))))
-        .child(h_flex().flex_none().gap(6).items_center()
-          .child(link(`e-${p.id}`, "Edit", () => openEditor(p.id)))
-          .child(link(`x-${p.id}`, this.confirm === p.id ? "Remove project?" : "✕", remove(p), this.confirm === p.id ? t.blocked : t.muted)));
+    const link = (id, text, action, color = t.muted) => div().id(id).px(6).h(22).flex().items_center().rounded(5).text_size(11.5).text_color(color)
+      .cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => { action(cx); cx.notify(); }).child(text);
+    const dot = (k) => (k === "live" ? t.working ?? t.done : k === "idle" ? t.idle : t.dim);
+    // The artboard's columns: percentages of the table area (20/24/9/12/17/9/9), then the actions of the row (not on the artboard) at a fixed width.
+    const W = { name: "20%", repo: "24%", branch: "9%", queue: "12%", squad: "17%", open: "9%", active: "9%" };
+    const cell = (w, el) => el.w(w).flex_none().min_w(0).px(12);
+    const mono = (text, w) => cell(w, div().truncate().text_size(12).text_color(t.muted).font_family("JetBrains Mono")).child(text);
+    const toggle = (r) => h_flex().gap(8).items_center()
+      .child(pageSwitch(t, `queue-${r.id}`, r.queue, (on, ecx) => this.setQueue(r.id, on, ecx), { label: `Queue ${r.name}`, disabled: this.queueBusy.has(r.id) }))
+      .child(div().id(`queue-label-${r.id}`).text_size(12).text_color(r.queue ? t.foreground : t.muted).child(r.queue ? "On" : "Off"));
+    const headCell = (w, text) => cell(w, div().text_size(12).text_color(t.muted).font_medium()).child(text);
+    const ACTIONS = 250;
+    const row = (r, i) => {
+      const p = projects.find((x) => x.id === r.id);
+      const d = this.drover.get(r.id) ?? { state: "none", dot: "none", label: "Open Drover", disabled: false };
+      return h_flex().id(`p-${r.id}`).h(48).items_center().text_size(13).when(i < rows.length - 1, (el) => el.border_b_1().border_color(t.border)).hover((s) => s.bg(t.hover))
+        .child(h_flex().flex_1().min_w(0).items_center()
+          .child(cell(W.name, h_flex().gap(8).items_center()).child(div().id(`dot-${r.id}`).w(8).h(8).flex_none().rounded_full().bg(dot(d.dot))).child(div().truncate().font_medium().child(r.name)))
+          .child(mono(r.repo, W.repo)).child(mono(r.branch, W.branch))
+          .child(cell(W.queue, div()).child(toggle(r)))
+          .child(cell(W.squad, div().truncate().text_color(t.muted)).child(r.squad))
+          .child(cell(W.open, div()).child(String(r.open)))
+          .child(cell(W.active, div()).child(String(r.active))))
+        .child(h_flex().w(ACTIONS).flex_none().justify_end().gap(6).items_center().px(12)
+          .child(h_flex().id(`drover-${r.id}`).h(24).px(10).items_center().rounded(6).text_size(11.5).border_1().border_color(t.input)
+            .bg(d.state === "live" ? t.raised : t.solid).text_color(d.state === "live" ? t.foreground : t.solid_foreground)
+            .opacity(d.disabled ? 0.55 : 1)
+            .when(!d.disabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.openDrover(r.id, cx)))
+            .when(d.disabled && Boolean(d.reason), (el) => el.on_click((_e, cx) => { notify({ title: "Drover not opened", body: d.reason, level: "error" }); cx.notify(); }))
+            .child(d.label))
+          .child(link(`e-${r.id}`, "Edit", () => openEditor(r.id)))
+          .child(link(`x-${r.id}`, this.confirm === r.id ? "Remove project?" : "✕", remove(p), this.confirm === r.id ? t.blocked : t.muted)));
     };
     return v_flex().id("root").size_full().bg(t.surface).text_color(t.foreground)
-      .child(h_flex().h(52).px(16).gap(10).items_center().border_b_1().border_color(t.border)
-        .child(div().text_size(14).font_medium().child("Projects"))
-        .child(div().text_size(12).text_color(t.dim).child(String(projects.length)))
+      .child(h_flex().h(60).flex_none().px(24).gap(12).items_center().border_b_1().border_color(t.border)
+        .child(div().text_size(18).font_semibold().child("Projects"))
+        .child(div().id("header-count").text_size(12).text_color(t.muted).child(headerText(projects)))
         .child(div().flex_1())
-        .child(button(t, "new", "+ New", true, () => openEditor(null))))
-      .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar()
-        .children(projects.map(row))
-        .when(projects.length === 0, (el) => el.child(div().p(16).text_size(12.5).text_color(t.dim).child("No projects yet. Press + New."))));
+        .child(showChip(t, this.show === SHOW_ACTIVE ? "Show: active ×" : "Show: all", () => { this.show = this.show === SHOW_ACTIVE ? SHOW_ALL : SHOW_ACTIVE; }))
+        .child(button(t, "new", "+ New project", true, () => openEditor(null)).h(32).px(12).rounded(8).text_size(13).font_semibold())
+        .child(sidebarButton(t, "mods/drover-projects/icons/clipboard-list.svg")))
+      .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar().px(24).py(16)
+        // The table scrolls sideways when the page is narrower than its columns: the header, the rows and the row actions move together.
+        .child(v_flex().id("table-scroll").w_full().overflow_x_scrollbar()
+          .child(v_flex().id("table").w_full().min_w(980)
+            .child(h_flex().h(28).items_center().border_b_1().border_color(t.border)
+              .child(h_flex().flex_1().min_w(0).items_center()
+                .child(headCell(W.name, "Project")).child(headCell(W.repo, "Default repo")).child(headCell(W.branch, "Branch")).child(headCell(W.queue, "Queue"))
+                .child(headCell(W.squad, "Release squad")).child(headCell(W.open, "Open cards")).child(headCell(W.active, "Active runs")))
+              .child(div().w(ACTIONS).flex_none()))
+            .children(rows.map(row))))
+        .when(all.length === 0, (el) => el.child(div().id("empty").pt(16).text_size(12.5).text_color(t.dim).child("No projects yet. Press + New project.")))
+        .when(all.length > 0 && rows.length === 0, (el) => el.child(div().id("empty").pt(16).text_size(12.5).text_color(t.dim).child(`No active projects (${hidden} hidden). Click the Show chip to see all.`)))
+        .when(all.length > 0 && hidden > 0 && rows.length > 0, (el) => el.child(div().id("hidden-note").pt(12).text_size(12).text_color(t.dim).child(`${hidden} project${hidden === 1 ? "" : "s"} hidden by the Show filter.`)))
+        .child(div().id("queue-note").pt(16).text_size(12).text_color(t.muted).child(QUEUE_NOTE)));
   }
 }

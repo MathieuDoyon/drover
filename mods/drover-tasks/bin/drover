@@ -25,6 +25,7 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
        drover link <T-…> <url|none>               link a card to its GitHub issue/PR or Jira issue (shows as Source in the task dialog); none unlinks
        drover squads                              list squads and agents you can start
        drover agents export [--out <file>] [--agent <id>]… [--squad <id>]…   export agents and squads as JSON (stdout, or a new private file; node reads shared.json, else an open mod answers); never exports env values; a secret blocks it
+       drover agents export --factory <dir>       write the whole herd as a factory folder (factory.md, agents/*.md, squads/*.md, soul texts; needs node): an empty, new or earlier factory folder only; a secret or a foreign home path blocks it; your home becomes ~
        drover agents import <file> [--confirm <token>]   dry run by default (prints the plan and a token, writes nothing); --confirm <token> applies it.
                                                   Adds new ids, skips identical, keeps yours on a clash. Copy/overwrite: Squads screen. Needs Drover mods with protocol 4
        drover config                              list the settings an agent may change on the owner's request, with the value in force (needs protocol 5)
@@ -32,6 +33,7 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
                                                   RAISE IT ONLY WHEN THE OWNER ASKS in plain text in your terminal, never to unblock yourself. The change is announced to the owner
        drover add "<title>" [--desc "<text>"] [--tag <t>]… [--column backlog|ready] [--priority P0-P3] [--project <id|name>] [--assignee <agent|squad>:<id>] [--parent <T-…>]   (--parent alone puts the card in the parent's project)
        drover move <T-…> <backlog|ready|in-progress|review|blocked|done>   (an agent cannot move to done: the owner does)
+       drover queue on|off <project>              the owner's switch: queue mode for a project (off by default; an agent cannot use it)
        drover next                                queue mode: free slots + Ready cards of your project (starts nothing)
        drover release-handoff <T-parent> --repo <abs path> --pr <n> --sha <hex> --merged-at <iso time> --state merged
                                                   after a merge: the parent's project release_squad gets ONE child card and ONE squad start (same repo+PR+SHA: no second one;
@@ -79,7 +81,7 @@ if what == "column":
     if not c: sys.exit(f'error: unknown column {args[0]} (use {", ".join(cname(c) for c, _ in COLUMNS)})')
     print(c)
 elif what == "projects":
-    for p in projects: print(f'{p["id"]}  {p["name"]}  {repo(p)}' + (f'  release: {p["release_squad"]}' if p.get("release_squad") else ""))
+    for p in projects: print(f'{p["id"]}  {p["name"]}  {repo(p)}' + (f'  release: {p["release_squad"]}' if p.get("release_squad") else "") + ("  queue: on" if p.get("queue") is True else ""))
     if not projects: print('no projects (create one: drover project add "<name>" --repo <abs path>)', file=sys.stderr)
 elif what == "tasks":
     pf = None
@@ -236,15 +238,26 @@ agents() {
       # rc 2: no mod answered. send() then leaves the request queued (a confirm is safe: a changed file or configuration makes it stale). It is NOT applied yet.
       send "$body" "${DROVER_AGENTS_WAIT:-10}" -import ;;
     export)
-      shift; out="" ag="" sq=""
+      shift; out="" ag="" sq="" fdir=""
       while [ $# -gt 0 ]; do
         case "$1" in
+          --factory) [ $# -ge 2 ] || usage; fdir="$2"; shift 2 ;;
           --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
           --agent) [ $# -ge 2 ] || usage; ag="${ag:+$ag$'\n'}$2"; shift 2 ;;
           --squad) [ $# -ge 2 ] || usage; sq="${sq:+$sq$'\n'}$2"; shift 2 ;;
           *) usage ;;
         esac
       done
+      if [ -n "$fdir" ]; then
+        # A factory folder (Markdown tree, scope 4.1): the whole herd, local file write only, node only (no mod answers this one).
+        [ -z "$out$ag$sq" ] || { echo "error: --factory exports the whole herd to a folder; drop --out, --agent and --squad" >&2; exit 1; }
+        node_bin="${DROVER_NODE:-node}"
+        command -v "$node_bin" >/dev/null 2>&1 && [ -f "$here/drover-export.mjs" ] && [ -f "$here/../factory-export.js" ] || { echo "error: --factory needs node (set DROVER_NODE) and the export helper" >&2; exit 1; }
+        nrc=0; res="$("$node_bin" "$here/drover-export.mjs" --home "$home" --factory "$fdir")" || nrc=$?
+        printf '%s\n' "$res"
+        [ "$nrc" -eq 0 ] || exit 1
+        exit 0
+      fi
       if [ -n "$out" ] && [ -e "$out" ]; then echo "error: $out exists; remove it or pick another name" >&2; exit 1; fi
       # Headless first: when node is installed, the read-only export script runs the same JS core on shared.json (no mod needed, no env file opened).
       # Otherwise the export goes through an open Drover mod (the inbox op). Either way the shell validates nothing.
@@ -524,6 +537,10 @@ case "${1:-}" in
   next)
     [ $# -eq 1 ] || usage
     send "{\"op\":\"next\",\"from\":$(json "${HC_TERMINAL_ID:-}")}" 5 ;;
+  queue)
+    [ $# -eq 3 ] && { [ "$2" = on ] || [ "$2" = off ]; } && [ -n "$3" ] || usage
+    on=false; [ "$2" = on ] && on=true
+    send "{\"op\":\"queue\",\"project\":$(json "$3"),\"on\":$on,\"from\":$(json "${HC_TERMINAL_ID:-}")}" 5 ;;
   release-handoff)
     [ $# -ge 2 ] && [[ "$2" =~ ^T-[A-Z0-9]+$ ]] || usage
     parent="$2"; shift 2; repo="" pr="" sha="" at="" state=""

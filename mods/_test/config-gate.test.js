@@ -65,9 +65,9 @@ const folders = () => readdirSync(new URL("../", import.meta.url), { withFileTyp
 beforeEach(() => host());
 
 // ---- the gate itself and the inventory ----
-const EXEMPT = ["drover-config", "drover-tabs", "drover-nav", "drover-newtask", "drover-needs", "drover-switch", "drover-jump"]; // needs and switch are pages of the drover column: the layout shows or hides them; the nav is the rail
+const EXEMPT = ["drover-config", "drover-tabs", "drover-nav", "drover-newtask", "drover-needs", "drover-switch", "drover-jump", "drover-artifacts", "drover-t3-inbox", "drover-t3-tabs", "drover-t3-menu"]; // needs and switch are pages of the drover column: the layout shows or hides them; the nav is the rail; artifacts is a layout page with no nav switch (its nav item needs no mod)
 
-test("every mods/drover-* folder has an enabled switch, or is on the exemption list (config, tabs, nav, newtask, needs, switch, jump)", () => {
+test("every mods/drover-* folder has an enabled switch, or is on the exemption list (config, tabs, nav, newtask, needs, switch, jump, artifacts, t3 shell mods)", () => {
   const all = folders();
   assert.ok(all.length >= 14, `found ${all.join(", ")}`);
   for (const mod of all) {
@@ -439,7 +439,7 @@ test("agents (Squads) off: stub text, no reaper timer, no env-name read; on agai
   quiet();
   setConfig({});
   const on = await show(view, cx);
-  assert.match(on, /Agents & Squads/);
+  assert.match(on, /Squads · \d+/); // the page header's Squads | Agents switch (FP4)
   assert.deepEqual(log.timers.map((t) => t.ms), [30000]);
   setConfig(off("drover-agents")[CFG]);
   assert.match(await show(view, cx), new RegExp(STUB));
@@ -508,12 +508,12 @@ test("wakeups: a due wakeup is still delivered while the screen is off (the queu
 test("projects off: stub text, nothing else runs; on again lists projects", async () => {
   const { view, cx } = await mount("drover-projects", off("drover-projects"));
   assert.match(await show(view, cx), new RegExp(STUB));
-  quiet();
+  quiet([1000]); // the Drover-button refresh timer; its work is gated by isEnabled
   setConfig({});
   assert.doesNotMatch(await show(view, cx), new RegExp(STUB));
   setConfig(off("drover-projects")[CFG]);
   assert.match(await show(view, cx), new RegExp(STUB));
-  quiet();
+  quiet([1000]); // the Drover-button refresh timer; its work is gated by isEnabled
 });
 
 // Reader: a terminal with a session label makes a load an exec (find).
@@ -629,7 +629,7 @@ test("jira: a JQL typed while the first-enable settings load is pending is kept"
 // Inherited enabled (mod.json settings) with no shared override: every gate loads its own settings first.
 const SCREENS_CFG = [
   ["drover-github", [], {}], ["drover-jira", [], {}], ["drover-room", [15000], roomHost], ["drover-board", [30000], {}], ["drover-todos", [], {}], ["drover-tasks", [30000, 15000, 1000, 1000, 1000, 1000], {}],
-  ["drover-agents", [], {}], ["drover-runs", [1000], {}], ["drover-wakeups", [30000, 15000], {}], ["drover-projects", [], {}], ["drover-reader", [], readerHost],
+  ["drover-agents", [], {}], ["drover-runs", [1000], {}], ["drover-wakeups", [30000, 15000], {}], ["drover-projects", [1000], {}], ["drover-reader", [], readerHost],
 ];
 const inheritedHost = (mod, settings) => ({ readTextFile: async (p) => { log.read.push(p); return new RegExp(`mods/${mod}/mod\\.json$`).test(p) ? JSON.stringify({ settings }) : null; } });
 

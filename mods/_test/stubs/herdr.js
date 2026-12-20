@@ -32,7 +32,14 @@ export const writeTextFile = (...a) => h().writeTextFile?.(...a);
 export const window = () => h().window;
 export const layout = () => h().layout;
 export const settings = () => h().settings ?? { zoom: 1 };
+export const checking = () => h().checking ?? false;
+export const machines = () => h().machines ?? [];
+export const layoutOptions = () => h().layoutOptions ?? {};
 // Herdr's own bindings: a test sets __host.keys ([{ section, keys, action }]); none = an empty list.
 export const keys = () => h().keys ?? [];
 // The Dock badge: a test sets __host.setBadge to record each call (default: a no-op).
 export const setBadge = (...a) => h().setBadge?.(...a);
+// T3 tabs: a test sets __host.setAgentOrder to record each call.
+export const setAgentOrder = (...a) => h().setAgentOrder?.(...a);
+// Commands sent to a mod ("<mod>.<command>", e.g. from a key binding): a test fills __host.commands; an empty queue rejects, as a closing copy's pending call does.
+export const nextCommand = () => (h().nextCommand ? h().nextCommand() : h().commands?.length ? Promise.resolve(h().commands.shift()) : Promise.reject(new Error("closed")));

@@ -28,7 +28,7 @@ test("Board render: a description is parsed at most once across renders", () => 
   const r = render(b);
   assert.ok(r.ids.includes("card-T-300"), "cards render");
   const after1 = S.checklistParseCount();
-  assert.ok(after1 >= 300, `first render parses each description (${after1})`);
+  assert.ok(after1 >= 300, `first render parses each description of all 6 board columns (${after1})`);
   render(b); render(b);
   assert.equal(S.checklistParseCount(), after1, "two more renders parse nothing new");
 });

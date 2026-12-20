@@ -132,7 +132,7 @@ test("Run card: no line, no row; an ended run (by record or by the live state al
   assert.ok(!render(w.v, w.cx).texts.some((x) => x.includes("reading")));
   const w2 = await boot(setup(3));
   w2.terminalsList.length = 0; w2.tick(); // live-only end of every run: no record changed
-  w2.v.showEnded = true; w2.v.cache.refresh();
+  w2.v.show = "all"; w2.v.cache.refresh();
   assert.ok(render(w2.v, w2.cx).ids.includes("run-R-1"));
   assert.ok(!render(w2.v, w2.cx).texts.some((x) => x.includes("reading")), "live-ended run: no line");
   const w3 = await boot(setup(3));
@@ -214,3 +214,50 @@ for (const n of [3, 30, 300]) {
     }
   });
 }
+
+test("runsWorld({ resume: true }) + createRunsCache.refresh() with many ended runs does O(1) shared-state and terminal reads", async () => {
+  const { runsWorld } = await import(new URL("../_lib/io.js", import.meta.url).href);
+  const { createRunsCache } = await import(new URL("../_lib/runscache.js", import.meta.url).href);
+  const UUID = "11111111-1111-4111-8111-111111111111";
+  const measure = (n) => {
+    const idx = Array.from({ length: n }, (_, i) => i + 1);
+    const reads = {};
+    let agentReads = 0, terminalReads = 0;
+    const raw = {
+      "drover.runs": idx.map((i) => ({
+        id: `R-${i}`, task: `T-${i}`, project: P.id, started: NOW - 60 * MIN, ended: NOW - MIN,
+        terminals: [{ address: `t${i}`, name: `W${i}`, role: "leader", agent: "claude", kind: "claude", session: UUID, started: NOW - 60 * MIN, ended: NOW - MIN }],
+      })),
+      "drover.tasks": idx.map((i) => ({ ...card(i), agent: null, notes: [{ at: NOW - 5 * MIN, by: "W1", text: `note ${i}` }] })),
+      "drover.projects": [P],
+      "drover.resumes": {
+        "R-2": { id: "A-live", card: "T-2", started: NOW, heartbeat: NOW, opened: [] },
+        "R-3": { id: "A-old", card: "T-3", started: 1, heartbeat: 1, opened: [] },
+      },
+    };
+    const state = new Proxy(raw, {
+      get(o, k) { if (typeof k === "string") reads[k] = (reads[k] ?? 0) + 1; return o[k]; },
+      set(o, k, v) { o[k] = v; return true; },
+    });
+    const host = { props: {}, notified: [], home: "/h", appHome: "/nowhere", state, focused: { terminal: "alive-1", cwd: "/x", space: null }, spaces: [], panes: [], run: () => {} };
+    Object.defineProperty(host, "agents", { get() { agentReads++; return []; } });
+    Object.defineProperty(host, "terminals", { get() { terminalReads++; return [{ address: "alive-1" }]; } });
+    globalThis.__host = host;
+    const cache = createRunsCache({ read: () => runsWorld({ resume: true }), now: () => NOW, opts: () => ({ show: "all", showEnded: true }) });
+    cache.refresh();
+    const byId = Object.fromEntries(cache.get().all.map((e) => [e.r.id, e]));
+    assert.deepEqual(byId["R-1"].resume, { state: "none", can: true }, `n=${n}: R-1 is resumable`);
+    assert.deepEqual(byId["R-2"].resume, { state: "live", can: false }, `n=${n}: R-2 is live`);
+    assert.deepEqual(byId["R-3"].resume, { state: "needs-recovery", can: false }, `n=${n}: R-3 needs recovery`);
+    return { reads, agentReads, terminalReads };
+  };
+  const r3 = measure(3);
+  const r30 = measure(30);
+  const r250 = measure(250);
+  assert.deepEqual(r30, r3, "30 ended runs must do the exact same read counts as 3");
+  assert.deepEqual(r250, r3, "250 ended runs must do the exact same read counts as 3");
+  assert.ok((r250.reads["drover.tasks"] ?? 0) <= 1, `drover.tasks read ${r250.reads["drover.tasks"]} times (expected <= 1)`);
+  assert.ok((r250.reads["drover.runs"] ?? 0) <= 1, `drover.runs read ${r250.reads["drover.runs"]} times (expected <= 1)`);
+  assert.ok((r250.reads["drover.resumes"] ?? 0) <= 1, `drover.resumes read ${r250.reads["drover.resumes"]} times (expected <= 1)`);
+  assert.ok(r250.terminalReads <= 1, `terminals() read ${r250.terminalReads} times (expected <= 1)`);
+});

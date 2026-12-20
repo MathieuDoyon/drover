@@ -11,9 +11,9 @@ import { menuState } from "./menu.js";
 import { menuView, tokenChip } from "./filterui.js";
 import { createValues, valuesFor } from "./values.js";
 import { jiraFetch, JIRA_NO_SITE, JIRA_STALE, modSettings } from "./io.js";
-import { bind, load as loadCfg, cfg, isEnabled, ready as cfgReady } from "./config.js";
+import { bind, load as loadCfg, cfg, isEnabled, gate, ready as cfgReady } from "./config.js";
 import { gated } from "./ui.js";
-import { sourceList } from "./sourcelist.js";
+import { sourceList, restoreTab, countOf, offSource, onPage } from "./sourcelist.js";
 
 const MOD = "drover-jira";
 const SNAPSHOT = "drover.jira.snapshot";
@@ -45,6 +45,7 @@ const defaultsBtn = (t, onClick) => div().id("reset-defaults").h(22).px(7).flex_
 
 export default class Jira extends View {
   init(_props, cx) {
+    this.page = onPage(_props); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
     this.loading = false;
     this.error = null;
     this.ready = false; // the mod.json layer of the config is loaded
@@ -236,11 +237,15 @@ export default class Jira extends View {
   render(cx) {
     const t = theme();
     this.ensureStarted(cx);
-    { const g = gated(MOD); if (g) return g; }
+    { const g = gated(MOD); if (g) { if (gate(MOD) !== "off") return g; if (!this.tabRestored) { this.tabRestored = true; restoreTab("jira", this.page); } return offSource({ mod: MOD, kind: "jira", counts: { github: countOf("drover.github.snapshot"), jira: countOf("drover.jira.snapshot") }, stub: g, page: this.page }); } }
     const snap = shared(SNAPSHOT) ?? {};
+    if (!this.tabRestored) { this.tabRestored = true; restoreTab("jira", this.page); }
     return sourceList({
-      title: "Jira",
+      mod: MOD,
+      page: this.page,
       kind: "jira",
+      counts: { github: countOf("drover.github.snapshot"), jira: (snap.items ?? []).length },
+      restored: restoreContent(shared(QUERY_KEY), null) !== null,
       items: snap.items,
       at: snap.at,
       partial: snap.partial,

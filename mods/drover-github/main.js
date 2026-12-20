@@ -10,9 +10,9 @@ import { menuView, tokenChip } from "./filterui.js";
 import { toArgs } from "./query.js";
 import { createValues, valuesFor } from "./values.js";
 import { modSettings } from "./io.js";
-import { bind, load as loadCfg, cfg, isEnabled, ready as cfgReady } from "./config.js";
+import { bind, load as loadCfg, cfg, isEnabled, gate, ready as cfgReady } from "./config.js";
 import { gated } from "./ui.js";
-import { sourceList } from "./sourcelist.js";
+import { sourceList, restoreTab, countOf, offSource, onPage } from "./sourcelist.js";
 
 const SCOPES = "drover.github.scopes";
 const SNAPSHOT = "drover.github.snapshot";
@@ -47,6 +47,7 @@ async function load(req, limit, current) {
 
 export default class GitHub extends View {
   init(_props, cx) {
+    this.page = onPage(_props); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
     this.loading = false;
     this.error = null;
     this.inputError = null;
@@ -229,7 +230,7 @@ export default class GitHub extends View {
   render(cx) {
     const t = theme();
     this.ensureStarted(cx);
-    { const g = gated(MOD); if (g) return g; }
+    { const g = gated(MOD); if (g) { if (gate(MOD) !== "off") return g; if (!this.tabRestored) { this.tabRestored = true; restoreTab("github", this.page); } return offSource({ mod: MOD, kind: "github", counts: { github: countOf("drover.github.snapshot"), jira: countOf("drover.jira.snapshot") }, stub: g, page: this.page }); } }
     const list = scopes();
     const snap = shared(SNAPSHOT) ?? {};
     // A removed scope disappears at once, before the next refresh.
@@ -247,9 +248,13 @@ export default class GitHub extends View {
         .text_size(11).text_color(t.muted).cursor_pointer().hover((x) => x.border_color(t.foreground))
         .on_click((_e, cx) => this.resetDefaults(cx)).child("↺ Defaults")
       : null;
+    if (!this.tabRestored) { this.tabRestored = true; restoreTab("github", this.page); }
     return sourceList({
-      title: "GitHub",
+      mod: MOD,
+      page: this.page,
       kind: "github",
+      counts: { github: items.length, jira: countOf("drover.jira.snapshot") },
+      restored: restoreContent(shared(QUERY_KEY), null) !== null,
       items,
       at: list.length ? snap.at : null,
       partial: snap.partial,

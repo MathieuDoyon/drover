@@ -1,4 +1,4 @@
-// T-MWO2HFFHWRB Rev 3: the views of the Needs-you cache: the page (drover-needs), the switch tab (drover-switch) and the Dock-badge owner in drover-tabs (S1: the tab-bar chip and any nav copy of the count are gone).
+// T-MWO2HFFHWRB Rev 3: the Needs-you page, the switch tab and the Dock-badge owner in drover-nav.
 // Each owns a cache and a 1 s timer started in init. Render reads memory only: no exec/hc/read/write/watch/timer/spawn, no host agents()/terminals().
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { NODE } from "./stubs/el.js";
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], exec: async () => ({ code: 0 }) };
 const mod = async (name) => (await import(new URL(`../${name}/main.js`, import.meta.url).href)).default;
-const Needs = await mod("drover-needs"), Switch = await mod("drover-switch"), Tabs = await mod("drover-tabs");
+const Needs = await mod("drover-needs"), Switch = await mod("drover-switch"), Tabs = await mod("drover-tabs"), Nav = await mod("drover-nav");
 const C = await import(new URL("../_lib/config.js", import.meta.url).href);
 const IO = await import(new URL("../_lib/io.js", import.meta.url).href);
 const NAV = await import(new URL("../_lib/needsnav.js", import.meta.url).href);
@@ -53,30 +53,32 @@ const cards = (n) => Array.from({ length: n }, (_, i) => card(i + 1));
 const needsOf = (n) => Math.ceil(n / 2);
 
 // ---- drover-needs: the page ----
-for (const [name, View, keys] of [["drover-needs", Needs, [...SIDE, "agents"]], ["drover-switch", Switch, [...SIDE, "agents"]], ["drover-tabs", Tabs, SIDE]]) {
+for (const [name, View, keys] of [["drover-needs", Needs, [...SIDE, "agents"]], ["drover-switch", Switch, [...SIDE, "agents"]], ["drover-tabs", Tabs, SIDE], ["drover-nav", Nav, [...SIDE, "agents"]]]) {
+  const options = View === Nav ? { layout: { id: "root", children: [{ id: "tabs-header", active: "tabs" }] } } : {};
   for (const n of [3, 30, 300]) {
     test(`${name} render, ${n} cards: cold and warm render have no side effects and read no host lists`, () => {
-      const s = setup(View, cards(n));
+      const s = setup(View, cards(n), options);
       const cold = delta(s.calls, keys, () => rec(s.v, s.cx));
       assert.deepEqual(cold.d, zero(keys), "cold render");
       assert.deepEqual(delta(s.calls, keys, () => rec(s.v, s.cx)).d, zero(keys), "warm render");
     });
   }
-  test(`${name}: init starts its own 1 s refresh timer; render starts none`, () => {
-    const s = setup(View, cards(3));
-    assert.ok(s.timers.some((x) => x.ms === 1000), "a 1 s timer");
+  test(`${name}: only cache owners start a 1 s refresh timer; render starts none`, () => {
+    const s = setup(View, cards(3), options);
+    assert.equal(s.timers.some((x) => x.ms === 1000), View !== Tabs);
     const before = s.calls.every;
     rec(s.v, s.cx); rec(s.v, s.cx);
     assert.equal(s.calls.every, before);
   });
 }
 
-test("drover-needs: rows are the Needs you group, oldest first by created (an edit does not reorder), with a reason line and the count in the header", () => {
+// T-MXTPTGVHH55: the page sorts needs-you first, then the NEWEST change (updated, else created); the group order in needsCounts (oldest first) is unchanged.
+test("drover-needs: rows are the Needs you group, newest change first (an edit moves a card up), with a reason line and the count in the header", () => {
   const t = [card(3, { created: 30 }), card(1, { created: 20, updated: 999 }), card(5, { created: 10 }), card(2)];
   const s = setup(Needs, t);
   const r = rec(s.v, s.cx);
   const order = r.ids.filter((i) => i.startsWith("need-"));
-  assert.deepEqual(order, ["need-T-5", "need-T-1", "need-T-3"]);
+  assert.deepEqual(order, ["need-T-1", "need-T-5", "need-T-3"]); // by updated: 999, 5, 3
   assert.ok(r.texts.includes("3"), "the count");
   assert.ok(r.texts.some((x) => x.includes("is gone")), "the reason line");
   assert.ok(!r.ids.includes("need-T-2"), "a working card is not listed");

@@ -1,0 +1,165 @@
+#!/usr/bin/env -S python3 -I
+# drover-artifacts scan --root <abs work dir> [--max N]
+# drover-artifacts read --root <abs work dir> <relative path.md> [--max BYTES]
+# The Artifacts page reads the Markdown files agents wrote under <config>/work/<project id>/. The mod runtime follows symlinks, has no lstat and
+# reads whole files, so listing and bounded reading are done here.
+#   READ-ONLY. It never creates, writes, renames or deletes anything, and prints only the JSON below (ASCII only).
+#   scan: walks the root without following any symlink (a link to a file or a folder is skipped), skips folders whose name starts with ".",
+#     depth at most 8, and lists regular .md files: {"files":[{"rel":"P-1/ui/plan.md","size":5,"mtime":<ms>}],"truncated":bool}.
+#     At most --max files (default 20000); more sets truncated. A missing or unreadable root lists nothing.
+#   read: walks the path one component at a time, each opened relative to the descriptor of its parent (directories O_DIRECTORY|O_NOFOLLOW, the
+#     file O_NOFOLLOW|O_NONBLOCK, then fstat must say a regular file), so a component swapped for a link after its check cannot redirect the read.
+#     A symlink at any component below the root, a directory, a FIFO, a missing or unreadable file, or a name not ending in .md gives null.
+#     At most --max bytes (default 262144) are returned; one more byte is read to tell "there is more". Invalid UTF-8 becomes U+FFFD, and a
+#     multibyte character cut by the cap is dropped. Output: {"text":"...","truncated":bool,"size":<bytes on disk>} or null.
+#   The root itself and everything above it may be links (system aliases such as /tmp).
+# Exit 1 only for bad arguments (reason on stderr).
+import json, os, stat, sys
+
+DEFAULT_MAX_FILES = 20000
+DEFAULT_MAX_BYTES = 262144
+MAX_DEPTH = 8
+
+
+def fail(reason):
+    sys.stderr.write("drover-artifacts: " + reason + "\n")
+    sys.exit(1)
+
+
+def scan(root, limit):
+    files = []
+    truncated = False
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return {"files": [], "truncated": False}
+
+    def walk(dir_fd, prefix, depth):
+        nonlocal truncated
+        try:
+            names = os.listdir(dir_fd)
+        except OSError:
+            return
+        for name in sorted(names):
+            if truncated:
+                return
+            try:
+                st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                if name.startswith(".") or depth >= MAX_DEPTH:
+                    continue
+                try:
+                    child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+                except OSError:
+                    continue
+                try:
+                    walk(child, prefix + name + "/", depth + 1)
+                finally:
+                    os.close(child)
+            elif stat.S_ISREG(st.st_mode) and name.lower().endswith(".md") and len(name) > 3 and prefix:
+                if len(files) >= limit:
+                    truncated = True
+                    return
+                try:
+                    mtime_ms = max(0, int(st.st_mtime * 1000))
+                except (ValueError, OverflowError):
+                    mtime_ms = 0
+                files.append({"rel": prefix + name, "size": max(0, int(st.st_size)), "mtime": mtime_ms})
+
+    try:
+        walk(root_fd, "", 0)
+    finally:
+        os.close(root_fd)
+    return {"files": files, "truncated": truncated}
+
+
+def read(root, rel, cap):
+    if not rel.lower().endswith(".md"):
+        return None
+    try:
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return None
+    fds = [root_fd]
+    try:
+        cur = root_fd
+        parts = rel.split("/")
+        for n, part in enumerate(parts):
+            last = n == len(parts) - 1
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | (os.O_NONBLOCK if last else os.O_DIRECTORY)
+            cur = os.open(part, flags, dir_fd=cur)
+            fds.append(cur)
+        st = os.fstat(cur)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        data = b""
+        while len(data) < cap + 1:
+            chunk = os.read(cur, cap + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        truncated = len(data) > cap
+        data = data[:cap]
+        if truncated:
+            for cut in range(4):
+                try:
+                    data[: len(data) - cut].decode("utf-8")
+                    data = data[: len(data) - cut]
+                    break
+                except UnicodeDecodeError:
+                    continue
+        return {"text": data.decode("utf-8", errors="replace"), "truncated": truncated, "size": st.st_size}
+    except OSError:
+        return None
+    finally:
+        for fd in fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def option(args, name, default):
+    if name not in args:
+        return default
+    i = args.index(name)
+    try:
+        value = int(args[i + 1])
+    except (IndexError, ValueError):
+        fail(name + " needs a number")
+    if value < 1:
+        fail(name + " must be at least 1")
+    del args[i : i + 2]
+    return value
+
+
+def main(argv):
+    args = list(argv)
+    usage = "usage: drover-artifacts scan --root <abs dir> [--max N] | read --root <abs dir> <relative.md> [--max BYTES]"
+    if not args or args[0] not in ("scan", "read"):
+        fail(usage)
+    cmd = args.pop(0)
+    cap = option(args, "--max", DEFAULT_MAX_FILES if cmd == "scan" else DEFAULT_MAX_BYTES)
+    if len(args) < 2 or args[0] != "--root":
+        fail(usage)
+    root = args[1]
+    rest = args[2:]
+    if "\0" in root or not os.path.isabs(root):
+        fail("the root must be an absolute path")
+    if cmd == "scan":
+        if rest:
+            fail(usage)
+        out = scan(root, cap)
+    else:
+        if len(rest) != 1:
+            fail(usage)
+        rel = rest[0]
+        if not rel or "\0" in rel or rel.startswith("/") or any(p in ("", ".", "..") for p in rel.split("/")):
+            fail("a path must be relative, with no empty, . or .. part")
+        out = read(root, rel, cap)
+    sys.stdout.write(json.dumps(out) + "\n")
+
+
+main(sys.argv[1:])

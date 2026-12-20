@@ -36,3 +36,32 @@ scripts/public-sync.test.sh	name	540df4d45992ede8e8d9f2f7b120127384a275bc17fd59a
 mods/drover-jump/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
 # the owner's public repo slug in the shared companions block (_recipe/companions.md), identical in every RECIPE.md; published on purpose
 mods/drover-nav/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+# the public repo slug in the shared companions block of the mod recipe, published on purpose
+mods/drover-artifacts/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+# the owner's public factory URL, the first-run suggestion (owner decision, T-MXTFCPZNHQE); the repo is public, one exact line per copy
+mods/_lib/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-agents/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-board/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-config/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-github/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-jira/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-jump/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-nav/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-needs/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-newtask/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-projects/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-reader/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-room/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-runs/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-switch/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-tabs/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-tasks/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-todos/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-wakeups/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-artifacts/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-t3-menu/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+mods/drover-t3-tabs/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+mods/drover-t3-inbox/RECIPE.md	name	486a3112e340ce8a7efa178dd976f17f9ca514cb7a2246bc78553b054a369cd1
+mods/drover-t3-inbox/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-t3-menu/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33
+mods/drover-t3-tabs/factory-settings.js	name	3aff1f3262c06dd6086e11035031e13c24a936951c6250aebbce29be10cd4f33

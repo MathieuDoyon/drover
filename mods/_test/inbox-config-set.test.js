@@ -32,6 +32,7 @@ beforeEach(() => {
   host.readTextFile = async (p) => { const m = /mods\/([^/]+)\/mod\.json$/.exec(p); return m && mod[m[1]] ? JSON.stringify({ settings: mod[m[1]] }) : null; };
   host.state[KEY] = S.add([], { title: "keep", column: "todo" }).tasks;
   host.state["drover.projects"] = [];
+  host.state[R.AGENTS_KEY] = { agents: [], squads: [] }; // a saved herd: the first-run seed (F7) writes nothing, so "only drover.config was written" still holds
   sets.length = 0;
 });
 
@@ -156,7 +157,7 @@ test("two open mods that read the same file apply and announce it once", async (
 });
 
 test("end to end: 2 active runs hold the slots; set 4 admits another start without a restart; set 1 refuses more and kills nothing", async () => {
-  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1);
+  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1, true);
   const A = projects[0];
   let tasks = S.add([], { title: "x", column: "todo", project: A.id }, 1000).tasks;
   const sq = (task, address) => ({ id: "R" + task, task, project: A.id, reportTo: "t81", started: 1, terminals: [{ address, agent: "wrangler" }] });
@@ -172,7 +173,7 @@ test("end to end: 2 active runs hold the slots; set 4 admits another start witho
 });
 
 test("the refusal names the setting, the range, the per-project scope, the owner rule and the command", () => {
-  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1);
+  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1, true);
   const tasks = S.add([], { title: "x", column: "todo", project: projects[0].id }, 1000).tasks;
   const sq = (task, address) => ({ id: "R" + task, task, project: projects[0].id, started: 1, terminals: [{ address, agent: "wrangler" }] });
   const runs = [{ id: "D", task: null, project: projects[0].id, started: 1, terminals: [{ address: "t81", agent: "drover" }] }, sq("T-1", "t1"), sq("T-2", "t2")];

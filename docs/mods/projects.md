@@ -8,6 +8,12 @@
 
 `herdr-app do tab.new --name Projects --mod drover-projects`, or left nav → `Projects`.
 
+## The Queue switch
+
+Each row has a Queue switch, off by default. It turns that project's queue on or off at once (the header's `queue on in M` follows), the same as `drover queue on|off <project>`: it sets the project's `queue` flag and enables or pauses the Queue wakeup of the project's open Drover. A Drover that has no Queue wakeup is told to create one. Tab reaches the switch; Enter or Space toggles it.
+
+The page also has a `Show: active ×` chip (hides projects with no open card, no active run, queue off and older than a day; click it for all) and the Drover sidebar button.
+
 ## Settings
 
 Change them in Drover Config (see [Configuration](../configuration.md)).

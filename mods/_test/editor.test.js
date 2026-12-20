@@ -1565,6 +1565,7 @@ test("the agent list shows the env count per agent, names and values stay out of
   await saveAg(ed);
   host.props = { overlay: "ov" };
   const v = new Agents(); v.init({}, liveCx());
+  v.tab = "agents"; // FP4: the agent list is the page's Agents tab
   const rec = globalThis.__rec = { ids: [], texts: [], inputs: [] };
   try {
     v.render(liveCx()); await flush();

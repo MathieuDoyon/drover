@@ -37,6 +37,7 @@ test("README.md lists every mod and links its docs page", () => {
     assert.ok(readme.includes(`\`${d}\``), `README.md does not list ${d}`);
     assert.ok(readme.includes(`docs/mods/${d.replace("drover-", "")}.md`), `README.md does not link docs/mods/${d.replace("drover-", "")}.md`);
   }
+  assert.ok(readme.includes(`you want ${modDirs.length}, plus \`layouts/drover.json\``), `README.md install check must name the current mod count (${modDirs.length})`);
 });
 
 test("every mod has a docs page that links its RECIPE.md", () => {

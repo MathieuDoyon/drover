@@ -33,6 +33,8 @@ Edit or add agents and squads in the Squads screen. Profiles are versioned on sa
 
 Squads → **Export…** and **Import…**, or `drover agents export` and `drover agents import`. A short walk-through: [Share a herd](guides/share-a-herd.md).
 
+`drover agents export --factory <dir>` writes the whole herd as a factory folder instead: `factory.md`, `agents/<id>.md` (the soul text is the body), `agents/_herd.md` and `squads/<id>.md`. It needs node, writes only to a new folder, an empty folder or a valid earlier export, one the importer parses with nothing left over (anything else, any link, prose or a half-edited file, is refused untouched; the new tree is swapped in whole), refuses an agent whose soul is owned by an agent that is not in the herd (a soul is carried as the body of the agent with that id), blocks on a secret or on a home path that is not yours, and turns your home folder into `~`. The `factory/` folder of this repository is generated from the built-in herd and the shipped souls: `node mods/drover-tasks/bin/drover-export.mjs --home <any dir> --defaults --souls mods/drover-agents/souls --factory factory` (a test fails when `factory/` differs from that output).
+
 **What is exported** (one file, `drover-herdr-agents-<date>.json`): for each agent its `id`, `name`, `soul` (a name), `command` (harness, model and effort) and `instructions`; for each squad its leader and members with roles. A squad brings its agents.
 
 **What is never exported:**
@@ -61,7 +63,8 @@ Squads → **Export…** and **Import…**, or `drover agents export` and `drove
 | Command | Does |
 | --- | --- |
 | `tasks [tag\|column] [--project <id\|name>]`, `task <T-…>` | List tasks, show one |
-| `projects`, `squads`, `next` | List projects, squads and agents; show free slots and Ready cards (queue mode) |
+| `projects`, `squads`, `next` | List projects, squads and agents; show free slots and Ready cards (queue mode, off by default for each project) |
+| `queue on\|off <project>` | The owner's switch for a project's queue mode. Drover > Config > "Queue on for new projects" sets it for projects made later. An agent cannot run it |
 | `add "<title>" [--desc …] [--tag …] [--column …] [--priority P0-P3] [--project …] [--parent <T-…>]` | Create a task |
 | `move <T-…> <backlog\|ready\|in-progress\|review\|blocked\|done>` | Move a card (an agent never moves to done). The names are the Board's column names; the old `todo` and `doing` still work as input |
 | `note <T-…> [--kind decision\|log\|blocker\|pr\|handoff\|review] "<text>"`, `edit`, `link`, `archive`, `task-project` | Notes and edits |

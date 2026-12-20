@@ -130,3 +130,33 @@ test("the display lists are cached: active (not ended) and all, the same arrays 
   assert.deepEqual(v.all.map((e) => e.r.id), ["1", "2"]);
   assert.equal(w.cache.get().active, v.active);
 });
+
+test("malformed run, task, project, agent and terminal records do not crash refresh() and valid runs still populate", () => {
+  const valid = run("good");
+  const w = world({
+    runs: [
+      null,
+      undefined,
+      "not-a-run",
+      42,
+      {},
+      { id: "" },
+      { id: "bad-terms", task: "T-good", project: "P-1", terminals: "not-an-array" },
+      { id: "null-terms", task: "T-bad", project: "P-1", terminals: [null, 123, {}, { address: "t-ok", name: 999 }] },
+      { id: "weird-legacy", title: 123, name: { nested: true }, worktree: "string-wt", started: "not-a-number", line: "bad-line", terminals: [{ address: "t-w" }] },
+      valid,
+    ],
+    tasks: [null, undefined, {}, { id: "T-bad", title: 42, column: null }, { id: "T-good", title: "Good task", column: "doing", project: "P-1" }],
+    projects: [null, {}, { id: "P-1", name: "Alpha" }],
+    agents: [null, {}, { address: "tgood", status: "working" }],
+    terminals: [null, {}, { address: "tgood" }],
+    resumeOf: (id) => { if (id === "bad-terms") throw new Error("boom"); return { state: "none", can: false }; },
+  });
+  assert.doesNotThrow(() => w.cache.refresh());
+  const v = w.cache.get();
+  const good = v.all.find((e) => e.r.id === "good");
+  assert.ok(good, "valid run is preserved");
+  assert.equal(good.status, "working");
+  assert.equal(good.title, "T-good Good task");
+  assert.ok(v.page.rows.some((row) => row.id === "good"), "valid run reaches the page rows");
+});

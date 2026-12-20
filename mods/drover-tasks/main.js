@@ -5,7 +5,7 @@ import { v_flex, h_flex, InputState, Input, Popover } from "gpui-base";
 import { agents, terminals, run, theme, shared, setShared } from "herdr";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
 import { GROUPS, projectOf, add, update, matches, menuChange, FILTER_FIELDS, toggleFilter, clearFilters, matchesFilter, filterValues, searchFilters, filterChips } from "./store.js";
-import { dismissNeed, load, loadRuns, loadProjects, loadConfig, spaceProject, sidebarSpace, save, edit, pick, openProof, openBoard, watchInbox, watchWakes, modSettings, needsWorld, startNeeds, retryRemote, remoteSend, remoteWriteState, takeRemoteOutcomes, watchMachines, machineView, startAsks } from "./io.js";
+import { seedHerd, dismissNeed, load, loadRuns, loadProjects, loadConfig, spaceProject, sidebarSpace, save, edit, pick, openProof, openBoard, hasProjectDrover, openProjects, watchInbox, watchWakes, modSettings, needsWorld, startNeeds, retryRemote, remoteSend, remoteWriteState, takeRemoteOutcomes, watchMachines, machineView, startAsks } from "./io.js";
 import { cardKey, bannerKey, visibleBanners } from "./needs.js";
 import { lineLabel } from "./runline.js";
 import { queryResetKey } from "./jump.js";
@@ -27,6 +27,7 @@ const DOT = (t) => ({ needs: t.blocked, review: t.done, working: t.working, todo
 export default class Tasks extends View {
   init(_props, cx) {
     this.query = "";
+    seedHerd();
     bind({ shared, modSettings });
     whenLoaded("drover-tasks", cx);
     // The CLI consumers (inbox and wakeup delivery) keep running while the screen is off (decision G2: off is screen only).
@@ -261,6 +262,8 @@ export default class Tasks extends View {
       .child(div().px(8).pb(6).child(Input.new(this.input).h(28).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12)))
       .when(filterCount > 0, (el) => el.child(chipsRow()))
       .children(banners)
+      .when(v.tasks.length === 0 && !hasProjectDrover(), (el) => el.child(h_flex().id("no-drover").px(12).pb(4).gap(4).items_center().text_size(12).text_color(t.dim)
+        .child(div().child("No project Drover.")).child(div().id("open-projects").text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => { openProjects(); cx.notify(); }).child("Open one in Projects."))))
       .when(Boolean(this.remoteMsg), (el) => el.child(div().id("remote-msg").mx(8).mb(6).px(8).text_size(11.5).text_color(t.muted).child(this.remoteMsg)))
       .child(empty
         ? div().p(12).text_size(12).text_color(t.dim).child(empty)

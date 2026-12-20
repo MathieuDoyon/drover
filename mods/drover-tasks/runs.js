@@ -152,7 +152,7 @@ export function saveAgent(cfg, fields) {
   if (!cur && cfg.agents.some((a) => a.id === id)) return { error: `An agent named ${id} exists` };
   const line = envLogLine(fields.envEvent);
   const envLog = [...envLogLines(cur?.envLog), ...(line ? [line] : [])].slice(-ENV_LOG_MAX);
-  const agent = { id, name, ...(cur?.soul ? { soul: cur.soul } : {}), command: String(fields.command).trim(), instructions: String(fields.instructions ?? "").trim(), ...(envLog.length ? { envLog } : {}), version: (cur?.version ?? 0) + 1 };
+  const agent = { id, name, ...(cur?.soul ? { soul: cur.soul } : {}), command: String(fields.command).trim(), instructions: String(fields.instructions ?? "").trim(), ...(envLog.length ? { envLog } : {}), ...(cur?.origin ? { origin: cur.origin } : {}), version: (cur?.version ?? 0) + 1 };
   return { config: { ...cfg, agents: cur ? cfg.agents.map((a) => (a.id === id ? agent : a)) : [...cfg.agents, agent] }, agent };
 }
 
@@ -165,7 +165,7 @@ export function saveSquad(cfg, fields) {
   const cur = cfg.squads.find((s) => s.id === fields.id);
   const id = cur?.id ?? (slug(name) || "squad");
   if (!cur && cfg.squads.some((s) => s.id === id)) return { error: `A squad named ${id} exists` };
-  const squad = { id, name, leader: fields.leader, members, version: (cur?.version ?? 0) + 1 };
+  const squad = { id, name, leader: fields.leader, members, ...(cur?.origin ? { origin: cur.origin } : {}), version: (cur?.version ?? 0) + 1 };
   return { config: { ...cfg, squads: cur ? cfg.squads.map((s) => (s.id === id ? squad : s)) : [...cfg.squads, squad] }, squad };
 }
 
@@ -190,9 +190,11 @@ export function plan(cfg, runner) {
   return { name: `${s.name} v${s.version}`, leader: { ...leader, role: "leader" }, members };
 }
 
-// ctx: { drover: path of the drover script, souls: folder of the soul files, reportTo?: address of a coordinator }.
+// ctx: { drover: path of the drover script, souls: folder of the mod soul files, soulDirs?: { <soul or _herd>: folder } (io.js: the data
+// dir where it holds that soul, else the mod folder), reportTo?: address of a coordinator }.
+const soulDir = (ctx, name) => ctx.soulDirs?.[name] ?? ctx.souls;
 const head = (agent, ctx) => [
-  agent.soul ? `Read your soul first and follow it: ${ctx.souls}/${agent.soul}.md (shared rules: ${ctx.souls}/_herd.md).` : "",
+  agent.soul ? `Read your soul first and follow it: ${soulDir(ctx, agent.soul)}/${agent.soul}.md (shared rules: ${soulDir(ctx, "_herd")}/_herd.md).` : "",
   agent.instructions,
 ].filter(Boolean).join("\n\n") + (agent.soul || agent.instructions ? "\n\n" : "");
 // ---- Lessons block (T-MWMS8RGSWJC, #57 L4). ctx.lessons is filled by io.js (the only code that reads files); this stays pure.
@@ -297,7 +299,9 @@ export function leaderPrompt(task, leader, members, ctx) {
     : "";
   const report = ctx.reportTo ? `\n\nDrover (your coordinator) is ${ctx.reportTo}. Report each STATUS to it: hc send ${ctx.reportTo} "STATUS: …".` : "";
   const done = task ? `\n\nWhen your result is ready for review, run: ${ctx.drover} move ${task.id} review`
-    : ctx.project ? `\n\nYou are bound to project ${ctx.project.name} (${ctx.project.id}): queue mode. Follow the soul section Queue mode now.`
+    : ctx.project ? (ctx.project.queue === true
+      ? `\n\nYou are bound to project ${ctx.project.name} (${ctx.project.id}): queue mode. Follow the soul section Queue mode now.`
+      : `\n\nYou are bound to project ${ctx.project.name} (${ctx.project.id}): its queue is off. On your first turn create the Queue wakeup, then run drover wake off <W-id> at once (it stays paused until the owner turns the queue on). Say hello in 1 line, then wait for the person.`)
     : "\n\nNo task yet: say hello in 1 line, then wait for the person.";
   const note = ctx.note ? `\n\nNote from the person, read it first: ${ctx.note}` : "";
   return `${head(leader, ctx)}${lessonsPart(ctx, leader, true)}${task ? taskText(task) : "You started without a task."}${note}${roster}${report}\n\n${work(ctx)}${cli(ctx)}${done}`;

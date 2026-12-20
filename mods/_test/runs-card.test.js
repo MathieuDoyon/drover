@@ -42,9 +42,10 @@ test("old run without model/started renders dashes, no errors", () => {
 
 test("ended run under Show ended: frozen duration, Forget, no Stop", () => {
   H.state["drover.runs"] = [{ id: "E", started: T0, ended: T0 + 30 * MIN, terminals: [term("t1", "leader", { ended: T0 + 30 * MIN })] }];
+  v.show = "active"; // the default (active + ended today) depends on the clock: pin both modes
   let r = render(v);
   assert.ok(!r.ids.includes("run-E"));
-  v.showEnded = true; v.open.add("E");
+  v.show = "all"; v.open.add("E");
   r = render(v);
   assert.ok(r.ids.includes("run-E") && r.ids.includes("forget-E") && !r.ids.includes("stop-E"));
   assert.ok(r.texts.includes("30m"), "duration stays 30m however late it is rendered");

@@ -150,6 +150,8 @@ export function retryWake(list, id, now = Date.now()) {
 export const setStatus = (list, id, status, reason, now = Date.now()) =>
   list.map((w) => (w.id === id ? { ...w, status, reason, at: now } : w));
 
+// The queue switch: enable or disable the Queue wakeup(s) a Drover made for itself (text "Queue", target = its address). Makes none.
+export const setQueueWake = (list, address, enabled) => list.map((w) => (w.target === address && String(w.text).trim() === "Queue" ? { ...w, enabled } : w));
 export const setEnabled = (list, id, enabled) => list.map((w) => (w.id === id ? { ...w, enabled } : w));
 export const every = (ms) => (ms % 86400000 === 0 ? `${ms / 86400000}d` : ms % 3600000 === 0 ? `${ms / 3600000}h` : `${Math.round(ms / 60000)}m`);
 export const isOpen = (w) => w.status === "scheduled" || w.status === "sending";

@@ -101,7 +101,7 @@ test("active filters: chips render, columns() narrows (AND with text filter), re
   b.query = "urgent"; // text filter ANDs with the field filter
   assert.deepEqual(titles(), []);
   b.filters = {}; b.query = "";
-  assert.equal(titles().length, 4);
+  assert.equal(titles().length, 4); // all 4 cards including Done
   b.setPop("filter", true, cx); b.filterView = "label"; b.fsearch.set_value("x");
   b.setPop("scope", true, cx);
   assert.equal(b.filterView, null);

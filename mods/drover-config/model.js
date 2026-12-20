@@ -3,7 +3,7 @@
 // (./config-schema.js, ./config.js) while the tests import the canonical _lib files.
 // Nothing here writes. set/reset/resetAll return a NEW shared object; the view stores it with setShared("drover.config", ...).
 
-const TITLES = { "drover-github": "GitHub", "drover-config": "General" };
+const TITLES = { "drover-github": "GitHub", "drover-config": "General", "drover-nav": "Interface" };
 
 const title = (mod) => TITLES[mod] ?? mod.replace(/^drover-/, "").replace(/^./, (c) => c.toUpperCase());
 

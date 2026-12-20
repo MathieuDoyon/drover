@@ -35,10 +35,10 @@ test("schema: mod+key unique, every default valid against its own field", () => 
   }
 });
 
-test("schema: every drover-* folder has an enabled entry, except config, tabs, nav, newtask, needs, switch and jump", () => {
+test("schema: every drover-* folder has a boolean enabled entry unless it is exempt", () => {
   const folders = readdirSync(MODS, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name.startsWith("drover-")).map((d) => d.name);
   assert.ok(folders.length >= 10);
-  const exempt = new Set(["drover-config", "drover-tabs", "drover-nav", "drover-newtask", "drover-needs", "drover-switch", "drover-jump"]);
+  const exempt = new Set(["drover-config", "drover-tabs", "drover-nav", "drover-newtask", "drover-needs", "drover-switch", "drover-jump", "drover-artifacts", "drover-t3-inbox", "drover-t3-tabs", "drover-t3-menu"]);
   for (const m of folders) {
     const f = field(m, "enabled");
     if (exempt.has(m)) assert.equal(f, undefined, `${m} must not be disableable`);
@@ -351,4 +351,77 @@ test("validate: default_sort is one of the sort modes; default_squad is trimmed 
   const sq = field("drover-agents", "default_squad");
   assert.deepEqual(validate(sq, " s1 "), { ok: true, value: "s1" });
   assert.deepEqual(validate(sq, ""), { ok: true, value: "" });
+});
+
+// FP1: Settings > Interface. The two toggles live under drover-nav (the section is titled Interface).
+test("FP1: Full pages and Hide agent list on pages default to on, are live booleans, and are not switchable screens", async () => {
+  const S = await import("../_lib/config-schema.js");
+  for (const key of ["full_pages", "hide_agent_list"]) {
+    const f = S.field("drover-nav", key);
+    assert.ok(f, key);
+    assert.equal(f.type, "boolean");
+    assert.equal(f.default, true);
+    assert.equal(f.live, true);
+    assert.equal(S.validate(f, false).ok, true);
+    assert.equal(S.validate(f, "no").ok, false);
+  }
+  assert.equal(S.field("drover-nav", "full_pages").title, "Full pages");
+  assert.equal(S.field("drover-nav", "hide_agent_list").title, "Hide agent list on pages");
+  assert.equal(S.field("drover-nav", "enabled"), undefined, "the nav is never disableable");
+});
+
+test("FP1: the dialog lists the nav's settings as Interface", async () => {
+  const S = await import("../_lib/config-schema.js");
+  const C = await import("../_lib/config.js");
+  const { createModel } = await import("../drover-config/model.js");
+  const m = createModel({ ...S, SCHEMA: S.SCHEMA, validate: S.validate, isOverride: C.isOverride, setOverride: C.setOverride, resetOverride: C.resetOverride, resolve: C.resolve });
+  assert.equal(m.mods({}).find((x) => x.mod === "drover-nav")?.title, "Interface");
+});
+
+// T-MXTFCOSXCVA: Settings > Interface "T3-style tabs".
+test("T3 tabs: the switch is drover-nav.t3_tabs, a live boolean, default off, titled for the Interface dialog", async () => {
+  const S = await import("../_lib/config-schema.js");
+  const f = S.field("drover-nav", "t3_tabs");
+  assert.ok(f);
+  assert.equal(f.type, "boolean");
+  assert.equal(f.default, false);
+  assert.equal(f.live, true);
+  assert.equal(f.title, "T3-style tabs");
+  assert.equal(S.validate(f, true).ok, true);
+  assert.equal(S.validate(f, "yes").ok, false);
+});
+
+// T-MXTPTXDVE4X (TR1): Settings > Interface "Drover sidebar button" and "Right column".
+test("TR1: drover_sidebar_button and right_column are live booleans, default ON, titled as the Interface artboard", async () => {
+  const S = await import("../_lib/config-schema.js");
+  for (const [key, title] of [["drover_sidebar_button", "Drover sidebar button"], ["right_column", "Right column: files, changes"]]) {
+    const f = S.field("drover-nav", key);
+    assert.ok(f, key);
+    assert.equal(f.type, "boolean");
+    assert.equal(f.default, true, `${key} default ON`);
+    assert.equal(f.live, true);
+    assert.equal(f.title, title);
+    assert.equal(S.validate(f, false).ok, true);
+    assert.equal(S.validate(f, "no").ok, false);
+  }
+});
+
+// T-MXTFCP5TN5O: Settings > Interface "Agent sidebar with Inbox" (SettingsInterface artboard). Wave 2 ships only the copied T3 inbox, so there is no dead A/B mode setting.
+test("agent sidebar: drover-nav.agent_sidebar is a live boolean, default OFF, describing drover-t3-inbox; the dead Inbox choice is removed", async () => {
+  const S = await import("../_lib/config-schema.js");
+  const f = S.field("drover-nav", "agent_sidebar");
+  assert.ok(f);
+  assert.equal(f.type, "boolean");
+  assert.equal(f.default, false);
+  assert.equal(f.live, true);
+  assert.equal(f.title, "Agent sidebar with Inbox");
+  assert.match(f.description, /drover-t3-inbox/);
+  assert.doesNotMatch(f.description, /hand-built|part agent-sidebar/);
+  assert.equal(S.validate(f, true).ok, true);
+  assert.equal(S.validate(f, "yes").ok, false);
+  assert.equal(S.field("drover-nav", "agent_sidebar_inbox"), undefined, "no consumer: the Wave 1 hand-built A/B choice must not ship");
+  const keys = S.SCHEMA.filter((x) => x.mod === "drover-nav").map((x) => x.key);
+  assert.ok(keys.indexOf("agent_sidebar") === keys.indexOf("t3_tabs") + 1, "the artboard order: T3-style tabs, then the agent sidebar");
+  assert.ok(!keys.includes("agent_sidebar_inbox"));
+  assert.doesNotMatch(src("_lib/config-schema.js"), /agent_sidebar_inbox|hand-built agent list|part agent-sidebar/);
 });

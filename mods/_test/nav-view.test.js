@@ -2,7 +2,7 @@
 // and a click runs what _lib/nav.js returns. Render reads memory only; no focus change or clock tick starts an agent or answers an ask.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { register } from "node:module";
 import { NODE } from "./stubs/el.js";
 
@@ -17,7 +17,7 @@ const P = { id: "P-1", name: "Alpha", repos: [], folders: [], branch: "main" };
 // odd cards are in progress with a gone agent (Needs you): n cards give ceil(n/2).
 const card = (i) => ({ id: `T-${i}`, title: `card ${i}`, column: "doing", priority: "P2", tags: [], created: i, updated: i, project: P.id, archived: false, agent: i % 2 ? `t${100 + i}` : null, run: null, notes: [], desc: "", assignee: null, source: null });
 const cards = (n) => Array.from({ length: n }, (_, i) => card(i + 1));
-const NAV_MODS = [...new Set([...ITEMS.flatMap((i) => i.mods), "drover-tasks", "drover-needs"])];
+const NAV_MODS = [...new Set([...ITEMS.flatMap((i) => i.mods), "drover-tasks", "drover-needs", "drover-nav"])];
 const SIDE = ["exec", "hc", "read", "write", "watch", "every", "spawn", "set", "terminals", "agents"];
 const off = (...mods) => ({ "drover.config": Object.fromEntries(mods.map((m) => [m, { enabled: false }])) });
 
@@ -26,6 +26,7 @@ function setup({ tasks = cards(3), shared = {}, spaces = [], panes = [], ready =
   IO.resetRemoteWriter();
   const calls = Object.fromEntries([...SIDE, "notified"].map((k) => [k, 0]));
   const raw = { "drover.tasks": tasks, "drover.projects": [P], "drover.runs": [], ...shared };
+  raw["drover.config"] = { ...raw["drover.config"], "drover-nav": { full_pages: false, ...raw["drover.config"]?.["drover-nav"] } }; // these tests cover the tab behaviour (Full pages off); nav-pages.test.js covers the pages
   const runs = [], overlays = [];
   const host = {
     props: {}, notified: [], home: "/h", appHome: "/nowhere", state: new Proxy(raw, { set(o, k, v) { calls.set++; o[k] = v; return true; } }),
@@ -44,7 +45,7 @@ function setup({ tasks = cards(3), shared = {}, spaces = [], panes = [], ready =
   const v = new View(); v.init({}, cx);
   return { v, cx, raw, calls, runs, overlays, timers, host, tick: () => { for (const x of timers) x.f(cx); } };
 }
-const rec = (s) => { globalThis.__rec = { ids: [], texts: [] }; try { const root = s.v.render(s.cx); return { root: root[NODE], ...globalThis.__rec }; } finally { globalThis.__rec = undefined; } };
+const rec = (s) => { globalThis.__rec = { ids: [], texts: [], svgs: [] }; try { const root = s.v.render(s.cx); return { root: root[NODE], ...globalThis.__rec }; } finally { globalThis.__rec = undefined; } };
 const find = (n, id) => (n.id === id ? n : n.kids.map((k) => find(k, id)).find(Boolean));
 const click = (s, id) => find(rec(s).root, id).args.on_click[0](null, s.cx);
 const tabIn = (mod, name = "x") => ({ spaces: [{ active: true, tabs: [{ id: "t1", name, active: true }] }], panes: [{ tab: "t1", mod }] });
@@ -56,11 +57,6 @@ test("renders Work, Runs, Sources, Projects, Wakeups, then Squads, Settings and 
   for (const label of ["Work", "Runs", "Sources", "Projects", "Wakeups", "Squads", "Settings"]) assert.ok(r.texts.includes(label), label);
   assert.ok(!r.texts.includes("Changes"), "no Changes item (S6 owns it)");
   assert.ok(!r.texts.includes("Needs you") && !r.ids.includes("nav-needs") && !r.ids.includes("nav-badge"), "no Needs you item or badge: the right column has its own page and switch");
-});
-
-test("Squads shows a factory glyph, not a house", () => {
-  const r = rec(setup());
-  assert.ok(r.texts.includes("🏭") && !r.texts.includes("⌂"));
 });
 
 test("a click runs the commands the item generates from the live spaces and panes", () => {
@@ -92,7 +88,7 @@ test("Settings opens the Config dialog and runs no command", () => {
 });
 
 test("the active item follows the active tab; an unknown tab leaves none active", () => {
-  const active = (s) => ITEMS.map((i) => i.id).filter((id) => find(rec(s).root, `nav-${id}`).calls.includes("bg"));
+  const active = (s) => ITEMS.filter((i) => i.kind !== "page").map((i) => i.id).filter((id) => find(rec(s).root, `nav-${id}`).calls.includes("bg"));
   assert.deepEqual(active(setup(tabIn("drover-wakeups"))), ["wakeups"]);
   assert.deepEqual(active(setup(tabIn("drover-jira"))), ["sources"]);
   assert.deepEqual(active(setup(tabIn("drover-runs"))), ["runs"], "no cross-activation");
@@ -140,9 +136,9 @@ for (const n of [3, 30, 300]) {
   });
 }
 
-test("init starts only the clock timer (30 s): no Needs cache, no 1 s refresh; render starts none", () => {
+test("init starts only the clock timer (30 s) and the page look (500 ms, memory only): no Needs cache, no 1 s refresh; render starts none", () => {
   const s = setup();
-  assert.deepEqual(s.timers.map((x) => x.ms), [30000]);
+  assert.deepEqual(s.timers.map((x) => x.ms), [30000, 500]);
   const before = s.calls.every;
   rec(s); rec(s);
   assert.equal(s.calls.every, before);
@@ -168,14 +164,14 @@ test("render reads memory only, by source", () => {
   const src = readFileSync(new URL("../drover-nav/main.js", import.meta.url), "utf8");
   const body = src.slice(src.indexOf("  render("));
   for (const word of ["attention(", "needsCounts(", "loadMerged(", "watchRemote(", "remoteWriteState(", "loadRuns(", "terminals()", "agents()", "exec(", "hc("]) assert.ok(!body.includes(word), `render must not call ${word}`);
-  assert.ok(!/\bsetBadge\b/.test(src), "the Dock badge has one writer: drover-tabs");
+  assert.ok(!/\bsetBadge\b/.test(body), "render never writes the Dock badge");
 });
 
 test("the first item sits below the traffic lights; the layout's drag area still works around a click", () => {
   const r = rec(setup());
   assert.ok(find(r.root, "nav-root").args.pt[0] >= 44, "the lights (y 16, 12 px high) stay clear");
   assert.ok(find(r.root, "nav-work").args.on_mouse_down, "a press on an item is not a window drag");
-  assert.equal(find(r.root, "nav-root").args.w[0], 64);
+  assert.equal(find(r.root, "nav-root").args.w[0], 76, "the NavRail artboard width");
 });
 
 // ---- fix round 1: keyboard ----
@@ -184,7 +180,7 @@ const key = (s, id, k) => { const n = find(rec(s).root, id); return n.args.on_ke
 test("enabled items are keyboard tab stops, in order, and Enter or Space runs the same path as a click", () => {
   const s = setup();
   const r = rec(s);
-  const stops = ITEMS.map((i) => find(r.root, `nav-${i.id}`).args.tab_index?.[0]);
+  const stops = ITEMS.filter((i) => i.kind !== "page").map((i) => find(r.root, `nav-${i.id}`).args.tab_index?.[0]);
   assert.ok(stops.every(Number.isInteger), `every enabled item has a tab_index: ${stops}`);
   assert.deepEqual([...stops].sort((a, b) => a - b), stops, "in visual order");
   assert.equal(new Set(stops).size, stops.length, "unique");
@@ -221,4 +217,58 @@ test("a key press on an item does not bubble to the window drag area", () => {
   const cx = { ...s.cx, stop_propagation() { stopped++; } };
   find(rec(s).root, "nav-projects").args.on_key_down[0]({ key: "enter", keystroke: "enter", modifiers: {} }, cx);
   assert.equal(stopped, 1);
+});
+
+// ---- FP2: Lucide icons (22 px, stroke 1.75) from mods/drover-nav/icons, drawn through svg(path)
+const ICONS = new URL("../drover-nav/icons/", import.meta.url);
+const iconFile = (id) => readFileSync(new URL(`${id}.svg`, ICONS), "utf8");
+
+test("every item has a Lucide outline icon file: 24 box, stroke-width 1.75, round caps, drawn with currentColor", () => {
+  for (const id of [...ITEMS.map((i) => i.id), "list"]) {
+    assert.ok(existsSync(new URL(`${id}.svg`, ICONS)), `icons/${id}.svg`);
+    const s = iconFile(id);
+    assert.match(s, /viewBox="0 0 24 24"/, id);
+    assert.match(s, /fill="none"/, id);
+    assert.match(s, /stroke="currentColor"/, id);
+    assert.match(s, /stroke-width="1\.75"/, id);
+    assert.match(s, /stroke-linecap="round"/, id);
+    assert.ok(/<path d="[^"]+"/.test(s), `${id} has a path`);
+  }
+});
+
+test("the icons match the artboard paths (a sample per shape: terminal box, pulse, bell circle, doc)", () => {
+  assert.match(iconFile("runs"), /d="M22 12h-4l-3 9L9 3l-3 9H2"/);
+  assert.match(iconFile("agents"), /d="m7 9 3 3-3 3"/);
+  assert.match(iconFile("artifacts"), /d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/);
+  assert.match(iconFile("wakeups"), /d="M12 9v4l2 2"/);
+  assert.match(iconFile("settings"), /d="M12\.22 2h-\.44/);
+});
+
+test("each rendered entry draws its own icon file; no text glyph stands in for it", () => {
+  const r = rec(setup());
+  const shown = ITEMS.filter((i) => i.kind !== "page");
+  assert.deepEqual(r.svgs, shown.map((i) => `mods/drover-nav/icons/${i.id}.svg`), "one svg per item, in render order (top zone, then bottom)");
+  for (const g of ["▦", "▶", "⇄", "▣", "◷", "🏭", "⚙", "◉", "☰"]) assert.ok(!r.texts.includes(g), `no glyph ${g}`);
+  for (const i of shown) assert.ok(existsSync(new URL(`../../${r.svgs[shown.indexOf(i)]}`, import.meta.url)), `${i.id}: the path resolves from the app root`);
+});
+
+test("the rail is 76 wide with 4 px between entries and no side padding; an entry is a 62 x 56 pill, radius 12, 22 px icon above an 11 px / weight 500 label", () => {
+  const r = rec(setup());
+  const root = find(r.root, "nav-root");
+  assert.equal(root.args.gap[0], 4);
+  assert.equal(root.args.px, undefined, "no side padding: the pills are centred");
+  assert.equal(root.args.pb[0], 10);
+  const n = find(r.root, "nav-work");
+  assert.equal(n.args.w[0], 62);
+  assert.equal(n.args.h[0], 56);
+  assert.equal(n.args.rounded[0], 12);
+  assert.equal(n.args.gap[0], 3);
+  assert.ok(n.kids.some((k) => k.args.line_height?.[0] === "14px" && k.args.text_size?.[0] === 11), "the label is 11 px on a 14 px line");
+});
+
+test("the icons ship with Lucide's licence (ISC, and the Feather MIT notice it carries)", () => {
+  const l = readFileSync(new URL("LICENSE", ICONS), "utf8");
+  assert.match(l, /ISC License/);
+  assert.match(l, /Lucide Icons and Contributors/);
+  assert.match(l, /Cole Bemis/);
 });

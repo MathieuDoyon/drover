@@ -26,11 +26,15 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 | [`drover-agents`](mods/agents.md) | Agents | Agents (command + soul), squads (leader + members), the default herd and the Start picker |
 | [`drover-runs`](mods/runs.md) | Agents | Every run with its members' live status: Open room, Focus, Stop, Forget |
 | [`drover-wakeups`](mods/wakeups.md) | Agents | Scheduled messages to an agent or a task's agent |
+| [`drover-artifacts`](mods/artifacts.md) | Agents | The Markdown files agents wrote to the work folder, by project, read-only |
 | [`drover-room`](mods/room.md) | Agents | Right panel for the run you are in: issue, PRs, wakeups, squad |
 | [`drover-reader`](mods/reader.md) | Agents | Live read-only transcript of a Claude Code or Codex terminal |
 | [`drover-github`](mods/github.md) | Sources | Read-only list of open issues and PRs in the orgs you add (`gh`) |
 | [`drover-jira`](mods/jira.md) | Sources | Read-only list of Jira work from a saved JQL |
 | [`drover-tabs`](mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Tasks toggle |
+| [`drover-t3-inbox`](mods/t3-inbox.md) | Shell | Optional T3-style agent sidebar replacing native spaces and agents |
+| [`drover-t3-tabs`](mods/t3-tabs.md) | Shell | Optional slim tabs and a project / agent breadcrumb |
+| [`drover-t3-menu`](mods/t3-menu.md) | Shell | Popups and context menus for T3-style tabs |
 | [`drover-nav`](mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Settings |
 | [`drover-needs`](mods/needs.md) | Shell | The Needs you page of the `drover` column: every card that waits for you, oldest first |
 | [`drover-switch`](mods/switch.md) | Shell | The Room + Tasks / Needs you page tabs on top of the `drover` column, with the count |
@@ -45,6 +49,7 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 - [Machines](guides/machines.md): install the Drover CLI on a linked machine with `drover machines`, and the sync hold.
 - [Headless board writer](guides/headless-board.md): the board of a machine without a window: files, verbs, retry and error codes.
 - [Remote machines](guides/remote-machines.md): link a machine with `hc`, install the CLI there, and what works over `hc exec`.
+- [Project Drover](guides/project-drover.md): open a project's Drover, or go to the one that runs.
 
 ## Recipes
 

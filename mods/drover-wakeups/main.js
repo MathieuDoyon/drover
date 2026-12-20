@@ -5,13 +5,12 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { agents, theme, setShared, props, closeOverlay, openOverlay, notify, shared } from "herdr";
-import { WAKE_KEY, addWake, updateWake, defaultOnce, parseWhen, setStatus, setEnabled, isOpen, wakeOrder, until, summary, wakeName } from "./wake.js";
-import { age } from "./sources.js";
+import { WAKE_KEY, addWake, updateWake, defaultOnce, parseWhen, setStatus, setEnabled, isOpen, until } from "./wake.js";
+import { buildWakesPage, nextShow, EMPTY_TEXT } from "./wakespage.js";
 import { loadWakes, loadRuns, load, watchInbox, watchWakes, wakeInfo, modSettings } from "./io.js";
 import { bind, cfg, isEnabled, whenLoaded, load as loadCfg, ready as cfgReady } from "./config.js";
-import { gated } from "./ui.js";
+import { gated, showChip, sidebarButton, pageSwitch } from "./ui.js";
 
-const FILTERS = [["open", "Waiting or sending"], ["ended", "Ended"], ["all", "All"]];
 const KINDS = [["at", "At a time"], ["once", "Once"], ["every", "Every interval"]];
 const WEEK = [["Mo", 1], ["Tu", 2], ["We", 3], ["Th", 4], ["Fr", 5], ["Sa", 6], ["Su", 0]]; // 0 = Sunday, as Date.getDay()
 const pad = (n) => String(n).padStart(2, "0");
@@ -143,62 +142,65 @@ export default class Wakeups extends View {
     const t = theme();
     this.ensureStarted(cx);
     { const g = gated("drover-wakeups"); if (g) return g; }
-    const runs = loadRuns(), tasks = load();
-    const wakes = loadWakes().filter((w) => this.filter === "all" || (this.filter === "open") === isOpen(w))
-      .sort(wakeOrder);
+    const runs = loadRuns(), tasks = load(), now = Date.now();
+    const pg = buildWakesPage(loadWakes(), { show: this.filter, now, infoOf: (w) => wakeInfo(w, runs, tasks) });
     const dot = { blocked: t.blocked, working: t.working, done: t.done, idle: t.idle, running: t.idle };
-    const label = FILTERS.find(([k]) => k === this.filter)[1];
     const link = (id, text, action, color = t.muted) => div().id(id).px(6).h(22).flex().items_center().rounded(5).text_size(11.5).text_color(color)
       .cursor_pointer().hover((s) => s.bg(t.raised).text_color(color === t.muted ? t.foreground : color))
       .on_click((_e, cx) => { if (!id.startsWith("x-")) this.confirm = null; action(cx); cx.notify(); }).child(text); // any other click resets the ✕ confirm
     const chip = (text, color) => div().px(6).h(18).flex_none().flex().items_center().rounded(5).bg(t.raised).text_size(11).text_color(color ?? t.muted).child(text);
+    // The artboard's columns as percentages of the table area (9/27/18/14/12/10/10), then the row actions at a fixed width; the table scrolls sideways below its minimum.
+    const W = { id: "9%", message: "27%", target: "18%", schedule: "14%", next: "12%", last: "10%", on: "10%", actions: 150 };
+    const cell = (w, el) => el.w(w).flex_none().min_w(0).px(12);
+    const lastColor = { ok: t.done, expired: t.blocked, failed: t.blocked };
+    const head = (w, text) => cell(w, div().text_size(12).text_color(t.muted).font_medium()).child(text);
 
-    const row = (w) => {
-      const info = wakeInfo(w, runs, tasks);
-      const open = isOpen(w);
-      const next = w.status === "scheduled" ? `Next run ${until(w.due)}` : `${w.status} ${age(w.at ?? w.created)} ago`;
-      return h_flex().id(`w-${w.id}`).px(16).py(10).gap(12).items_start().text_size(13).border_b_1().border_color(t.border)
-        .hover((s) => s.bg(t.hover))
-        .child(v_flex().flex_1().min_w(0).gap(3)
-          .child(h_flex().gap(8).items_center()
-            .child(div().truncate().font_medium().child(w.name || info.task?.title || wakeName(w)))
-            .child(div().flex_none().text_size(11.5).text_color(t.dim).child(info.task?.id ?? w.target))
-            .child(div().id(`id-${w.id}`).flex_none().text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-              .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(w.id); notify({ title: `Copied ${w.id}`, body: "" }); }).child(w.id))
-            .child(chip(w.source === "agent" ? "Agent" : "You")))
-          .child(div().h(32).overflow_hidden().text_size(12).text_color(t.muted).child(w.text))
-          .child(h_flex().gap(8).items_center().text_size(11.5).text_color(t.dim)
-            .child(div().truncate().child(`${summary(w)} · ${next}`))
-            .child(chip(w.status, w.status === "failed" ? t.blocked : w.status === "sent" ? t.done : null))
-            .when(Boolean(w.reason), (el) => el.child(div().truncate().text_color(w.status === "failed" ? t.blocked : t.dim).child(w.reason)))
-            .when(Boolean(info.address), (el) => el.child(h_flex().gap(5).items_center().flex_none()
-              .child(div().size(7).rounded(4).bg(dot[info.status] ?? t.dim))
-              .child(div().child([info.address, info.name].filter(Boolean).join(" · ")))))))
-        .child(h_flex().flex_none().gap(6).items_center().pt(2)
-          .when(w.status === "scheduled", (el) => el
-            .child(toggle(t, `on-${w.id}`, w.enabled !== false, () => { this.confirm = null; setShared(WAKE_KEY, setEnabled(loadWakes(), w.id, w.enabled === false)); })))
-          .when(open, (el) => el
-            .child(link(`e-${w.id}`, "Edit", () => openEditor(w.id)))
-            .child(link(`x-${w.id}`, this.confirm === w.id ? "Cancel wakeup?" : "✕", (cx) => {
-              if (this.confirm !== w.id) { this.confirm = w.id; cx.timer.after(4000, (cx) => { if (this.confirm === w.id) { this.confirm = null; cx.notify(); } }); return; }
-              this.confirm = null;
-              setShared(WAKE_KEY, setStatus(loadWakes(), w.id, "cancelled", "Cancelled by you"));
-            }, this.confirm === w.id ? t.blocked : t.muted)))
-          .when(!open, (el) => el.child(link(`f-${w.id}`, "Forget", () => setShared(WAKE_KEY, loadWakes().filter((x) => x.id !== w.id))))));
+    const row = (r) => {
+      const w = r.w, info = wakeInfo(w, runs, tasks), open = isOpen(w);
+      return v_flex().id(`w-${w.id}`).border_b_1().border_color(t.border).hover((s) => s.bg(t.hover))
+        .child(h_flex().h(44).items_center().text_size(13)
+          .child(h_flex().flex_1().min_w(0).items_center()
+          .child(cell(W.id, div().id(`id-${w.id}`).truncate().text_size(12).text_color(t.muted).font_family("JetBrains Mono").cursor_pointer().hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(w.id); notify({ title: `Copied ${w.id}`, body: "" }); })).child(w.id))
+          .child(cell(W.message, h_flex().gap(8).items_center()).child(div().truncate().child(r.message)).child(chip(w.source === "agent" ? "Agent" : "You"))
+            .when(w.status === "failed" || w.status === "sent", (el) => el.child(chip(w.status, w.status === "failed" ? t.blocked : t.done))))
+          .child(cell(W.target, h_flex().gap(6).items_center())
+            .when(Boolean(info.address), (el) => el.child(div().size(7).flex_none().rounded(4).bg(dot[info.status] ?? t.dim)))
+            .child(div().truncate().child(r.target)))
+          .child(cell(W.schedule, div().truncate().text_color(t.muted)).child(r.schedule))
+          .child(cell(W.next, div().truncate().text_color(r.next === "paused" ? t.dim : t.foreground)).child(r.next))
+          .child(cell(W.last, div().truncate().text_color(lastColor[r.last] ?? t.muted)).child(r.last))
+          .child(cell(W.on, div()).child(pageSwitch(t, `on-${w.id}`, r.on, () => { this.confirm = null; setShared(WAKE_KEY, setEnabled(loadWakes(), w.id, w.enabled === false)); }, { label: `${w.id} on`, disabled: !r.canToggle })))
+          )
+          .child(h_flex().w(W.actions).flex_none().justify_end().gap(4).items_center().px(8)
+            .when(open, (el) => el
+              .child(link(`e-${w.id}`, "Edit", () => openEditor(w.id)))
+              .child(link(`x-${w.id}`, this.confirm === w.id ? "Cancel wakeup?" : "✕", (cx) => {
+                if (this.confirm !== w.id) { this.confirm = w.id; cx.timer.after(4000, (cx) => { if (this.confirm === w.id) { this.confirm = null; cx.notify(); } }); return; }
+                this.confirm = null;
+                setShared(WAKE_KEY, setStatus(loadWakes(), w.id, "cancelled", "Cancelled by you"));
+              }, this.confirm === w.id ? t.blocked : t.muted)))
+            .when(!open, (el) => el.child(link(`f-${w.id}`, "Forget", () => setShared(WAKE_KEY, loadWakes().filter((x) => x.id !== w.id)))))))
+        .when(Boolean(w.reason), (el) => el.child(div().id(`reason-${w.id}`).pl(12).pb(6).truncate().text_size(11.5).text_color(w.status === "failed" ? t.blocked : t.dim).child(w.reason)));
     };
 
     return v_flex().id("root").size_full().bg(t.surface).text_color(t.foreground)
-      .child(h_flex().h(52).px(16).gap(10).items_center().border_b_1().border_color(t.border)
-        .child(div().text_color(t.muted).child("⏰"))
-        .child(div().id("filter").h(28).px(8).flex().items_center().rounded(6).text_size(14).font_medium().cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { this.confirm = null; const i = FILTERS.findIndex(([k]) => k === this.filter); this.filter = FILTERS[(i + 1) % FILTERS.length][0]; cx.notify(); })
-          .child(`${label} ▾`))
-        .child(div().text_size(12).text_color(t.dim).child(String(wakes.length)))
+      .child(h_flex().h(60).flex_none().px(24).gap(12).items_center().border_b_1().border_color(t.border)
+        .child(div().text_size(18).font_semibold().child("Wakeups"))
+        .child(div().id("header-count").text_size(12).text_color(t.muted).child(pg.header))
         .child(div().flex_1())
-        .child(button(t, "new", "+ New", true, () => openEditor(null))))
-      .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar()
-        .children(wakes.map(row))
-        .when(wakes.length === 0, (el) => el.child(div().p(16).text_size(12.5).text_color(t.dim)
-          .child(this.filter === "open" ? "Nothing waiting. Press + New or ask an agent to run `drover wake`." : "Nothing here."))));
+        .child(showChip(t, pg.chip, () => { this.confirm = null; this.filter = nextShow(this.filter); }))
+        .child(button(t, "new", "+ New wakeup", true, () => openEditor(null)).h(32).px(12).rounded(8).font_semibold())
+        .child(sidebarButton(t, "mods/drover-wakeups/icons/clipboard-list.svg")))
+      .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar().px(24).py(16)
+        // The table scrolls sideways when the page is narrower than its columns: the header, the rows and the row actions move together.
+        .child(v_flex().id("table-scroll").w_full().overflow_x_scrollbar()
+          .child(v_flex().id("table").w_full().min_w(1000)
+            .child(h_flex().h(28).items_center().border_b_1().border_color(t.border)
+              .child(h_flex().flex_1().min_w(0).items_center()
+                .child(head(W.id, "Id")).child(head(W.message, "Message")).child(head(W.target, "Target")).child(head(W.schedule, "Schedule")).child(head(W.next, "Next")).child(head(W.last, "Last")).child(head(W.on, "On")))
+              .child(div().w(W.actions).flex_none()))
+            .children(pg.rows.map(row))))
+        .when(pg.empty !== null, (el) => el.child(div().id("empty").pt(16).text_size(12.5).text_color(t.dim).child(EMPTY_TEXT[pg.empty]))));
   }
 }

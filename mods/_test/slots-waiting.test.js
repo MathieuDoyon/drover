@@ -20,7 +20,7 @@ beforeEach(() => {
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state: {}, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), exec: async () => ({ code: 0, stdout: "[]", stderr: "" }) };
-  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1);
+  const { projects } = S.addProject([], { name: "A", repos: "/a" }, 1, true);
   A = projects[0];
   host.state["drover.projects"] = projects;
 });

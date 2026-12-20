@@ -5,8 +5,8 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popover } from "gpui-base";
 import { agents, terminals, theme, shared } from "herdr";
 import { liveAgents, liveStatuses, slotSnapshot, slotLine } from "./runs.js";
-import { COLUMNS, STATUS_ICON, projectOf, shiftVisible, reorder, matches, sorted, updatedAgo, clampText, sortCards, archiveDone, SORT_MODES, SCOPES, inScope, checklistProgress, ringGlyph, menuChange, FILTER_FIELDS, toggleFilter, clearFilters, matchesFilter, filterValues, searchFilters, filterChips, assigneeText } from "./store.js";
-import { load, loadProjects, loadRuns, loadConfig, save, edit, pick, openUrl, watchInbox, modSettings, loadMerged, watchRemote, watchTasks, retryRemote, dismissNeed, remoteSend, remoteWriteState, takeRemoteOutcomes } from "./io.js";
+import { COLUMNS, STATUS_ICON, projectOf, shiftVisible, reorder, matches, sorted, updatedAgo, clampText, sortCards, archiveDone, SORT_MODES, SCOPES, inScope, checklistProgress, ringGlyph, menuChange, FILTER_FIELDS, toggleFilter, clearFilters, matchesFilter, filterValues, searchFilters, filterChips, assigneeText, restoredLabel, shiftAvail } from "./store.js";
+import { loadBoardFilters, saveBoardFilters, load, loadProjects, loadRuns, hasProjectDrover, openProjects, loadConfig, save, edit, pick, openUrl, watchInbox, modSettings, loadMerged, watchRemote, watchTasks, retryRemote, dismissNeed, remoteSend, remoteWriteState, takeRemoteOutcomes } from "./io.js";
 import { offTip, controlState, statusLine, moveOp, shiftOp, outcomeText } from "./remote-write-ui.js";
 import { DISMISS_KEY, bannerKey, visibleBanners, statusHidden } from "./dismiss.js";
 import { READONLY_TIP } from "./remote.js";
@@ -31,6 +31,7 @@ const footerText = (x, status, cfg) => {
 export default class Board extends View {
   init(_props, cx) {
     this.query = "";
+    this.cx = cx;
     bind({ shared, modSettings });
     whenLoaded("drover-board", cx);
     // The CLI inbox consumer keeps running while the screen is off (decision G2: off is screen only, the drover CLI stays).
@@ -43,7 +44,10 @@ export default class Board extends View {
     this.sort = {}; // column id -> "manual" | "priority" | "newest" (view only)
     this.collapsed = new Set();
     this.scope = "all"; // top bar "All issues" preset, applied on top of the text filter
-    this.filters = {}; // Multi-field filter menu state: { field: [values] }, in memory
+    this.filters = {}; // Multi-field filter menu state: { field: [values] }; saved in shared state on every change (setFilters), restored here
+    this.restoredAt = null; // when the filters restored at open were saved: the banner shows while set; Reset or a Clear drops it
+    const last = loadBoardFilters();
+    if (last) { this.filters = last.filters; this.restoredAt = last.at; }
     this.filterView = null; // the field whose values the filter popover shows (null: the field list)
     this.fsearch = InputState.new({ placeholder: "Filter by field or value…" });
     this.fsearch.on("change", (_e, cx) => { this.filterView = null; cx.notify(); });
@@ -76,6 +80,17 @@ export default class Board extends View {
     const visible = rs?.visible ?? this.visibleIds();
     return (rs?.all ?? this.allColumns(rs)).filter((col) => visible.includes(col.id));
   }
+
+  // Every filter change goes through here: it keeps the saved copy (survives a window reopen) in step. Empty filters drop the key and the banner.
+  setFilters(next, cx) {
+    this.filters = next;
+    saveBoardFilters(next);
+    if (!Object.keys(next).length) this.restoredAt = null;
+    cx.notify();
+  }
+
+  // The banner's Reset: the filters, the banner and the saved key all go.
+  resetFilters(cx) { this.setFilters({}, cx); }
 
   visibleIds() { return cfg("drover-board", "visible_columns"); }
 
@@ -203,7 +218,7 @@ export default class Board extends View {
     const cfg_ = rs.fctx.config;
     const hidden = this.hiddenCount(rs);
     const cols = this.columns(rs);
-    const card = (x, ci) => {
+    const card = (x) => {
       const agent = x.agent ? live.get(x.agent) : null;
       const status = x.agent ? (agent?.status ?? "gone") : null;
       const project = projectOf(x, projects);
@@ -237,9 +252,9 @@ export default class Board extends View {
           .children(x.tags.slice(0, 2).map((g) => pill(`g-${g}`, `#${g}`, t.accent)))
           .child(div().flex_1())
           .when(Boolean(x.source?.url), (el) => el.child(icon(`o-${x.id}`, "arrow-up-right", () => openUrl(x.source.url))))
-          .when(ci > 0, (el) => el.child(shift(-1)))
+          .when(shiftAvail(rs.visible, x.column).left, (el) => el.child(shift(-1)))
           .when(!x.agent && x.column !== "done", (el) => el.child(ro ? off(`s-${x.id}`, "play", offTip(x.remote?.machine)) : icon(`s-${x.id}`, "play",  () => pick(x.id))))
-          .when(ci < rs.visible.length - 1, (el) => el.child(shift(1))))
+          .when(shiftAvail(rs.visible, x.column).right, (el) => el.child(shift(1))))
         .child(h_flex().gap(6).items_center().text_size(11.5).text_color(t.dim)
           .child(div().flex_1().min_w(0).truncate().text_color(status && status !== "gone" ? (t[status] ?? t.blocked) : t.dim).child(ro ? (x.agentText ?? "") : footerText(x, status, cfg_)))
           .child(div().flex_none().child(ago))
@@ -274,7 +289,7 @@ export default class Board extends View {
     const filterCount = Object.values(this.filters).reduce((n, v) => n + v.length, 0);
     const valueRow = (field, v) => {
       const on = (this.filters[field] ?? []).includes(v.value);
-      return mrow(`fr-${field}-${v.value}`, on ? "check" : null, v.label, { check: on, action: (cx) => { this.filters = toggleFilter(this.filters, field, v.value); cx.notify(); } });
+      return mrow(`fr-${field}-${v.value}`, on ? "check" : null, v.label, { check: on, action: (cx) => { this.setFilters(toggleFilter(this.filters, field, v.value), cx); } });
     };
     const filterMenu = () => {
       const q = this.fsearch.value().trim();
@@ -297,16 +312,16 @@ export default class Board extends View {
             .when(found.fields.length === 0 && found.values.length === 0, (m) => m.child(div().px(10).h(32).flex().items_center().text_size(13).text_color(t.dim).child("No match")))))
         .child(div().h(1).bg(t.border))
         .child(v_flex().pt(4)
-          .when(filterCount > 0, (el) => el.child(mrow("fr-clear", "x", "Clear filters", { action: (cx) => { this.filters = clearFilters(); cx.notify(); } })))
+          .when(filterCount > 0, (el) => el.child(mrow("fr-clear", "x", "Clear filters", { action: (cx) => { this.setFilters(clearFilters(), cx); } })))
           .child(mrow("fr-advanced", "list-filter", "Switch to advanced filter", { action: () => { this.dismissPops(); this.input.focus(); } })));
     };
     const chipsRow = () => h_flex().id("filter-chips").px(12).pb(8).gap(6).items_center().flex_wrap()
       .children(filterChips(this.filters, fctx).map((c) => h_flex().id(`chip-${c.field}-${c.value}`).h(24).px(8).gap(6).items_center().rounded_full().bg(t.hover)
         .text_size(11.5).whitespace_nowrap().cursor_pointer().hover((s) => s.bg(t.selected))
-        .on_click((_e, cx) => { this.filters = toggleFilter(this.filters, c.field, c.value); cx.notify(); })
+        .on_click((_e, cx) => { this.setFilters(toggleFilter(this.filters, c.field, c.value), cx); })
         .child(svg(I(FIELD_ICON[c.field] ?? "tag")).size(12).text_color(t.dim)).child(div().text_color(t.dim).child(`${c.fieldLabel}:`)).child(div().child(c.label)).child(svg(I("x")).size(12).text_color(t.muted))))
       .child(div().id("chips-clear").h(24).px(8).flex().items_center().rounded_full().text_size(11.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { this.filters = clearFilters(); cx.notify(); }).child("Clear"));
+        .on_click((_e, cx) => { this.setFilters(clearFilters(), cx); }).child("Clear"));
     // Popover: top_* pins the surface's top edge under the trigger (bottom_* would grow it upward over the trigger); mt is the gap.
     const topBar = () => h_flex().p(8).gap(8).items_center().relative()
       .child(Popover.new("pop-scope").anchor("top_left").open(this.pop === "scope").on_open_change((v, cx) => this.setPop("scope", v, cx))
@@ -324,6 +339,11 @@ export default class Board extends View {
       .child(Input.new(this.input).w(260).h(28).px(8).rounded(7).border_1().border_color(t.input).bg(t.background).text_size(12))
       .child(div().flex_1())
       .when(Boolean(slotText), (el) => el.child(div().id("slot-line").px(8).text_size(12).text_color(t.dim).whitespace_nowrap().child(slotText)))
+      .when(this.restoredAt != null && filterCount > 0, (el) => el
+        .child(h_flex().id("restored-banner").gap(6).items_center().text_size(12).text_color(t.muted).whitespace_nowrap()
+          .child(svg(I("rotate-ccw")).size(14).text_color(t.accent)).child(`Last filters restored (${restoredLabel(this.restoredAt)})`))
+        .child(div().id("restored-reset").h(26).px(8).flex().items_center().rounded(6).border_1().border_color(t.border).text_size(12).text_color(t.foreground).cursor_pointer()
+          .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.resetFilters(cx); }).child("Reset")))
       .when(hidden > 0, (el) => el.child(div().id("hidden-note").px(8).text_size(12).text_color(t.dim).whitespace_nowrap().child(`${hidden} hidden`)))
       .child(topBtn("view-board", "Board", (cx) => { this.view = "board"; cx.notify(); }, this.view === "board"))
       .child(topBtn("view-list", "List", (cx) => { this.view = "list"; cx.notify(); }, this.view === "list"))
@@ -342,7 +362,7 @@ export default class Board extends View {
             .child(div().flex_1())
             .child(svg(I(folded ? "chevron-right" : "chevron-down")).size(14).text_color(t.muted))
             .child(this.addControl(`ladd-${col.id}`, (tip, go) => tip ? off(`ladd-${col.id}`, "plus", tip) : icon(`ladd-${col.id}`, "plus", go), col.id, rs)))
-          .when(!folded, (el) => el.children(col.cards.map((x) => card(x, ci))));
+          .when(!folded, (el) => el.children(col.cards.map((x) => card(x))));
       }));
 
     return v_flex().id("root").size_full().bg(t.canvas).text_color(t.foreground)
@@ -352,6 +372,8 @@ export default class Board extends View {
       .on_hover((hovered, cx) => { if (!hovered && this.drag) { this.drag = null; this.over = null; cx.notify(); } }).on_key_down((e, cx) => this.key(e, cx))
       .child(topBar())
       .when(filterCount > 0, (el) => el.child(chipsRow()))
+      .when(merged.tasks.length === 0 && !hasProjectDrover(), (el) => el.child(h_flex().id("no-drover").px(12).pb(8).gap(4).items_center().text_size(12.5).text_color(t.dim)
+        .child(div().child("No project Drover.")).child(div().id("open-projects").text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => { openProjects(); cx.notify(); }).child("Open one in Projects."))))
       .children(visibleBanners(merged.remotes, dismissedMap).map((r) => h_flex().id(`banner-${r.localId}`).mx(12).mb(8).px(12).h(32).gap(10).items_center().rounded(8).bg(t.hover).text_size(12.5)
         .text_color(r.state === "never" ? t.muted : t.blocked)
         .child(div().flex_1().min_w(0).truncate().child(`${r.name}: ${r.banner}`))
@@ -387,7 +409,7 @@ export default class Board extends View {
                   .on_click((_e, cx) => { cx.stop_propagation(); save(archiveDone(load(), Date.now(), this.confirmIds)); this.dismissPops(); cx.notify(); }).child("Confirm"))
                 .child(div().id("archive-cancel").h(28).px(12).flex().items_center().rounded(6).text_size(12.5).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
                   .on_click((_e, cx) => { cx.stop_propagation(); this.confirm = false; cx.notify(); }).child("Cancel")))));
-          return v_flex().id(`col-${col.id}`).flex_1().min_w(300).h_full().rounded(12).bg(t.surface)
+          return v_flex().id(`col-${col.id}`).flex_basis(188).flex_grow_1().flex_shrink_0().min_w(188).max_w(470).h_full().rounded(12).bg(t.surface)
             .child(h_flex().h(40).px(12).gap(8).items_center()
               .child(glyph)
               .child(div().text_size(13).font_medium().child(col.name))
@@ -402,7 +424,7 @@ export default class Board extends View {
               .border_2().border_color(this.over?.col === col.id && this.over.before === null ? t.accent : t.surface)
               .on_mouse_move((_e, cx) => { cx.stop_propagation(); this.aim(col.id, null, cx); })
               .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.drop(col.id, null, cx); })
-              .children(col.cards.map((x) => card(x, ci))));
+              .children(col.cards.map((x) => card(x))));
         })));
   }
 }

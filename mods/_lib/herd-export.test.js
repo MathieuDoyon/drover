@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { sha256, stableJson, scanSecrets, homePath, scanItems, localPath, exportHerd, exportSummary, shown, plan, apply, FORMAT, MAX_BYTES } from "./herd-export.js";
+import { saveAgent, saveSquad } from "./runs.js";
+import { sha256, stableJson, scanSecrets, homePath, scanItems, localPath, exportHerd, exportSummary, shown, plan, apply, soulHash, factoryPlan, factoryFile, FORMAT, MAX_BYTES } from "./herd-export.js";
 
 // Secret-shaped fixtures are built from parts so this file never trips the public-sync leak scan.
 const GHP = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
@@ -935,4 +936,239 @@ test("import: a standalone ~ token expands to the receiver's home; ~x and a~ do 
   assert.equal(cmdOf(p), `claude --dir ${RH} ~x a~ ${RH}/y`);
   const q = plan(cfg0(), file([fa("fresh", { command: "claude --dir ~" })]), ctxOf(), {});
   assert.ok(row(q, "agent:fresh").warnings.some((w) => w.code === "tilde-command"));
+});
+
+// ---- factory input (F2, T-MXTQGXPHJT9): soul text, add-soul row, origin, one importer
+
+const ORIGIN = { url: "https://github.com/acme/factory/tree/main/team", commit: "a".repeat(40) };
+const OTHER = "claude --model claude-opus-5-5 --effort high";
+const fAgent = (id, o = {}) => ({ id, name: id.toUpperCase(), role: "a role", command: SONNET, version: 3, instructions: "", ...o });
+const fSquad = (id, leader, members = [], o = {}) => ({ id, name: id, leader, members, version: 2, ...o });
+const fac = (agents = [], squads = [], souls = {}, o = {}) => ({ origin: ORIGIN, agents, squads, souls, ...o });
+const TEXTS = () => ({ scout: "scout soul", wrangler: "wrangler soul", _herd: "rules" });
+const factsOf = (texts = TEXTS()) => ({
+  localSouls: Object.fromEntries(Object.entries(texts).filter(([k]) => k !== "_herd").map(([k, v]) => [k, soulHash(v, texts._herd ?? "")])),
+  localSoulTexts: texts, envIds: new Set(), supported: 1,
+});
+const fplan = (f, ch = {}, c = cfg0(), x = factsOf()) => factoryPlan(c, f, x, ch);
+const deepFreeze = (o) => { if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(deepFreeze); } return o; };
+
+test("factory: an unknown soul gives an add-soul row; the agent keeps its soul with no drop warning and no ack; apply hands the text to write", () => {
+  const p = fplan(fac([fAgent("newbie", { soul: "newbie" })], [], { newbie: "the new soul" }));
+  assert.equal(p.ok, true, JSON.stringify(p.errors));
+  const s = row(p, "soul:newbie");
+  assert.deepEqual([s.kind, s.action, s.item.text], ["soul", "add", "the new soul"]);
+  const a = row(p, "agent:newbie");
+  assert.deepEqual([a.action, a.pendingAck, a.item.soul], ["add", [], "newbie"]);
+  assert.ok(!a.warnings.some((w) => w.code === "soul-dropped"));
+  const out = apply(cfg0(), p, factsOf());
+  assert.deepEqual(out.souls, [{ name: "newbie", text: "the new soul" }]);
+  assert.equal(out.config.agents.find((x) => x.id === "newbie").soul, "newbie");
+});
+
+test("factory: a soul that differs keeps mine, with both texts for Compare; nothing to write", () => {
+  const p = fplan(fac([fAgent("scout", { soul: "scout" })], [], { scout: "THEIR scout soul" }));
+  const s = row(p, "soul:scout");
+  assert.equal(s.action, "keep");
+  assert.ok(s.warnings.some((w) => w.code === "soul-differs"));
+  assert.equal(s.existing.text, "scout soul");
+  assert.equal(s.item.text, "THEIR scout soul");
+  assert.deepEqual(apply(cfg0(), p, factsOf()).souls, []);
+  assert.equal(row(fplan(fac([fAgent("scout", { soul: "scout" })], [], { scout: "scout soul" })), "soul:scout").action, "skip");
+});
+
+test("factory: an installed soul or _herd is never overwritten, whatever the choice says; a missing _herd may be added", () => {
+  const f = fac([fAgent("scout", { soul: "scout" })], [], { scout: "THEIR", _herd: "THEIR RULES" });
+  const p = fplan(f, { "soul:scout": { action: "overwrite" }, "soul:_herd": { action: "overwrite" } });
+  assert.equal(row(p, "soul:scout").action, "keep");
+  assert.equal(row(p, "soul:_herd").action, "keep");
+  assert.equal(row(p, "soul:_herd").existing.text, "rules");
+  assert.deepEqual(apply(cfg0(), p, factsOf()).souls, []);
+  const bare = factsOf({ scout: "scout soul" });
+  const q = fplan(f, {}, cfg0(), bare);
+  assert.equal(row(q, "soul:_herd").action, "add");
+  // a hand-made plan that adds a soul that now exists is refused
+  const t = fplan(fac([fAgent("n", { soul: "n" })], [], { n: "x" }));
+  assert.ok(apply(cfg0(), t, factsOf({ ...TEXTS(), n: "mine" })).stale || apply(cfg0(), t, factsOf({ ...TEXTS(), n: "mine" })).error);
+});
+
+test("factory: origin {url, commit, version} is stored on each imported agent and squad, and only on those", () => {
+  const p = fplan(fac([fAgent("fresh", { version: 7 })], [fSquad("crew", "fresh", [{ agent: "scout", role: "S" }], { version: 4 })]));
+  const out = apply(cfg0(), p, factsOf());
+  assert.deepEqual(out.config.agents.find((a) => a.id === "fresh").origin, { ...ORIGIN, version: 7 });
+  assert.deepEqual(out.config.squads.find((s) => s.id === "crew").origin, { ...ORIGIN, version: 4 });
+  assert.equal(out.config.agents.find((a) => a.id === "scout").origin, undefined);
+  assert.equal(out.config.agents.find((a) => a.id === "fresh").version, 1);
+});
+
+test("factory: Extra instructions are never imported and never overwritten", () => {
+  const added = apply(cfg0(), fplan(fac([fAgent("fresh", { instructions: "SMUGGLED" })])), factsOf());
+  assert.equal(added.config.agents.find((a) => a.id === "fresh").instructions, "");
+  // scout has local Extra instructions ("look"); only the command differs
+  const f = fac([fAgent("scout", { soul: "scout", command: OTHER })], [], { scout: "scout soul", _herd: "rules" });
+  const same = fplan(fac([fAgent("scout", { soul: "scout" })], [], { scout: "scout soul", _herd: "rules" }));
+  assert.equal(row(same, "agent:scout").action, "skip");
+  const p = fplan(f, { "agent:scout": { action: "overwrite" } });
+  assert.ok(!row(p, "agent:scout").warnings.some((w) => w.code === "instructions-changed"));
+  const out = apply(cfg0(), p, factsOf());
+  const scout = out.config.agents.find((a) => a.id === "scout");
+  assert.deepEqual([scout.command, scout.instructions], [OTHER, "look"]);
+});
+
+test("factory: a squad that uses a clashing agent shows that agent with the LOCAL command", () => {
+  const p = fplan(fac([fAgent("scout", { soul: "scout", command: OTHER })], [fSquad("crew", "scout", [{ agent: "scout", role: "S" }])], { scout: "scout soul", _herd: "rules" }));
+  assert.equal(row(p, "agent:scout").action, "keep");
+  const sq = row(p, "squad:crew");
+  assert.equal(sq.action, "add");
+  assert.deepEqual(sq.clashes, [{ agent: "scout", localCommand: SONNET, incomingCommand: OTHER }]);
+  assert.equal(row(fplan(fac([fAgent("fresh")], [fSquad("c2", "fresh")])), "squad:c2").clashes, undefined);
+});
+
+test("factory: the secret scan blocks the hit row and the plan never echoes the value", () => {
+  const f = fac([fAgent("leaky", { command: `claude --token ${GHP}` }), fAgent("fine", { soul: "fine" })], [], { fine: `rules ${ANT}` });
+  const p = fplan(f);
+  assert.equal(row(p, "agent:leaky").action, "blocked");
+  assert.equal(row(p, "soul:fine").action, "blocked");
+  assert.equal(row(p, "soul:fine").item, null);
+  const text = JSON.stringify(p) + JSON.stringify(p.rows);
+  for (const v of [GHP, ANT]) assert.ok(!text.includes(v));
+  const out = apply(cfg0(), p, factsOf());
+  assert.deepEqual(out.souls, []);
+  assert.ok(!out.config.agents.some((a) => a.id === "leaky"));
+  const bad = fplan(fac([fAgent("x")], [], {}, { origin: { url: `https://github.com/a/b?t=${GHP}`, commit: "a".repeat(40) } }));
+  assert.equal(bad.ok, false);
+  assert.ok(!JSON.stringify(bad).includes(GHP));
+});
+
+test("factory: a bad soul name, an empty or huge soul text, and a bad origin are refused safely", () => {
+  const p = fplan(fac([], [], { "../evil": "x", "Up": "x", empty: "  ", huge: "x".repeat(100001), ok: "fine" }));
+  for (const r of p.rows.filter((r) => r.kind === "soul" && r.id !== "ok")) assert.equal(r.action, "blocked");
+  assert.equal(row(p, "soul:ok").action, "add");
+  for (const o of [null, {}, { url: "", commit: "a".repeat(40) }, { url: ORIGIN.url, commit: "nothex" }, { url: ORIGIN.url, commit: "a".repeat(65) }]) assert.equal(fplan(fac([], [], {}, { origin: o })).ok, false);
+  assert.equal(fplan(null).ok, false);
+  assert.equal(fplan(fac([], [], "nope")).ok, false);
+  assert.equal(factoryPlan(cfg0(), fac(), { ...factsOf(), localSoulTexts: undefined }, {}).ok, false);
+});
+
+test("factory: local records are byte-for-byte unchanged by the preview and by Cancel", () => {
+  const c = deepFreeze(cfg0()), x = deepFreeze(factsOf());
+  const before = JSON.stringify([c, x.localSouls, x.localSoulTexts]);
+  const p = factoryPlan(c, deepFreeze(fac([fAgent("fresh")], [], {})), x, {});
+  assert.equal(p.ok, true);
+  assert.equal(JSON.stringify([c, x.localSouls, x.localSoulTexts]), before);
+  apply(c, p, x); // a click that is applied still leaves the inputs alone
+  assert.equal(JSON.stringify([c, x.localSouls, x.localSoulTexts]), before);
+});
+
+test("factory: the confirm binds the commit and the souls; a source or local change is stale or refused", () => {
+  const f = fac([fAgent("fresh")]);
+  const p = fplan(f);
+  assert.notEqual(fplan({ ...f, origin: { ...ORIGIN, commit: "b".repeat(40) } }).token, p.token);
+  assert.notEqual(fplan(fac([fAgent("fresh")], [], { _herd: "other" })).token, p.token);
+  // a serialized plan checked against another commit of the source is refused, nothing written
+  const sent = JSON.parse(JSON.stringify(p));
+  const moved = { ...f, origin: { ...ORIGIN, commit: "b".repeat(40) } };
+  assert.ok(apply(cfg0(), sent, { ...factsOf(), factory: moved }).error);
+  assert.ok(apply(cfg0(), sent, { ...factsOf(), factory: f }).applied);
+  // a local soul that changed since the preview is stale
+  assert.deepEqual(apply(cfg0(), p, factsOf({ ...TEXTS(), scout: "edited" })), { stale: true });
+  assert.deepEqual(apply({ ...cfg0(), agents: [...cfg0().agents, agent("z")] }, p, factsOf()), { stale: true });
+});
+
+test("factory: a repeated click does not duplicate; two confirms never overwrite a new local id", () => {
+  const p = fplan(fac([fAgent("fresh")], [], {}));
+  const first = apply(cfg0(), p, factsOf());
+  assert.equal(first.config.agents.filter((a) => a.id === "fresh").length, 1);
+  assert.deepEqual(apply(first.config, p, factsOf()), { stale: true });
+  // another confirm created "fresh" locally and the owner then edited it
+  const mine = { ...cfg0(), agents: [...cfg0().agents, agent("fresh", { command: OTHER })] };
+  assert.deepEqual(apply(mine, p, factsOf()), { stale: true });
+  assert.equal(mine.agents.find((a) => a.id === "fresh").command, OTHER);
+});
+
+test("factory: the same data as a CLI file gives the same agent and squad rows (parity), apart from origin", () => {
+  const f = fac([fAgent("fresh", { soul: "scout" }), fAgent("wrangler", { soul: "wrangler", command: OTHER })], [fSquad("crew", "fresh", [{ agent: "wrangler", role: "W" }])], { scout: "scout soul", wrangler: "wrangler soul", _herd: "rules" });
+  const fp = fplan(f);
+  const json = file(
+    [fa("fresh", { soul: "scout", soulHash: soulHash("scout soul", "rules") }), fa("wrangler", { soul: "wrangler", soulHash: soulHash("wrangler soul", "rules"), command: OTHER })],
+    [{ id: "crew", name: "crew", leader: "fresh", members: [{ agent: "wrangler", role: "W" }] }],
+  );
+  const jp = plan(cfg0(), json, factsOf(), {});
+  const strip = (rows) => rows.filter((r) => r.kind !== "soul").map((r) => ({ ...r, ...(r.item ? { item: { ...r.item, origin: undefined } } : {}) }));
+  assert.equal(stableJson(strip(fp.rows)), stableJson(strip(jp.rows)));
+  assert.equal(JSON.parse(factoryFile(f)).agents.length, 2);
+});
+
+test("factory: nothing in the planner or the apply runs a command (sentinel)", () => {
+  const calls = [];
+  const spy = () => { calls.push(1); throw new Error("must not run"); };
+  const prev = globalThis.__host;
+  globalThis.__host = { exec: spy, spawn: spy, run: spy };
+  try {
+    const p = fplan(fac([fAgent("boom", { command: "touch /tmp/drover-f2-sentinel-should-not-exist && claude" })]));
+    apply(cfg0(), p, factsOf());
+  } finally { globalThis.__host = prev; }
+  assert.deepEqual(calls, []);
+});
+
+// ---- F2 fix round 1
+
+test("factory: a secret-shaped soul NAME is blocked with a positional key and never echoed, in the plan, the agent row, or apply", () => {
+  const NAME = "sk-" + "ant-" + "a".repeat(20);
+  const f = fac([fAgent(NAME, { soul: NAME }), fAgent("user", { soul: NAME })], [], { [NAME]: "harmless text", ok: "fine" });
+  const p = fplan(f);
+  const srow = p.rows.find((r) => r.kind === "soul" && r.action === "blocked");
+  assert.ok(srow, "the soul row is blocked");
+  assert.ok(/^soul#\d+$/.test(srow.key));
+  assert.deepEqual([srow.id, srow.name, srow.item], ["", "", null]);
+  assert.equal(row(p, "soul:ok").action, "add");
+  assert.equal(row(p, "agent:user").action, "blocked"); // its soul reference is a secret-shaped name
+  assert.ok(!(JSON.stringify(p) + JSON.stringify(p.rows)).includes(NAME));
+  const out = apply(cfg0(), p, factsOf());
+  assert.deepEqual(out.souls, [{ name: "ok", text: "fine" }]);
+  assert.ok(!JSON.stringify(out).includes(NAME));
+  // a hand-made plan that adds such a soul is refused without echo
+  const t = fplan(fac([], [], { ok: "fine" }));
+  const forged = JSON.parse(JSON.stringify(t));
+  forged.rows[0].item.name = NAME;
+  const r = apply(cfg0(), forged, { ...factsOf(), factory: fac([], [], { ok: "fine" }) });
+  assert.ok(r.error && !JSON.stringify(r).includes(NAME));
+});
+
+test("factory: a name-only secret in a parsed factory (lowercase id with a body) never reaches the plan", async () => {
+  const NAME = "sk-" + "ant-" + "b".repeat(20);
+  const { parseFactory } = await import("./factory.js");
+  const files = {
+    "factory.md": "---\nschema_version: 1\nname: t\n---\n",
+    [`agents/${NAME}.md`]: `---\nschema_version: 1\nid: ${NAME}\nname: N\nrole: r\ncommand: claude\nversion: 1\n---\nsome soul\n`,
+  };
+  const parsed = parseFactory(files);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  const p = fplan({ origin: ORIGIN, agents: parsed.agents, squads: parsed.squads, souls: parsed.souls });
+  assert.ok(!(JSON.stringify(p) + JSON.stringify(p.rows)).includes(NAME));
+  assert.ok(p.rows.every((r) => r.action === "blocked"));
+});
+
+test("saveAgent and saveSquad keep the origin of an imported record, also for an Extra-instructions-only edit", () => {
+  const p = fplan(fac([fAgent("fresh", { version: 5 })], [fSquad("crew", "fresh", [{ agent: "scout", role: "S" }], { version: 6 })]));
+  const cfg = apply(cfg0(), p, factsOf()).config;
+  const want = (v) => ({ ...ORIGIN, version: v });
+  const a = saveAgent(cfg, { id: "fresh", name: "FRESH", command: SONNET, instructions: "my extra" });
+  assert.deepEqual(a.agent.origin, want(5));
+  assert.deepEqual(a.config.agents.find((x) => x.id === "fresh").origin, want(5));
+  assert.equal(a.agent.instructions, "my extra");
+  assert.deepEqual(saveAgent(a.config, { id: "fresh", name: "renamed", command: OTHER, instructions: "" }).agent.origin, want(5));
+  const s = saveSquad(cfg, { id: "crew", name: "crew2", leader: "fresh", members: [{ agent: "scout", role: "X" }] });
+  assert.deepEqual(s.squad.origin, want(6));
+  assert.equal(saveAgent(cfg, { id: "scout", name: "S", command: SONNET }).agent.origin, undefined);
+  assert.equal(saveSquad(cfg, { id: "drive", name: "drive", leader: "wrangler", members: [] }).squad.origin, undefined);
+});
+
+test("factory: an unserialized plan checked against a replacement source is stale, not rebuilt from the old source", () => {
+  const A = fac([fAgent("fresh")]);
+  const B = fac([fAgent("fresh", { command: OTHER })], [], {}, { origin: { ...ORIGIN, commit: "b".repeat(40) } });
+  const p = fplan(A);
+  assert.deepEqual(apply(cfg0(), p, { ...factsOf(), factory: B }), { stale: true });
+  assert.ok(apply(cfg0(), p, { ...factsOf(), factory: A }).applied);
+  assert.ok(apply(cfg0(), p, factsOf()).applied); // no replacement supplied: the bound source is used
 });

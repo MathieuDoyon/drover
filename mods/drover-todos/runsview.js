@@ -15,7 +15,7 @@ const summary = (rows) => {
 };
 
 // An entry of the cache plus what the screen needs. attention: Needs you and Stopped, whatever the card's column (a run parked in Review keeps them).
-function decorate(e) {
+export function decorate(e) {
   const attention = e.status === "blocked" || e.status === "stopped";
   const members = e.rows.filter((m) => m.role !== "coordinator");
   return { ...e, attention, badge: runBadge(e.waiting && !attention, LABEL[e.status]),
@@ -26,7 +26,7 @@ function decorate(e) {
 
 const rank = (x) => (x.attention ? RANK[x.status] : x.waiting ? 3 : RANK.working);
 // Attention first, then working, then waiting; newest first inside a group.
-const byUrgency = (a, b) => rank(a) - rank(b) || (b.r.started ?? 0) - (a.r.started ?? 0);
+export const byUrgency = (a, b) => rank(a) - rank(b) || (b.r.started ?? 0) - (a.r.started ?? 0);
 
 // v: runscache get(). opts: { showEnded, query, stripAll }.
 export function buildRunsView(v, { showEnded = false, query = "", stripAll = false } = {}) {

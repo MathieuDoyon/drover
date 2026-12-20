@@ -1,8 +1,8 @@
 // Canonical copy lives in mods/_lib; mods/install.sh copies it into each drover-* mod.
 // The herdr side of the store: tasks persist in shared state (shared.json, written atomically).
-import { shared, setShared, openOverlay, exec, hc, readTextFile, writeTextFile, notify, focused, appHome, home, watchFolder, spaces, panes, agents, terminals, keys as hostKeys } from "herdr";
+import { shared, setShared, openOverlay, exec, hc, readTextFile, writeTextFile, notify, focused, appHome, home, watchFolder, spaces, panes, agents, terminals, run as hostRun, keys as hostKeys } from "herdr";
 import * as fs from "fs/promises";
-import { KEY, SEEN_KEY, PROJECTS_KEY, firstSight, list, add, update, bySource, addCommand, addProjectKey, applyCommand, columnName, repoOf, projectOf, projectKey, projectAddRequest, projectDiff, PROTOCOL, inboxGate, arrivalOf, addProject, projectNamed, nextReport, claim, release, editSize, CLAIMING, clearClaimToken, freeEndedRuns } from "./store.js";
+import { KEY, SEEN_KEY, PROJECTS_KEY, firstSight, list, add, update, bySource, addCommand, addProjectKey, applyCommand, columnName, repoOf, projectOf, projectKey, projectAddRequest, projectDiff, queueOn, findProject, PROTOCOL, inboxGate, arrivalOf, addProject, projectNamed, nextReport, claim, release, editSize, CLAIMING, clearClaimToken, freeEndedRuns, FILTERS_KEY, savedFilters } from "./store.js";
 import { releaseDecision, githubSlug, verifyMerge } from "./release.js";
 import { base64, httpProblem, jiraIssue, jiraKey, githubIssue, prItems } from "./sources.js";
 import { ownerError, bindRemote, bindings as remoteBindings, mergeRemote, cacheKey } from "./remote.js";
@@ -14,17 +14,23 @@ import { LOCAL, createLocalRead, judge, limitsFor, sampleOfRow, reservedWarning 
 import { validate as validateLine, activeFor } from "./runline.js";
 import { WAKE_KEY, reschedule, retryWake, addWake, decide, setStatus, wakeOp } from "./wake.js";
 import { DISMISS_KEY, dismiss, restore, prune, clearFresh, helpMessage } from "./dismiss.js";
+import { INBOX_KEY, pruneMap, applyPatchToMap, settlePatch, snoozePatch, unsettlePatch, markUnreadPatch, SETTLED_LABEL, SNOOZED_LABEL, SEEN_LABEL } from "./inbox.js";
 import { apply as applyKey } from "./keys.js";
 import * as HE from "./herd-export.js";
 import { resolveWorkFolder, moveOffers, parseMove } from "./workfolder.js";
 import { bind as bindCfg, load as loadCfg, ready as cfgReady, cfg, KEY as CONFIG_KEY, configGet, configSet } from "./config.js";
 import { soulHash } from "./herd-export.js";
 import { lessonPaths, boundText } from "./lessons.js";
-import { exportName } from "./herd-share.js";
+import { exportName, soulNames as soulNamesOf } from "./herd-share.js";
+import { createFactoryFetch, helperChain } from "./factory-fetch.js";
+import { parseUrl, parseFactory } from "./factory.js";
 import { createLock, lockKey } from "./accept.js";
 import { linkedRun } from "./taskrun.js";
 import { classifyChecks, reviewOf, proofPathOf, buildEvidence, ghCall, ghProblem, repoOfUrl, ENV_BIN } from "./evidence.js";
-import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, maxRuns, keptRuns, pruneRuns } from "./runs.js";
+import { projectDroverState, anyProjectDrover } from "./projectdrover.js";
+import { queueSwitch } from "./projectpage.js";
+import { actionFor } from "./nav.js";
+import { AGENTS_KEY, RUNS_KEY, DEFAULT_CONFIG, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
 
 export const load = () => list(shared(KEY));
 
@@ -105,8 +111,19 @@ export const openBoard = () => exec("herdr-app", ["do", "tab.new", "--name", "Bo
 export const pick = (taskId) =>
   openOverlay({ mod: "drover-agents", kind: "dialog", width: 460, height: 0.75, props: { pick: taskId } });
 
+// The Work board's last filters (store.js FILTERS_KEY). Empty filters remove the key, so a reopen has nothing to restore.
+export const loadBoardFilters = () => savedFilters(shared(FILTERS_KEY));
+export const saveBoardFilters = (filters) => setShared(FILTERS_KEY, savedFilters({ filters, at: Date.now() }) ?? undefined);
+
 export const loadWakes = () => (Array.isArray(shared(WAKE_KEY)) ? shared(WAKE_KEY) : []);
-export const loadConfig = () => config(shared(AGENTS_KEY));
+// F7: a machine that never saved a herd gets the built-in defaults written once, so removing them from the code loses nothing.
+// Only an absent value seeds: an empty, customized or corrupt herd is left as it is, and a default the person deleted stays deleted.
+export function seedHerd() {
+  if (shared(AGENTS_KEY) != null) return false;
+  setShared(AGENTS_KEY, DEFAULT_CONFIG);
+  return true;
+}
+export const loadConfig = () => config(shared(AGENTS_KEY)); // a read: render calls it, so it never writes (seedHerd runs at init, in the inbox watcher and at launch)
 
 // How a start is set up when the person did not choose in the start dialog. One precedence everywhere (Squads Picker, the task
 // editor's Create/Send with an assignee): what was used last (drover.agents.last) > the Drover Config default > the built-in.
@@ -252,7 +269,7 @@ async function startGate() {
 // What the Needs-you cache reads, once: every card (local and remote), runs, and the live agents and terminals. Called by a cache refresh only, never by render.
 export function needsWorld() {
   const m = loadMerged();
-  return { tasks: m.tasks, remotes: m.remotes, runs: loadRuns(), agents: agents(), terminals: terminals(), wakes: loadWakes(), asksScan, dismissed: shared(DISMISS_KEY) };
+  return { tasks: m.tasks, remotes: m.remotes, runs: loadRuns(), agents: agents(), terminals: terminals(), wakes: loadWakes(), asksScan, dismissed: shared(DISMISS_KEY), inbox: shared(INBOX_KEY) };
 }
 // ---- The asks reader (T-MWO3FDT7NKL, B4b): WHY a blocked agent waits. Owned by the Tasks mod (started at its init, not by Runs, not by render). ----
 // A 1 s timer starts one scan of <appHome>/data/drover-asks through the read-only helper (host exec, 2 s deadline, one in flight; a scan older than the
@@ -308,8 +325,13 @@ export function startAsks(cx, { gate = () => true, onChange = () => {} } = {}) {
 // ---- end asks reader
 // What the Runs screen's cache reads (one read of each). resume: also the resume state of every run (a few shared keys per run), asked only while ended runs are shown.
 export function runsWorld({ resume = false } = {}) {
-  return { runs: loadRuns(), tasks: load(), projects: loadProjects(), agents: agents(), terminals: terminals(),
-    ...(resume ? { resumeOf: (id) => { const state = resumeState(id); return { state, can: state === "none" && canResume(id) }; } } : {}) };
+  const runs = loadRuns(), tasks = load(), projects = loadProjects(), ag = agents(), ts = terminals();
+  if (!resume) return { runs, tasks, projects, agents: ag, terminals: ts };
+  const alive = new Set((Array.isArray(ts) ? ts : []).filter((x) => x && typeof x.address === "string").map((x) => x.address));
+  const map = resumes();
+  const snap = { tasks, runs, alive, known: alive.size > 0, resumes: map, resuming: new Set([...resuming, ...Object.keys(map)]) };
+  return { runs, tasks, projects, agents: ag, terminals: ts,
+    resumeOf: (id) => { const state = resumeState(id, snap); return { state, can: state === "none" && canResume(id, snap) }; } };
 }
 // What the Jump palette reads, once per refresh (never in render): every card (local + the already loaded remote cache: no watch, no probe), projects, runs, agents AND terminals.
 export function jumpWorld() {
@@ -322,9 +344,9 @@ export function startNeeds(cx, { read = needsWorld, gate = () => true, remote = 
   // The shared Dismiss map is bounded by the clock only (30 days, newest 200), never by what a read returned: a read can be empty or partial for a moment.
   const sweep = () => {
     const cur = shared(DISMISS_KEY);
-    if (cur == null) return;
-    const kept = prune(cur, Date.now());
-    if (kept !== cur) setShared(DISMISS_KEY, kept);
+    if (cur != null) { const kept = prune(cur, Date.now()); if (kept !== cur) setShared(DISMISS_KEY, kept); }
+    const inb = shared(INBOX_KEY); // the settle/snooze map of cards and wakeups: only a stale woken snooze or junk goes, never a settlement (inbox.js)
+    if (inb != null) { const k2 = pruneMap(inb, Date.now()); if (k2 !== inb) setShared(INBOX_KEY, k2); }
   };
   cx.timer.every(1000, (cx) => { if (gate() && cache.refresh()) cx.notify(); if (gate()) sweep(); });
   cache.refresh();
@@ -398,7 +420,18 @@ export function resetRemoteWriter() { execWriter = null; }
 export const takeRemoteOutcomes = () => [];
 // The Retry control: a read now, then a repaint.
 export const retryRemote = (machine, projectId, cx) => cx.spawn(async (cx) => { await remote.retry(machine, projectId); cx.notify(); });
-export const loadRuns = () => { const v = shared(RUNS_KEY); return Array.isArray(v) ? v : []; };
+const cleanRun = (r) => {
+  if (!r || typeof r !== "object" || Array.isArray(r) || typeof r.id !== "string" || !r.id) return null;
+  if (Array.isArray(r.terminals) && r.terminals.every((m) => m && typeof m === "object" && !Array.isArray(m) && typeof m.address === "string")) return r;
+  return { ...r, terminals: Array.isArray(r.terminals) ? r.terminals.filter((m) => m && typeof m === "object" && !Array.isArray(m) && typeof m.address === "string") : [] };
+};
+export const loadRuns = () => {
+  const v = shared(RUNS_KEY);
+  if (!Array.isArray(v)) return [];
+  const out = [];
+  for (const r of v) { const c = cleanRun(r); if (c) out.push(c); }
+  return out;
+};
 
 // terminal.park can answer { pending: true } and fail later: wait (tries x ms) for the pane to leave its tab.
 export const parkSettle = { tries: 10, ms: 300 };
@@ -588,6 +621,7 @@ async function loadLessons(runProj, agentIds) {
 export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked, focus = false, atLaunch } = {}) {
   const label = task?.id ?? "Run";
   try {
+    seedHerd();
     const owned = ownerError(loadProjects(), task?.project ?? project);
     if (owned) throw new Error(owned);
     const p = plan(loadConfig(), runner);
@@ -609,7 +643,8 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     if (wf?.mode === "repo") wf = null;
     await ensureWorkFolder(wf);
     const wt = worktree ? await makeWorktree(task, projRepo ?? boss?.cwd, projRepo ? proj.branch : null) : null;
-    const ctx = { drover: drover(), souls: SOULS(), reportTo, note: note ?? null, project: !task && runProject ? loadProjects().find((x) => x.id === runProject) : null };
+    const soulNames = [...new Set([p.leader, ...p.members].map((a) => a.soul).filter(Boolean)), "_herd"];
+    const ctx = { drover: drover(), souls: SOULS(), soulDirs: await soulDirs(soulNames), reportTo, note: note ?? null, project: !task && runProject ? loadProjects().find((x) => x.id === runProject) : null };
     const terminals = [];
     let space = boss ? spaces().find((sp) => sp.tabs.some((t) => t.id === boss.tab))?.id ?? null : focused()?.space ?? null;
     // chosen: a folder picked by the person (Squads ▶ "Opens in"); else a task-less run's bound project.
@@ -630,8 +665,12 @@ export async function launch(task, runner, { worktree, reportTo, project, create
       const args = ["--argv", JSON.stringify(launchArgv(agent.id, cmd, ENV_WRAPPER(), await hasAgentEnv(agent.id))), "--task", prompt];
       // The last awaits are done. atLaunch (sync, optional) runs once, right before the FIRST process is created: it may refuse (a string) or record an attempt.
       if (atLaunch && !hooked) { hooked = true; const refusal = atLaunch(); if (refusal) throw new Error(refusal); }
+      // A task-less project Drover (no coordinator) gets its own space named after the project; every other launch keeps its placement.
+      const ownSpace = runner?.kind === "agent" && runner.id === "drover" && !create && !task && runProj && !boss && !terminals.length;
       const out = wt && !terminals.length
         ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args])
+        : ownSpace
+        ? await herdr(["space.new", "--name", runProj.name.slice(0, 40), ...(folder ? ["--folder", folder] : []), "--tab", name, ...bgArgs(focus), ...args])
         : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...bgArgs(focus), ...args]);
       if (out.space) space = out.space;
       terminals.push(terminalRecord(out.terminal, agent, Date.now(), undefined, { session, kind, cwd }));
@@ -924,9 +963,11 @@ const fresh = (a, now = Date.now()) => !!a && now - beatOf(a) <= staleAfter();
 // Runs with an attempt on record (live or crashed), from any mod (the durable record), plus this runtime's own.
 const inFlight = () => new Set([...resuming, ...Object.keys(resumes())]); // a lapsed record counts too: it needs a manual Recover
 // Can the Resume button be offered for this run now? Same guard as the real thing; an unreadable live list says no.
-export function canResume(runId) {
-  const { alive, known } = liveSnapshot();
-  return known && resumeGuard({ tasks: load(), runs: loadRuns(), alive, resuming: inFlight() }, runId).ok === true;
+export function canResume(runId, snap) {
+  const { alive, known } = snap ? { alive: snap.alive, known: snap.known } : liveSnapshot();
+  if (!known) return false;
+  const ctx = snap ? { tasks: snap.tasks, runs: snap.runs, alive, resuming: snap.resuming } : { tasks: load(), runs: loadRuns(), alive, resuming: inFlight() };
+  return resumeGuard(ctx, runId).ok === true;
 }
 // Stop for an attempt: the durable flag is read by the attempt's own checks before its next open/park/publish.
 export function cancelResume(runId) {
@@ -1144,8 +1185,8 @@ async function sweepOwned(token, addrs, alive, fence = () => true) {
 // into the record and the claim (so the old attempt, if it is somehow still running, stops at its next check and can neither publish nor
 // release), and every continuation re-asks that it still owns both.
 //   needs-recovery = a record whose heartbeat lapsed and no live resume in this window; live = beating (or running here); recovering = a Recover is on it.
-export function resumeState(runId) {
-  const rec = attemptOf(runId);
+export function resumeState(runId, snap) {
+  const rec = snap?.resumes ? (snap.resumes[runId] ?? null) : attemptOf(runId);
   if (!rec) return "none";
   if (rec.recovering && fresh(rec)) return "recovering";
   return resuming.has(runId) || fresh(rec) ? "live" : "needs-recovery";
@@ -1227,6 +1268,39 @@ export async function startFromSquads(kind, id, projectId) {
   try { return await launch(null, { kind, id }, { project: bind, folder, focus: true }); } finally { setBinding(undefined); }
 }
 
+// ---- Projects ▶ Open Drover / Go to Drover (#146)
+// The state of one project's Drover button, from ONE read of runs and terminals. Reads only; the screen calls it from its timer, never from render.
+const opening = new Set(); // project ids with an open in flight on this window (a second window is held by the bind guard)
+export function projectDroverNow(project) {
+  const { live, alive } = liveState();
+  return projectDroverState({ project, runs: loadRuns(), alive, live, launching: !!project && (opening.has(project.id) || (shared(BIND_KEY) ?? {})[project.id] > Date.now() - 120000) });
+}
+// The click. State is read again here (the cache the button was drawn from may be old): a live Drover is focused, never doubled; none is started.
+// Errors are notified here and returned; the screen draws no dot of its own.
+export async function openProjectDrover(projectId) {
+  const fail = (error) => { notify({ title: "Drover not opened", body: error, level: "error" }); return { error }; };
+  const project = loadProjects().find((p) => p.id === projectId);
+  if (opening.has(projectId)) return { busy: true };
+  const s = projectDroverNow(project);
+  if (s.state === "opening") return { busy: true };
+  if (s.state === "live") {
+    try { await hostRun("agent.focus", { terminal: s.address }); return { focused: s.address }; }
+    catch (e) { return fail(`Could not focus ${s.address}: ${e?.message ?? e}`); }
+  }
+  if (s.disabled) return fail(s.reason);
+  opening.add(projectId);
+  try { return await startFromSquads("agent", "drover", projectId); } // notifies its own refusals and launch errors
+  finally { opening.delete(projectId); }
+}
+
+// Tasks and Board empty state: true when some project has a live Drover (memory reads only; safe in render).
+export const hasProjectDrover = () => anyProjectDrover(loadRuns(), liveState().alive);
+// The empty-state link: open the Projects screen the way the left nav does (an open tab is selected, else a new tab).
+export function openProjects() {
+  const act = actionFor("projects", { spaces: spaces(), panes: panes(), enabled: () => true });
+  for (const [cmd, args] of act?.commands ?? []) hostRun(cmd, args);
+}
+
 export const openUrl = (url) => exec("open", [url]);
 
 // Read-only: makes a local card linked to the source item; never writes upstream.
@@ -1258,6 +1332,26 @@ async function githubBody(url) {
 const INBOX = () => `${appHome()}/data/drover-inbox`;
 export const drover = () => `${appHome()}/mods/drover-tasks/bin/drover`;
 const SOULS = () => `${appHome()}/mods/drover-agents/souls`;
+const DATA_SOULS = () => `${home()}/.config/drover-herdr/souls`;
+// The text an agent gets for a soul: the data dir copy when there is one, else the installed mod copy (null when neither). A failed data-dir read counts as absent (like soulDirs); a failed mod read throws.
+// modRead: how the caller read the installed copy before (the host reader, or the mod fs that throws when absent).
+export async function soulText(name, modRead = (p) => readTextFile(p)) {
+  let mine = null;
+  try { mine = await readTextFile(`${DATA_SOULS()}/${name}.md`); } catch (e) { logFailure("soul read", e); } // unreadable counts as absent, as in soulDirs (launch)
+  return mine != null ? mine : modRead(`${SOULS()}/${name}.md`);
+}
+// Where each soul is read from: the data dir (survives a reinstall) when it holds <name>.md, else the mod folder.
+// A read that fails counts as absent here: the mod soul is the safe fallback.
+export async function soulDirs(names) {
+  const out = {};
+  for (const n of names) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(n))) continue;
+    let found = false;
+    try { found = (await readTextFile(`${DATA_SOULS()}/${n}.md`)) != null; } catch (e) { logFailure("soul read", e); }
+    out[n] = found ? DATA_SOULS() : SOULS();
+  }
+  return out;
+}
 const ENV_WRAPPER = () => `${appHome()}/mods/drover-agents/bin/drover-env`;
 
 // Does <config>/agents/<id>.json exist? readTextFile (the host's reader, null when absent) is the call that reaches outside appHome;
@@ -1367,11 +1461,11 @@ export async function envCounts(ids) {
 export async function localSoulHashes(names) {
   const out = {};
   let herd;
-  try { herd = await readTextFile(`${SOULS()}/_herd.md`); } catch (e) { logFailure("soul read", e); return out; }
+  try { herd = await soulText("_herd"); } catch (e) { logFailure("soul read", e); return out; }
   if (herd == null) return out;
   for (const n of names) {
     if (!/^[a-z0-9-]{1,64}$/.test(String(n))) continue;
-    try { const t = await readTextFile(`${SOULS()}/${n}.md`); if (t != null) out[n] = soulHash(t, herd); } catch (e) { logFailure("soul read", e); }
+    try { const t = await soulText(n); if (t != null) out[n] = soulHash(t, herd); } catch (e) { logFailure("soul read", e); }
   }
   return out;
 }
@@ -1420,6 +1514,7 @@ async function projectAdd(cmd) {
   const q = projectAddRequest(cmd);
   if (q.error) return `error: ${q.error}`;
   const { name, repo, folders } = q.value;
+  await loadPolicy("drover-config").catch(() => {}); // the mod.json layer of queue_default, before the last await below
   let branch = q.value.branch, warning = "";
   if (branch) {
     const f = await exec("git", ["check-ref-format", "--branch", branch], { timeout: 10000 }).catch(() => ({ code: 1, stdout: "" }));
@@ -1444,7 +1539,7 @@ async function projectAdd(cmd) {
     const diff = projectDiff(same, req);
     return diff.length ? `error: a project named ${same.name} exists (${same.id}) with a different ${diff.join(", ")}; nothing changed` : `ok: ${same.id} exists`;
   }
-  const r = addProject(projects, { name, repos: [repo], folders, branch });
+  const r = addProject(projects, { name, repos: [repo], folders, branch }, Date.now(), cfg("drover-config", "queue_default") === true);
   if (r.error) return `error: ${r.error}`;
   setShared(PROJECTS_KEY, r.projects);
   return `ok: ${r.project.id} project ${r.project.name}${warning}`;
@@ -1473,22 +1568,25 @@ const NONCE_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const SAFE_ACTIONS = ["add", "skip", "keep"];
 
 // The soul hashes of this machine: { localSouls } or { error }. Export needs only these (it never opens an environment file).
-async function soulFacts() {
+// extra: soul names an incoming file names, so a soul that only the data dir holds is found before any saved agent uses it.
+export async function soulFacts(extra = []) {
   const dir = SOULS(), localSouls = {};
   try {
-    const herd = await fs.readFile(`${dir}/_herd.md`, "utf8");
-    for (const f of await fs.readdir(dir)) {
-      const m = /^([a-z0-9-]{1,64})\.md$/.exec(f);
-      if (m) localSouls[m[1]] = HE.soulHash(await fs.readFile(`${dir}/${f}`, "utf8"), herd);
-    }
+    const modFs = (p) => fs.readFile(p, "utf8"); // throws when absent, as before
+    const herd = await soulText("_herd", modFs);
+    // The installed souls, plus the souls the saved agents name (one may live in the data dir only). Data first, as at launch.
+    const names = new Set([...loadConfig().agents.map((a) => a.soul), ...extra].filter((n) => /^[a-z0-9-]{1,64}$/.test(String(n))));
+    for (const f of await fs.readdir(dir)) { const m = /^([a-z0-9-]{1,64})\.md$/.exec(f); if (m) names.add(m[1]); }
+    names.delete("_herd");
+    for (const n of names) { const t = await soulText(n, (p) => fs.readFile(p, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)))); if (t != null) localSouls[n] = HE.soulHash(t, herd); }
   } catch (e) { logFailure("soul read", e); return { error: `Cannot read the soul files (${reasonCode(e)})` }; }
   return { localSouls };
 }
 
 // Import facts: the soul hashes and which of the ids have an environment file. { ctx } or { error }. A failed check is an error,
 // never "absent". The message carries no id: the ids of a request are not scanned yet.
-async function importFacts(ids) {
-  const s = await soulFacts();
+async function importFacts(ids, text) {
+  const s = await soulFacts(soulNamesOf(loadConfig(), text));
   if (s.error) return s;
   const envIds = new Set();
   try { for (const id of ids) if (await hasAgentEnv(id)) envIds.add(id); }
@@ -1630,7 +1728,7 @@ async function drain() {
     // The other await before the gate: the soul hashes and env-file checks of agents-import / agents-export (read once, the write below is synchronous).
     // And one more for config-get / config-set: the mod.json layer of drover-runs (an inherited value), so the value reported is the one the scheduler uses.
     if (cmd?.op === "config-get" || cmd?.op === "config-set") await loadPolicy("drover-runs").catch(() => {});
-    const herd = cmd?.op === "agents-import" ? await importFacts(idsFor(cmd.file)) : cmd?.op === "agents-export" ? await soulFacts() : null;
+    const herd = cmd?.op === "agents-import" ? await importFacts(idsFor(cmd.file), cmd.file) : cmd?.op === "agents-export" ? await soulFacts() : null;
     // ---- no await from here to the apply: bad -> expired -> stale (against the rev of the card as it is NOW) -> apply ----
     const tasks = load();
     const gate = cmd && typeof cmd === "object" ? inboxGate(cmd, tasks, { arrival: arrivalOf(name, mtimes.get(path)), now: Date.now() }) : null;
@@ -1669,6 +1767,8 @@ async function drain() {
       continue;
     } else if (cmd?.op === "next") {
       reply = nextFor(cmd.from);
+    } else if (cmd?.op === "queue") {
+      reply = await queueOp(cmd);
     } else if (cmd?.op === "line") {
       reply = lineOp(cmd);
     } else if (cmd?.op === "project-add") {
@@ -1801,6 +1901,34 @@ async function reapOrphans(runs, alive) {
   }
   return todo.size > 0;
 }
+
+// `drover queue on|off <project>`: the owner's switch for queue mode. An agent never turns it on (or off): its terminal is in a run.
+async function queueOp(cmd) {
+  if (typeof cmd.on !== "boolean") return "error: queue needs on or off";
+  const from = String(cmd.from ?? "");
+  if (from && loadRuns().some((r) => (r.terminals ?? []).some((m) => m.address === from))) return "error: only the owner turns queue mode on or off: tell the owner";
+  const p = findProject(loadProjects(), cmd.project);
+  if (!p) return `error: no project ${cmd.project ?? ""} (see: drover projects)`;
+  const r = await setProjectQueue(p.id, cmd.on);
+  if (r.error) return `error: ${r.error}`;
+  const open = r.drover;
+  return `ok: ${p.name} queue ${cmd.on ? "on" : "off"}${open ? ` (Queue wakeup of Drover ${open} ${r.noWake ? (r.told ? "missing: told it to create one" : "missing: tell it \"queue is on\" yourself") : cmd.on ? "enabled" : "disabled"})` : ""}`;
+}
+
+// The queue switch of one project, for the CLI op above and the Projects page: the same path, never a second one (queueSwitch is pure).
+// The bound Drover's own Queue wakeup is the switch: on enables it, off disables it. An older Drover (started when queue off meant no wakeup)
+// has none to enable: it is told to create one, never a second.
+export async function setProjectQueue(projectId, on) {
+  const r = queueSwitch({ projects: loadProjects(), wakes: loadWakes(), runs: loadRuns(), alive: liveState().alive }, projectId, on);
+  if (r.error) return { error: r.error };
+  setShared(PROJECTS_KEY, r.projects);
+  if (r.drover) setShared(WAKE_KEY, r.wakes);
+  const told = r.noWake ? await sendToAgent(r.drover, `Queue is now ON for ${r.project.name}. You have no Queue wakeup: create it (soul: Queue mode, step 1), enabled.`).then(() => true, () => false) : null;
+  return { project: r.project, drover: r.drover, noWake: r.noWake, told };
+}
+
+// What the Projects page reads each repaint: the runs and the live terminals, from the host. Reads only.
+export const projectsPageNow = () => ({ runs: loadRuns(), tasks: load().filter((x) => !x.archived), ...liveState() });
 
 // `drover next`: the free slots of the caller's project and the Ready cards to start. Starts nothing.
 function nextFor(from) {
@@ -1969,6 +2097,7 @@ export function watchTasks(cx, enabled = () => true) {
 }
 
 export function watchInbox(cx) {
+  seedHerd();
   cx.timer?.every?.(30000, () => { observeEnded(); }); // reaps parked workers of a closed space even with no Room or Runs view open
   cx.spawn(async (cx) => {
     await loadPolicy("drover-runs", "drover-wakeups", "drover-room").catch(() => {});
@@ -2021,6 +2150,24 @@ export async function sendHelp(address, task, reason) {
   try { await sendToAgent(address, helpMessage(task, reason)); notify({ title: "Sent", body: `${task.id} to ${address}`, level: "info" }); return true; }
   catch (e) { notify({ title: "Not sent", body: String(e?.message ?? e), level: "error" }); return false; }
 }
+
+// Settle, Snooze, Mark unread (T-MXTPTGVHH55). An agent keeps them in its terminal's labels (they outlive a restart with the terminal), a card or a wakeup in
+// the shared map (inbox.js). `item` is an inbox.js item; a refused action (the patch is null) writes nothing and returns false.
+const LABEL_ARG = { seen: SEEN_LABEL, settled: SETTLED_LABEL, snoozed: SNOOZED_LABEL }; // the order of the hc label arguments
+async function writeInbox(item, patch) {
+  if (!patch) return false;
+  if (item.kind !== "agent") { setShared(INBOX_KEY, applyPatchToMap(shared(INBOX_KEY), item.key, patch)); return true; }
+  if (!terminalIdOk(item.address)) return false;
+  try {
+    const r = await hc(["label", item.address, ...Object.keys(LABEL_ARG).filter((k) => k in patch).map((k) => `${LABEL_ARG[k]}=${patch[k]}`)]);
+    if (r?.code !== 0) throw new Error(`hc label failed: ${String(r?.stderr ?? "").trim().split("\n")[0] || "no answer"}`);
+    return true;
+  } catch (e) { notify({ title: "Not saved", body: String(e?.message ?? e), level: "error" }); return false; }
+}
+export const settleItem = (item) => writeInbox(item, settlePatch(item, Date.now()));
+export const snoozeItem = (item, at) => writeInbox(item, snoozePatch(item, at, Date.now()));
+export const unsettleItem = (item) => writeInbox(item, unsettlePatch());
+export const markUnreadItem = (item) => writeInbox(item, markUnreadPatch(item));
 
 export function watchWakes(cx) {
   // Async work runs in cx.spawn with the fresh context it hands over: a callback's cx is dead after an await.
@@ -2404,3 +2551,93 @@ export const keysIo = () => ({
 // Shortcuts list loads and again right before a flip, never in render. A failed lookup (a throw, or not a list) gives null: keys.js then refuses to enable, it never reads null as "no clash".
 export const builtinKeys = () => { try { const k = hostKeys(); return Array.isArray(k) ? k : null; } catch { return null; } };
 export const setShortcut = (shortcut, on, builtin) => applyKey(keysIo(), shortcut, on, builtin);
+
+// ---- Remote factory fetch (F3). The cache is under the Drover config folder. git runs through exec in an `env -i` wrapper (factory-fetch.js);
+// the only thing read from the person's git config is the NAMES of their credential helpers, so a private repo works without a stored or printed token.
+let factoryFetcher = null;
+// The person's credential helper chain for this validated https url: git's own ordered entries (system, then global), url-scoped ones matched and empty
+// values resetting, exactly as helperChain applies them. Read on every auth retry, never kept.
+const helpersFor = async (url) => {
+  const lines = [];
+  for (const scope of ["--system", "--global"]) {
+    try { const r = await exec("git", ["config", "--includes", scope, "--get-regexp", "^credential\\..*helper$"], { timeout: 10000 }); if (r.code === 0) lines.push(...String(r.stdout).split("\n").filter(Boolean)); } catch { /* none */ }
+  }
+  return helperChain(lines, url);
+};
+// Every address the host resolves to now (IPv4 and IPv6), for the address check in factory-fetch.js. No answer is an empty list (a dns error there).
+const resolveHost = async (host) => {
+  const ips = [];
+  const take = (text, re) => { for (const m of String(text).matchAll(re)) ips.push(m[1]); };
+  try { const r = await exec("dscacheutil", ["-q", "host", "-a", "name", host], { timeout: 10000 }); if (r.code === 0) take(r.stdout, /^(?:ip_address|ipv6_address): (\S+)$/gm); } catch { /* not macOS */ }
+  if (!ips.length) { try { const r = await exec("getent", ["ahosts", host], { timeout: 10000 }); if (r.code === 0) take(r.stdout, /^(\S+)\s+STREAM/gm); } catch { /* no getent */ } }
+  return [...new Set(ips)];
+};
+const factoryFetch = () => {
+  if (!factoryFetcher) {
+    factoryFetcher = createFactoryFetch({
+      exec, fs, cacheRoot: `${home()}/.config/drover-herdr/factory`, home: home(), helpersFor, resolve: resolveHost,
+      timer: (ms) => ({ promise: exec("sleep", [String(ms / 1000)], { timeout: ms + 5000 }).then(() => {}), cancel() {} }), // no setTimeout in a mod: the host runs the wait
+    });
+  }
+  return factoryFetcher;
+};
+export const factoryRefresh = async (parsed, opts) => factoryFetch().refresh(parsed, opts);
+export const factoryRead = async (parsed) => factoryFetch().read(parsed);
+
+// ---- Factory import UI glue (F6). The dialogs of drover-agents talk to the world only through factoryServices, so a test replaces one object.
+// The factory URL is the shared key drover.factory.url (F5 owns the setting; this is the one accessor to reconcile with it).
+export const FACTORY_URL_KEY = "drover.factory.url";
+const SOUL_NAME = /^(?:_herd|[a-z0-9-]{1,64})$/;
+
+// The local facts a factory plan needs (herd-export factoryPlan ctx): soul texts and hashes, the env files of the incoming agent ids, the home folder.
+async function factoryFacts(cfg, snapshot) {
+  const parsed = snapshot && snapshot.files ? parseFactory(snapshot.files) : null;
+  const names = new Set(["_herd"]);
+  for (const a of cfg.agents) if (a.soul) names.add(a.soul);
+  if (parsed?.ok) { for (const k of Object.keys(parsed.souls)) names.add(k); for (const a of parsed.agents) if (a.soul) names.add(a.soul); }
+  const localSoulTexts = {}, texts = {};
+  for (const n of [...names].filter((x) => SOUL_NAME.test(x))) {
+    let t;
+    try { t = await soulText(n); } catch (e) { logFailure("soul read", e); return { error: "Cannot read the local soul files" }; }
+    if (t != null) texts[n] = t;
+  }
+  const herd = texts._herd ?? "";
+  const localSouls = {};
+  for (const [n, t] of Object.entries(texts)) { localSoulTexts[n] = t; if (n !== "_herd") localSouls[n] = soulHash(t, herd); }
+  const envIds = await envIdsFor([...cfg.agents.map((a) => a.id), ...(parsed?.ok ? parsed.agents.map((a) => a.id) : [])]);
+  return { localSouls, localSoulTexts, envIds, home: home(), supported: 1 };
+}
+
+const soulPath = (name) => `${DATA_SOULS()}/${name}.md`;
+// Create-only: a file that exists is never replaced. Nothing is ever deleted: a failed write KEEPS every file it created and counts them.
+// { created: [names] } | { error, retained } (retained = new soul files that were saved before the failure).
+async function writeSouls(souls) {
+  const list = Array.isArray(souls) ? souls : [];
+  if (!list.every((s) => s && typeof s.name === "string" && SOUL_NAME.test(s.name) && typeof s.text === "string")) return { error: "A soul name is not valid", retained: 0 };
+  const created = [];
+  try {
+    await ensureWorkFolder({ mode: "global", path: DATA_SOULS() });
+    for (const s of list) { await writeTextFile(soulPath(s.name), s.text, null); created.push(s.name); }
+  } catch (e) {
+    logFailure("soul write", e);
+    return { error: `Could not write the souls (${reasonCode(e)}).${created.length ? "" : " No soul file was created."}`, retained: created.length };
+  }
+  return { created };
+}
+
+export const factoryServices = {
+  // F5's Settings page saves drover.config["drover-config"].factory_url; the older shared key is the fallback.
+  url: () => {
+    const v = shared("drover.config")?.["drover-config"]?.factory_url ?? shared(FACTORY_URL_KEY);
+    return typeof v === "string" ? v.trim() : "";
+  },
+  parse: (url) => parseUrl(url),
+  refresh: (parsed, opts) => factoryRefresh(parsed, opts),
+  read: (parsed) => factoryRead(parsed),
+  facts: factoryFacts,
+  writeSouls,
+  autoAt: 0, // when the panel last asked the network on open (the fetch layer also keeps its own 5 minute rule)
+};
+
+// The origin commits of what is imported, for "Update available".
+export const importedCommits = (cfg) => [...new Set([...cfg.agents, ...cfg.squads].map((x) => x?.origin?.commit).filter((c) => typeof c === "string"))];

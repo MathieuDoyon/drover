@@ -1,0 +1,7 @@
+Drover T3 Inbox incorporates the t3-inbox mod from JinJieBeWater/herdr-t3,
+commit c329f3aea8d8c501a9ac93b65fc1d84763ff0f43.
+https://github.com/JinJieBeWater/herdr-t3
+
+The upstream code is licensed under Apache-2.0 (see LICENSE-APACHE).
+Drover adapted the sidebar, floating popovers, Drover navigation hooks, and mod namespaces.
+The Lucide and Feather icon notices and licenses are in icons/LICENSE.

@@ -39,10 +39,12 @@ const ids = () => b.columns().map((c) => c.id);
 const tasks = () => state.state["drover.tasks"];
 beforeEach(() => board());
 
-test("by default every column shows and nothing is hidden", () => {
+test("by default every column shows including Done and nothing is hidden", () => {
   assert.deepEqual(ids(), COLUMNS.map(([id]) => id));
+  const r = render();
+  for (const [id] of COLUMNS) assert.ok(r.ids.includes(`col-${id}`), `col-${id} renders`);
   assert.equal(b.hiddenCount(), 0);
-  assert.ok(!render().texts.some((t) => /hidden/.test(t)));
+  assert.ok(!r.texts.some((t) => /hidden/.test(t)));
 });
 
 test("a hidden column leaves the board and the list view, but its cards stay in the data", () => {

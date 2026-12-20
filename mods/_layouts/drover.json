@@ -20,7 +20,7 @@
       "id": "nav",
       "type": "block",
       "size": {
-        "px": 64
+        "px": 76
       },
       "background": "chrome",
       "window_drag": true,
@@ -75,6 +75,22 @@
               "content": {
                 "mod": "agents"
               }
+            },
+            {
+              "id": "agent-sidebar",
+              "type": "block",
+              "hidden": true,
+              "size": {
+                "weight": 1
+              },
+              "min": 90,
+              "content": {
+                "mod": "drover-t3-inbox",
+                "props": {
+                  "menu": "drover-t3-menu",
+                  "newMenu": "new-menu"
+                }
+              }
             }
           ]
         },
@@ -99,81 +115,203 @@
       "resizable": false,
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "size": {
-            "px": 42
-          },
-          "window_drag": true,
-          "content": {
-            "mod": "drover-tabs"
-          }
-        },
-        {
           "id": "work-body",
           "type": "row",
-          "padding": 8,
-          "gap": 8,
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "gap": 8,
-                  "radius": 10,
-                  "background": "background",
-                  "lone": true,
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "height": 30,
-                    "position": "top",
-                    "reveal": "always"
-                  }
-                }
-              }
-            },
-            {
-              "id": "panel",
-              "type": "column",
-              "hidden": true,
-              "size": {
-                "px": 368
-              },
-              "min": 280,
-              "max": 900,
+              "id": "pages",
+              "type": "stack",
+              "active": "page-agents",
               "children": [
                 {
-                  "id": "panel-body",
-                  "type": "stack",
-                  "active": "files",
+                  "id": "page-agents",
+                  "type": "column",
                   "children": [
                     {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "files"
-                      }
+                      "id": "tabs-header",
+                      "type": "stack",
+                      "size": {
+                        "px": 42
+                      },
+                      "active": "tabs",
+                      "children": [
+                        {
+                          "id": "tabs",
+                          "type": "block",
+                          "window_drag": true,
+                          "content": {
+                            "mod": "drover-tabs"
+                          }
+                        },
+                        {
+                          "id": "t3-tabs",
+                          "type": "block",
+                          "window_drag": true,
+                          "content": {
+                            "mod": "drover-t3-tabs"
+                          }
+                        }
+                      ]
                     },
                     {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "changes"
-                      }
+                      "id": "agents-body",
+                      "type": "row",
+                      "padding": 8,
+                      "gap": 8,
+                      "children": [
+                        {
+                          "id": "main",
+                          "type": "block",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 8,
+                              "radius": 10,
+                              "background": "background",
+                              "lone": true,
+                              "border": {
+                                "width": 1,
+                                "color": "border"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "accent"
+                              },
+                              "header": {
+                                "content": {
+                                  "mod": "pane"
+                                },
+                                "height": 30,
+                                "position": "top",
+                                "reveal": "always"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "panel",
+                          "type": "column",
+                          "hidden": true,
+                          "size": {
+                            "px": 368
+                          },
+                          "min": 280,
+                          "max": 900,
+                          "children": [
+                            {
+                              "id": "panel-head",
+                              "type": "block",
+                              "size": {
+                                "px": 48
+                              },
+                              "content": {
+                                "mod": "drover-tabs",
+                                "props": {
+                                  "part": "panel-tabs"
+                                }
+                              }
+                            },
+                            {
+                              "id": "panel-body",
+                              "type": "stack",
+                              "active": "files",
+                              "children": [
+                                {
+                                  "id": "files",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "files"
+                                  }
+                                },
+                                {
+                                  "id": "changes",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "changes"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
+                },
+                {
+                  "id": "page-work",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-board"
+                  }
+                },
+                {
+                  "id": "page-runs",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-runs"
+                  }
+                },
+                {
+                  "id": "page-sources",
+                  "type": "column",
+                  "children": [
+                    {
+                      "id": "sources-body",
+                      "type": "stack",
+                      "active": "sources-github",
+                      "children": [
+                        {
+                          "id": "sources-github",
+                          "type": "block",
+                          "content": {
+                            "mod": "drover-github",
+                            "props": {
+                              "page": "sources"
+                            }
+                          }
+                        },
+                        {
+                          "id": "sources-jira",
+                          "type": "block",
+                          "content": {
+                            "mod": "drover-jira",
+                            "props": {
+                              "page": "sources"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "page-projects",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-projects"
+                  }
+                },
+                {
+                  "id": "page-wakeups",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-wakeups"
+                  }
+                },
+                {
+                  "id": "page-squads",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-agents"
+                  }
+                },
+                {
+                  "id": "page-artifacts",
+                  "type": "block",
+                  "content": {
+                    "mod": "drover-artifacts"
+                  }
                 }
               ]
             },

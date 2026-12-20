@@ -23,7 +23,7 @@ export const el = () => {
       if (k === "then") return undefined;
       if (k === NODE) return node;
       if (k === "on_mouse_down" || k === "on_mouse_up") {
-        if (rec) return checked(k, (...a) => { node.calls.push(String(k)); node.args[k] = a; return self; });
+        if (rec) return checked(k, (...a) => { node.calls.push(String(k)); node.args[k] = node.args[`${String(k)}:${a[0]}`] = a; return self; });
         return checked(k, () => el());
       }
       if (rec && k === "when") return (c, f) => { if (c) f(self); return self; };

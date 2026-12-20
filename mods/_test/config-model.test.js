@@ -140,3 +140,10 @@ test("mods: General (drover-config) comes first, titled General", () => {
   assert.equal(list[0].mod, "drover-config");
   assert.equal(list[0].title, "General");
 });
+
+test("FP1: Interface is the second section, right after General, and the other sections keep their order", () => {
+  const titles = M.mods({}).map((m) => m.title);
+  assert.deepEqual(titles.slice(0, 2), ["General", "Interface"]);
+  const rest = M.mods({}).map((m) => m.mod).filter((m) => m !== "drover-nav");
+  assert.deepEqual(rest.slice(0, 3), ["drover-config", "drover-agents", "drover-board"], "the other sections keep their order");
+});

@@ -176,8 +176,11 @@ test("plan and prompts: roster, worktree, drover hint", () => {
   assert.match(free, /hc send t3/);
   assert.doesNotMatch(free, /move/);
   const dv = R.plan(cfg, { kind: "agent", id: "drover" }).leader;
-  const bound = R.leaderPrompt(null, dv, [], { ...ctx, reportTo: "t3", project: { id: "P-1", name: "Alpha" } });
+  const bound = R.leaderPrompt(null, dv, [], { ...ctx, reportTo: "t3", project: { id: "P-1", name: "Alpha", queue: true } });
   assert.match(bound, /bound to project Alpha \(P-1\): queue mode\. Follow the soul section Queue mode now\./);
+  const off = R.leaderPrompt(null, dv, [], { ...ctx, reportTo: "t3", project: { id: "P-1", name: "Alpha" } }); // no flag: queue off
+  assert.match(off, /its queue is off\. On your first turn create the Queue wakeup, then run drover wake off <W-id> at once/);
+  assert.doesNotMatch(off, /queue mode\. Follow/);
   assert.doesNotMatch(bound, /say hello|wait for the person/);
   const mine = { agents: [{ id: "claude", name: "Mine", command: "x", version: 3 }], squads: [] };
   const d = R.addDefaults(mine);

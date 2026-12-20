@@ -11,11 +11,12 @@
 ## What the page shows
 
 - **Slot chips** in the title bar: one for each project with a run, for example `Alpha: Slots 2/2 · 1 waiting`.
-- **Needs you** strip on top: one card for each run that is blocked on a dialog (`Needs you`) or stopped with a result to check (`Stopped: check the result`). A card keeps that label even when its task is in Review or Blocked, because the run still needs you. A card has Open room, Task, Copy path and Stop (the buttons wrap on a narrow window); click its title to open its members and click a member to focus its terminal. The strip holds 6 cards; `+N more` shows the rest (the rest also lead the table below).
-- **The table**: every other run on one line (task, title, project, one dot for each member, status, age). A run that is working but parked on a Review or Blocked card reads `waiting (no slot)` and sits last. Hover a row to see its actions. Click a row or a card title to open its members (click a member to focus its terminal), its live line and its actions.
+- **Header**: `N active · M need you`, the slot chips, the Show chip, a search box for ended runs and the Drover sidebar button.
+- **Needs you · N**: one card (420 px) for each run that is blocked on a dialog or stopped with a result to check, even when its task is in Review or Blocked. A card shows `run id · task id`, the title, `squad · leader` and Open room only; Stop, Task and Copy path are in the run's own row. `+N more` shows the cards past the first six.
+- **The table**: Run | Task | Squad | State | Line | Started (`16:47 · 12m`), every run on one line, the Needs you ones too. State is `working`, `asks`, `stopped`, `waiting` (parked on a Review or Blocked card) or `ended`. Hover a row to see its actions; click it to open its members (click a member to focus its terminal), its live line and its actions.
 - **Tags**: `task deleted`, `no leader`, and `remote · <machine>` when the run record names a machine.
 - **Copy path**: the worktree path is not drawn. `Copy path` puts it on the clipboard.
-- **Show ended (N)**: ended runs stay behind this button. Open it to get a search box (title, id, task) and the 30 newest matches. An ended run has Resume squad (or Cancel resume, or Recover and Cancel after a crash) and Forget.
+- **Show chip**: `active + ended today` (default), `active only`, `active + all ended` (the 30 newest). Click it to go to the next one. Ended runs are rows of the table; the search box narrows them (title, id, squad). An ended run has Resume squad (or Cancel resume, or Recover and Cancel after a crash) and Forget in its action bar.
 
 ## Settings
 

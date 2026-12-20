@@ -23,11 +23,11 @@ test("with no hasher on a fresh home nothing is printed and nothing is stamped",
 });
 
 // T-MWO2HFFHWRB Rev 3: the existing drover-*/ loop links the Needs-you mods, and the layout link points at the checkout it ran from (disposable home).
-test("install links drover-needs and drover-switch like every mod, and the layout that holds them", () => {
+test("install links the Needs and T3 mods and the layout that holds them without replacing their local state helpers", () => {
   const { repo, home } = fixture();
   const r = install(repo, home);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  for (const m of ["drover-needs", "drover-switch"]) {
+  for (const m of ["drover-needs", "drover-switch", "drover-t3-tabs", "drover-t3-menu", "drover-t3-inbox"]) {
     assert.equal(readlinkSync(join(home, "mods", m)), join(repo, "mods", m), m);
     assert.match(r.stdout, new RegExp(`ok   ${m}\\n`));
     assert.ok(existsSync(join(home, "mods", m, "main.js")) && existsSync(join(home, "mods", m, "needsnav.js")) && existsSync(join(home, "mods", m, "needs.js")), `${m} carries its shared copies`);
@@ -36,6 +36,13 @@ test("install links drover-needs and drover-switch like every mod, and the layou
   const layout = JSON.parse(readFileSync(join(home, "layouts", "drover.json"), "utf8"));
   assert.match(JSON.stringify(layout), /"mod":"drover-needs"/);
   assert.match(JSON.stringify(layout), /"mod":"drover-switch"/);
+  assert.match(JSON.stringify(layout), /"mod":"drover-t3-tabs"/);
+  assert.match(JSON.stringify(layout), /"mod":"drover-t3-inbox"/);
+  for (const m of ["drover-t3-tabs", "drover-t3-menu", "drover-t3-inbox"]) {
+    assert.equal(rd(mp(repo, m, "store.js")), rd(mp(repo, "_lib", "store.js")));
+    assert.match(rd(mp(repo, m, "t3-state.js")), /drover-t3\.pins/);
+  }
+  assert.equal(rd(mp(repo, "drover-t3-tabs", "space-switch.js")), rd(mp(repo, "drover-t3-menu", "space-switch.js")));
 });
 
 test("B6-2 an edit of a generated copy (query.js in drover-config) is kept even when upstream did not change", () => {

@@ -34,6 +34,7 @@ beforeEach(async () => {
 });
 const { startFromSquads } = await import("../_lib/io.js");
 const tabs = () => calls.filter(([op]) => op === "tab.new").map(([, r]) => r);
+const opened = () => calls.filter(([op]) => op === "tab.new" || op === "space.new").map(([, r]) => r); // a project Drover opens in its own space (#146)
 const folderOf = (r) => r[r.indexOf("--folder") + 1];
 const promptOf = (r) => r[r.indexOf("--task") + 1];
 
@@ -41,15 +42,16 @@ test("drover + project: the run is bound to it and opens in the project's repo",
   const r = await startFromSquads("agent", "drover", "P-REPO");
   assert.equal(r.error, undefined);
   assert.equal(host.state["drover.runs"][0].project, "P-REPO");
-  assert.equal(folderOf(tabs()[0]), "/repos/with");
-  assert.match(promptOf(tabs()[0]), /bound to project with-repo \(P-REPO\)/);
+  assert.equal(calls.find(([op]) => op === "space.new")?.[1][1], "with-repo", "its own space, named after the project");
+  assert.equal(folderOf(opened()[0]), "/repos/with");
+  assert.match(promptOf(opened()[0]), /bound to project with-repo \(P-REPO\)/);
 });
 
 test("drover + project without repo: bound, opens in the focused space's folder, with a hint", async () => {
   const r = await startFromSquads("agent", "drover", "P-NONE");
   assert.equal(r.error, undefined);
   assert.equal(host.state["drover.runs"][0].project, "P-NONE");
-  assert.equal(folderOf(tabs()[0]), "/home/user/acme-store");
+  assert.equal(folderOf(opened()[0]), "/home/user/acme-store");
   assert.ok(host.notified.some((n) => /gallery-wall/.test(n.title + n.body) && /Projects/.test(n.title + n.body)), "hint to set the repo path");
 });
 
@@ -57,7 +59,7 @@ test("no repo and no focused folder: falls back as before (no --folder), still b
   host.focused = { space: "sp1" };
   const r = await startFromSquads("agent", "drover", "P-NONE");
   assert.equal(r.error, undefined);
-  assert.equal(tabs()[0].includes("--folder"), false);
+  assert.equal(opened()[0].includes("--folder"), false);
   assert.equal(host.state["drover.runs"][0].project, "P-NONE");
   assert.ok(host.notified.some((n) => /Projects/.test(n.title + n.body)));
 });

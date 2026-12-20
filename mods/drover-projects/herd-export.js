@@ -306,6 +306,51 @@ function cleanSquad(raw) {
   return { item: { id: idOk ? raw.id : "", name, leader, members }, problems };
 }
 
+// ---- factory input (F2): the same planner, fed by the parsed factory instead of a JSON file.
+// factory = { origin: {url, commit}, agents: [{id, name, command, soul?, version}], squads: [{id, name, leader, members, version}], souls: {name: text, _herd?: text} }
+// (the shape of parseFactory plus the source). Extra instructions are never read from it: the factory has none to import.
+
+const COMMIT = /^[0-9a-f]{7,64}$/;
+const SOUL_KEY = /^(?:_herd|[a-z0-9-]{1,64})$/;
+
+function readFactory(f) {
+  const bad = (m) => ({ error: m });
+  if (!isObj(f)) return bad("The factory data is not valid");
+  const o = f.origin;
+  if (!isObj(o) || !line(o.url, 2000) || typeof o.commit !== "string" || !COMMIT.test(o.commit)) return bad("The factory source is not valid");
+  if (scanSecrets(o.url).length) return bad("The factory source is not valid");
+  if (!Array.isArray(f.agents) || !Array.isArray(f.squads) || !isObj(f.souls)) return bad("The factory data is not valid");
+  const versions = { agent: {}, squad: {} };
+  for (const [kind, list] of [["agent", f.agents], ["squad", f.squads]]) for (const x of list) if (isObj(x) && typeof x.id === "string") versions[kind][x.id] = Number.isInteger(x.version) && x.version > 0 ? x.version : 1;
+  const souls = {};
+  for (const k of Object.keys(f.souls).sort()) souls[k] = f.souls[k];
+  return { origin: { url: o.url, commit: o.commit }, versions, souls };
+}
+
+// The JSON file a factory stands for: allowed fields only, no instructions. The soul hash is the one an export carries (soul text + shared rules).
+export function factoryFile(f) {
+  const souls = isObj(f?.souls) ? f.souls : {};
+  const herd = typeof souls._herd === "string" ? souls._herd : "";
+  const agents = (Array.isArray(f?.agents) ? f.agents : []).map((a) => {
+    const soul = isObj(a) && typeof a.soul === "string" ? a.soul : undefined;
+    const text = soul !== undefined && own(souls, soul) ? souls[soul] : undefined;
+    return { id: a?.id, name: a?.name, ...(soul !== undefined ? { soul } : {}), ...(typeof text === "string" ? { soulHash: soulHash(text, herd) } : {}), command: a?.command, instructions: "" };
+  });
+  const squads = (Array.isArray(f?.squads) ? f.squads : []).map((s) => ({ id: s?.id, name: s?.name, leader: s?.leader, members: s?.members }));
+  return JSON.stringify({ format: FORMAT, version: VERSION, exported: "1970-01-01T00:00:00.000Z", app: "factory", agents, squads });
+}
+
+// The local facts a factory confirm binds: the soul hashes and the text of every local soul.
+const factsOf = (ctx) => (isObj(ctx?.localSoulTexts)
+  ? sha256(stableJson({ souls: isObj(ctx.localSouls) ? ctx.localSouls : {}, texts: Object.fromEntries(Object.keys(ctx.localSoulTexts).map((k) => [k, sha256(String(ctx.localSoulTexts[k]))])) }))
+  : null);
+
+export function factoryPlan(cfg, factory, ctx = {}, choices = {}) {
+  return plan(cfg, factoryFile(factory), { ...ctx, factory }, choices);
+}
+
+const validOrigin = (o) => isObj(o) && line(o.url, 2000) && typeof o.commit === "string" && COMMIT.test(o.commit) && Number.isInteger(o.version) && o.version > 0 && !scanSecrets(o.url).length;
+
 // ---- import: plan
 
 function normChoices(c) {
@@ -313,8 +358,9 @@ function normChoices(c) {
   if (!isObj(c)) return out;
   for (const key of Object.keys(c).sort()) {
     const v = c[key];
-    if (!/^(agent|squad):/.test(key) || !isObj(v)) continue;
+    if (!/^(agent|squad|soul):/.test(key) || !isObj(v)) continue;
     const e = {};
+    if (key.startsWith("soul:")) { if (v.action === "skip") out[key] = { action: "skip" }; continue; } // a soul is added or kept, never overwritten
     if (CHOICES.includes(v.action)) e.action = v.action;
     if (v.ackEnv === true) e.ackEnv = true;
     if (v.ackSoul === true) e.ackSoul = true;
@@ -323,7 +369,7 @@ function normChoices(c) {
   return out;
 }
 
-const tokenOf = (fileDigest, digest, choices) => sha256(`${fileDigest}|${digest}|${stableJson(choices)}`);
+const tokenOf = (fileDigest, digest, choices, facts) => sha256(`${fileDigest}|${digest}|${stableJson(choices)}${facts === undefined ? "" : `|${facts}`}`);
 const basename = (p) => String(p).slice(String(p).lastIndexOf("/") + 1);
 
 // ctx: { localSouls: {name: hash}, envIds: Set of agent ids that have an env file | {error}, supported: 1 }
@@ -338,6 +384,10 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
   const localSouls = isObj(ctx.localSouls) ? ctx.localSouls : {};
   const file = readFile(text, ctx.supported ?? VERSION);
   if (file.errors) return fail(...file.errors);
+  const inc = ctx.factory === undefined ? null : readFactory(ctx.factory);
+  if (inc?.error) return fail(inc.error);
+  if (inc && !isObj(ctx.localSoulTexts)) return fail("Cannot read the local soul files");
+  const localTexts = inc ? ctx.localSoulTexts : {};
 
   const cfgAgentIds = new Set(cfg.agents.map((a) => a.id));
   const usedAgent = new Set([...cfgAgentIds, ...file.agents.filter((a) => isObj(a) && typeof a.id === "string" && ID.test(a.id)).map((a) => a.id)]);
@@ -354,11 +404,36 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
 
   const rows = [];
   const avail = new Map(); // file agent id -> the id a squad should point at, or null when it will not exist
+  const agentRows = new Map(); // file agent id -> its row (a squad lists the clashing ones)
+  const addedSouls = new Set(); // souls this plan writes: an agent may keep them
+  Object.keys(inc?.souls ?? {}).forEach((name, i) => {
+    const text = inc.souls[name];
+    const nameSecret = scanSecrets(name);
+    const ok = SOUL_KEY.test(name) && !nameSecret.length; // a name that looks like a secret is never a key, an id or a name
+    const blocked = [];
+    if (!ok) blocked.push(nameSecret.length ? { code: "secret", field: "id", rule: nameSecret[0] } : problem("bad-id", "id"));
+    if (typeof text !== "string" || text.trim() === "" || text.length > LIMIT.instructions || text.includes("\0")) blocked.push(problem("bad-field", "text"));
+    else for (const rule of scanSecrets(text)) blocked.push({ code: "secret", field: "text", rule });
+    const key = ok ? `soul:${name}` : `soul#${i}`;
+    const base = { key, kind: "soul", id: ok ? name : "", name: ok ? name : "", warnings: [], pendingAck: [] };
+    if (blocked.length) { rows.push({ ...base, name: "", action: "blocked", blocked, item: null }); return; }
+    const c = norm[key] ?? {};
+    const warnings = [];
+    const has = own(localTexts, name) || (name !== "_herd" && own(localSouls, name));
+    const mine = own(localTexts, name) ? localTexts[name] : undefined;
+    let action = "add";
+    if (has) {
+      if (mine === text) action = "skip";
+      else { action = "keep"; warnings.push({ code: "soul-differs", text: `Your ${name} soul differs from the sender's; yours is kept`, field: "text" }); }
+    } else if (c.action === "skip") action = "skip";
+    if (action === "add") addedSouls.add(name);
+    rows.push({ ...base, action, blocked: [], warnings, item: { name, text }, ...(has ? { existing: { text: mine ?? "" } } : {}) });
+  });
 
   file.agents.forEach((raw, i) => {
     const { item, problems } = cleanAgent(raw);
     const blocked = [...problems];
-    if (item && !problems.length) for (const h of agentSecrets(item)) blocked.push({ code: "secret", ...h });
+    if (item && !problems.length) for (const h of [...agentSecrets(item), ...secretsOf([["soul", item.soul]])]) blocked.push({ code: "secret", ...h }); // the soul name is echoed in the row
     // A secret-shaped id is never echoed: the row is keyed by position.
     if (item?.id && scanSecrets(item.id).length) { blocked.push({ code: "secret", field: "id", rule: scanSecrets(item.id)[0] }); item.id = ""; }
     const shownId = item?.id ?? "";
@@ -378,6 +453,8 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
       if (SOUL.test(item.soul) && own(localSouls, item.soul)) {
         const local = localSouls[item.soul];
         if (item.soulHash && typeof local === "string" && HASH.test(local) && local !== item.soulHash) warn("soul-differs", `Your ${item.soul} soul differs from the sender's; the agent will use yours`, "soul");
+      } else if (addedSouls.has(item.soul)) {
+        // the soul text comes with this plan and is written with it
       } else {
         soulDropped = true;
         warn("soul-dropped", `No local soul "${String(item.soul).slice(0, 64)}": the agent imports without a soul and only its instructions apply`, "soul");
@@ -406,12 +483,13 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
         return;
       }
     } else {
-      const same = existing.name === item.name && (existing.soul ?? undefined) === item.soul && existing.command === item.command && (existing.instructions ?? "") === item.instructions;
+      // A factory has no Extra instructions: they are not compared, and a local one is never touched.
+      const same = existing.name === item.name && (existing.soul ?? undefined) === item.soul && existing.command === item.command && (inc || (existing.instructions ?? "") === item.instructions);
       if (same) action = "skip";
       else {
         action = ["copy", "overwrite", "keep"].includes(c.action) ? c.action : "keep";
         if (existing.command !== item.command) warn("command-changed", "The command of an existing agent changes", "command");
-        if ((existing.instructions ?? "") !== item.instructions) warn("instructions-changed", "The instructions of an existing agent change", "instructions");
+        if (!inc && (existing.instructions ?? "") !== item.instructions) warn("instructions-changed", "The instructions of an existing agent change", "instructions");
       }
     }
     if (action === "add" || action === "copy") {
@@ -419,6 +497,8 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
       if (other) warn("name-clash", `Another agent (${shown(other.id)}) has the same name`);
     }
     const out = { ...item };
+    if (inc && action === "overwrite") out.instructions = existing.instructions ?? "";
+    if (inc && WRITES.includes(action)) out.origin = { ...inc.origin, version: inc.versions.agent[item.id] ?? 1 };
     if (action === "copy") {
       const got = copyId(item.id, usedAgent, (cand) => envIds.has(cand));
       if (!got) {
@@ -442,11 +522,13 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
       : action === "add" ? (pendingAck.length ? null : item.id)
       : action === "copy" ? (pendingAck.length ? null : newId)
       : item.id);
-    rows.push({
+    const agentRow = {
       ...base, action, blocked: [], warnings, pendingAck, item: out,
       ...(newId ? { newId } : {}), ...(version ? { version, envNames, hasEnv } : {}),
       ...(existing ? { existing: { name: existing.name, soul: existing.soul, command: existing.command, instructions: existing.instructions ?? "", version: existing.version } } : {}),
-    });
+    };
+    rows.push(agentRow);
+    agentRows.set(item.id, agentRow);
   });
 
   file.squads.forEach((raw, i) => {
@@ -456,6 +538,14 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
     if (item?.id && scanSecrets(item.id).length) { blocked.push({ code: "secret", field: "id", rule: scanSecrets(item.id)[0] }); item.id = ""; }
     const key = item?.id ? `squad:${item.id}` : `squad#${i}`;
     const base = { key, kind: "squad", id: item?.id ?? "", name: item?.name ?? "", warnings: [], pendingAck: [] };
+    // The agents of this squad that clash with a local one: the squad will use the LOCAL command, so the plan shows it.
+    const clashes = [];
+    if (!blocked.length) {
+      for (const ref of new Set([item.leader, ...item.members.map((m) => m.agent)])) {
+        const r = agentRows.get(ref);
+        if (r?.action === "keep" && r.existing && r.item) clashes.push({ agent: ref, localCommand: r.existing.command, incomingCommand: r.item.command });
+      }
+    }
     if (!blocked.length) {
       const resolve = (id) => {
         const hit = avail.has(id) ? avail.get(id) : cfgAgentIds.has(id) ? id : undefined;
@@ -474,6 +564,7 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
     else if (existing.name === item.name && existing.leader === item.leader && stableJson(existing.members) === stableJson(item.members)) action = "skip";
     else action = ["copy", "overwrite", "keep"].includes(c.action) ? c.action : "keep";
     const out = { ...item };
+    if (inc && WRITES.includes(action)) out.origin = { ...inc.origin, version: inc.versions.squad[item.id] ?? 1 };
     if (action === "copy") {
       const got = copyId(item.id, usedSquad, () => false);
       if (!got) { rows.push({ ...base, name: "", action: "blocked", blocked: [{ code: "no-free-id", text: "No free copy id" }], item: null }); return; }
@@ -482,17 +573,21 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
       out.name = suffixName(item.name, got.n);
     }
     if (action === "overwrite") version = (Number.isInteger(existing.version) ? existing.version : 0) + 1;
-    rows.push({ ...base, action, blocked: [], item: out, ...(newId ? { newId } : {}), ...(version ? { version } : {}) });
+    rows.push({ ...base, action, blocked: [], item: out, ...(newId ? { newId } : {}), ...(version ? { version } : {}), ...(clashes.length ? { clashes } : {}) });
   });
 
-  const fileDigest = sha256(text);
+  // A factory confirm binds the source (url, commit, item versions, every soul text) and the local soul facts as well as the file.
+  const facts = inc ? factsOf(ctx) : undefined;
+  const fileDigest = sha256(inc ? `${text}|${stableJson({ origin: inc.origin, versions: inc.versions, souls: Object.fromEntries(Object.keys(inc.souls).map((k) => [k, sha256(String(inc.souls[k]))])) })}` : text);
   const result = {
-    rows, errors: [], digest, fileDigest, choices: norm, ok: true, token: tokenOf(fileDigest, digest, norm),
+    rows, errors: [], digest, fileDigest, choices: norm, ok: true, token: tokenOf(fileDigest, digest, norm, facts),
+    ...(inc ? { facts } : {}),
     warnings: rows.flatMap((r) => r.warnings.map((w) => ({ row: r.key, ...w }))),
   };
   // The bound file travels with the plan in memory only: not enumerable, so it never reaches JSON, a log or a preview.
   // apply recomputes the authoritative plan from it. A plan that was serialized hands the text back through ctx.fileText.
   Object.defineProperty(result, "fileText", { value: text, enumerable: false });
+  if (inc) Object.defineProperty(result, "factory", { value: ctx.factory, enumerable: false });
   return result;
 }
 
@@ -512,26 +607,36 @@ function finalProblem(agents, squads, writtenAgents, writtenSquads) {
 export function apply(cfg, p, ctx = {}) {
   if (!isObj(p) || !Array.isArray(p.rows) || (p.errors && p.errors.length) || typeof p.token !== "string" || !isObj(p.choices)) return { error: "No plan to apply" };
   if (!validCfg(cfg)) return { error: "The destination configuration is not valid" };
-  if (p.token !== tokenOf(p.fileDigest, p.digest, p.choices)) return { error: "The plan does not match its token" };
+  if (p.token !== tokenOf(p.fileDigest, p.digest, p.choices, p.facts)) return { error: "The plan does not match its token" };
   if (digestOf(cfg) !== p.digest) return { stale: true };
+  if (p.facts !== undefined && factsOf(ctx) !== p.facts) return { stale: true }; // a local soul changed since the preview
   const envIds = ctx?.envIds;
   if (!(envIds instanceof Set)) return { error: "Cannot check the agent environment files" };
 
   let agents = cfg.agents.slice();
   let squads = cfg.squads.slice();
-  const applied = [], held = [], writtenAgents = [], writtenSquads = [];
+  const applied = [], held = [], writtenAgents = [], writtenSquads = [], souls = [];
   for (const r of p.rows) {
-    if (!isObj(r) || !ACTIONS.includes(r.action) || !["agent", "squad"].includes(r.kind)) return { error: "The plan has a row it cannot read" };
+    if (!isObj(r) || !ACTIONS.includes(r.action) || !["agent", "squad", "soul"].includes(r.kind)) return { error: "The plan has a row it cannot read" };
     if (!WRITES.includes(r.action)) continue;
     if (!isObj(r.item) || !Array.isArray(r.pendingAck)) return { error: "The plan has a row it cannot read" };
     if (r.pendingAck.length) { held.push(r.key); continue; }
     const it = r.item;
+    if (r.kind === "soul") {
+      // A soul is only ever added: one that exists now (here, or in the data dir) is never replaced.
+      if (r.action !== "add" || !SOUL_KEY.test(String(it.name)) || scanSecrets(String(it.name)).length || typeof it.text !== "string" || !it.text.trim() || scanSecrets(it.text).length) return { error: "The plan has a soul it cannot write" };
+      if (!isObj(ctx.localSoulTexts) || own(ctx.localSoulTexts, it.name)) return { stale: true };
+      souls.push({ name: it.name, text: it.text });
+      applied.push({ key: r.key, action: r.action, id: it.name });
+      continue;
+    }
+    if (it.origin !== undefined && !validOrigin(it.origin)) return { error: "The plan has a source it cannot read" };
     if (r.kind === "agent") {
       const { problems } = cleanAgent(it);
       if (problems.length || agentSecrets(it).length) return { error: `Agent ${shown(String(it.id).slice(0, 64))} is not valid` };
-      if (it.soul && isObj(ctx.localSouls) && !(SOUL.test(it.soul) && own(ctx.localSouls, it.soul))) return { stale: true };
+      if (it.soul && isObj(ctx.localSouls) && !(SOUL.test(it.soul) && own(ctx.localSouls, it.soul)) && !souls.some((x) => x.name === it.soul)) return { stale: true };
       const existing = agents.find((a) => a.id === it.id);
-      const base = { id: it.id, name: it.name, ...(it.soul ? { soul: it.soul } : {}), command: it.command, instructions: it.instructions };
+      const base = { id: it.id, name: it.name, ...(it.soul ? { soul: it.soul } : {}), command: it.command, instructions: it.instructions, ...(it.origin ? { origin: it.origin } : {}) };
       if (r.action === "overwrite") {
         if (!existing) return { error: `No agent ${shown(it.id)} to overwrite` };
         if (envIds.has(it.id) && p.choices[r.key]?.ackEnv !== true) return { error: `Agent ${shown(it.id)} has an environment: acknowledge the overwrite` };
@@ -547,7 +652,7 @@ export function apply(cfg, p, ctx = {}) {
       const { problems } = cleanSquad(it);
       if (problems.length || squadSecrets(it).length) return { error: `Squad ${shown(String(it.id).slice(0, 64))} is not valid` };
       const existing = squads.find((s) => s.id === it.id);
-      const base = { id: it.id, name: it.name, leader: it.leader, members: it.members.map((m) => ({ agent: m.agent, role: m.role })) };
+      const base = { id: it.id, name: it.name, leader: it.leader, members: it.members.map((m) => ({ agent: m.agent, role: m.role })), ...(it.origin ? { origin: it.origin } : {}) };
       if (r.action === "overwrite") {
         if (!existing) return { error: `No squad ${shown(it.id)} to overwrite` };
         squads = squads.map((s) => (s.id === it.id ? { ...base, version: (Number.isInteger(existing.version) ? existing.version : 0) + 1 } : s));
@@ -563,11 +668,15 @@ export function apply(cfg, p, ctx = {}) {
   if (bad) return { error: bad };
   // Never trust the plan object: rebuild the plan from the bound file, the current config, the current facts and the
   // reviewed choices, and apply only if the rows we just acted on are exactly those.
-  const fileText = typeof p.fileText === "string" ? p.fileText : ctx.fileText;
+  // A source supplied at confirm that is not the bound one is a source change: stale, never rebuilt from the old in-memory source.
+  if (p.factory !== undefined && ctx.factory !== undefined && stableJson(p.factory) !== stableJson(ctx.factory)) return { stale: true };
+  const factory = p.factory ?? ctx.factory;
+  const fileText = factory !== undefined ? factoryFile(factory) : typeof p.fileText === "string" ? p.fileText : ctx.fileText;
   if (typeof fileText !== "string") return { error: "The plan has no file bound to it" };
-  const auth = plan(cfg, fileText, ctx, p.choices);
+  if (p.facts !== undefined && factory === undefined) return { error: "The plan has no factory bound to it" };
+  const auth = plan(cfg, fileText, factory !== undefined ? { ...ctx, factory } : ctx, p.choices);
   if (!auth.ok || auth.token !== p.token || stableJson(auth.rows) !== stableJson(p.rows)) return { error: "The plan does not match the file, the configuration and the choices it was made from" };
-  return { config: { ...cfg, agents, squads }, applied, held };
+  return { config: { ...cfg, agents, squads }, applied, held, souls };
 }
 
 // ---- shared by the inbox consumer and the headless export script (T-MWJHXZ6Q72Q)

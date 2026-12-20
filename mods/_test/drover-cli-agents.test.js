@@ -319,3 +319,76 @@ test("no node: the export through the mod says the headless route was skipped (s
   const ok = await cli(["agents", "export", "--agent", "scout"], { DROVER_AGENTS_WAIT: "1" });
   assert.doesNotMatch(ok.stderr, /note:/);
 });
+
+// ---- F2 (T-MXTQGXPHJT9): the CLI JSON path and the factory importer are one planner
+
+test("import: the CLI plan rows equal the factory plan rows for the same data; no soul row, no origin, no soul file written", async () => {
+  startConsumer();
+  const souls = { scout: HE.soulHash("scout", "_herd"), wrangler: HE.soulHash("wrangler", "_herd") };
+  const agents = [{ id: "fresh", name: "FRESH", command: SONNET, instructions: "" }, { id: "wrangler", name: "WRANGLER", soul: "wrangler", soulHash: souls.wrangler, command: "claude --model other", instructions: "" }];
+  const squads = [{ id: "crew", name: "crew", leader: "fresh", members: [{ agent: "wrangler", role: "W" }] }];
+  const text = JSON.stringify({ format: HE.FORMAT, version: 1, exported: "2026-11-16T00:00:00.000Z", app: "t", agents, squads });
+  const d = await cli(["agents", "import", put(text)]);
+  assert.equal(d.code, 0, d.stderr + d.stdout);
+  const factory = { origin: { url: "https://github.com/acme/factory", commit: "a".repeat(40) }, agents: agents.map((a) => ({ ...a, role: "r", version: 1 })), squads: squads.map((s) => ({ ...s, version: 1 })), souls: { wrangler: "wrangler", _herd: "_herd" } };
+  const ctx = { localSouls: souls, localSoulTexts: { scout: "scout", wrangler: "wrangler", _herd: "_herd" }, envIds: new Set(), supported: 1 };
+  const fp = HE.factoryPlan(base(), factory, ctx, {});
+  assert.equal(fp.ok, true, JSON.stringify(fp.errors));
+  const want = fp.rows.filter((r) => r.kind !== "soul").map((r) => `${r.action} ${r.kind} ${r.id}`);
+  const got = d.stdout.split("\n").filter((l) => /^(add|skip|keep|copy|overwrite|blocked) (agent|squad) /.test(l));
+  assert.deepEqual(got, want);
+  assert.ok(!/soul /.test(got.join("\n")));
+  const c = await cli(["agents", "import", put(text), "--confirm", tokenOf(d.stdout)]);
+  assert.equal(c.code, 0, c.stderr + c.stdout);
+  assert.ok(host.state[CFG].agents.every((a) => a.origin === undefined));
+  assert.deepEqual(readdirSync(join(home, "mods/drover-agents/souls")).sort(), ["_herd.md", "scout.md", "wrangler.md"]);
+});
+
+test("import: a command in the file is data; dry run and confirm never run it (sentinel)", async () => {
+  startConsumer();
+  const sentinel = join(work, "sentinel-ran");
+  const t = JSON.stringify({ format: HE.FORMAT, version: 1, exported: "2026-11-16T00:00:00.000Z", app: "t", agents: [{ id: "boom", name: "BOOM", command: `touch ${sentinel}`, instructions: "" }], squads: [] });
+  const f = put(t);
+  const d = await cli(["agents", "import", f]);
+  assert.match(d.stdout, /add agent boom/);
+  assert.equal(existsSync(sentinel), false);
+  const c = await cli(["agents", "import", f, "--confirm", tokenOf(d.stdout)]);
+  assert.equal(c.code, 0, c.stderr + c.stdout);
+  assert.equal(host.state[CFG].agents.find((a) => a.id === "boom").command, `touch ${sentinel}`);
+  assert.equal(existsSync(sentinel), false);
+});
+
+// ---- F4 (T-MXTQGYNSN5X): drover agents export --factory <dir>
+test("export --factory writes the saved herd as a factory folder the importer parses; the soul texts come from the home souls", async () => {
+  withShared();
+  const dir = join(work, "fx");
+  const r = await cli(["agents", "export", "--factory", dir], { DROVER_AGENTS_WAIT: "1" });
+  assert.equal(r.code, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /^ok: wrote 2 agents, 1 squads/);
+  assert.deepEqual(readdirSync(dir).sort(), ["agents", "factory.md", "squads"]);
+  assert.match(readFileSync(join(dir, "agents/scout.md"), "utf8"), /^---\nschema_version: 1\nid: "scout"[\s\S]*\n---\nscout$/);
+  assert.equal(readFileSync(join(dir, "agents/_herd.md"), "utf8"), "_herd");
+  assert.deepEqual(readdirSync(inbox), [], "a local file write: nothing was sent to the inbox");
+});
+
+test("export --factory: another folder is refused untouched; --out and filters are refused; a secret blocks it", async () => {
+  withShared();
+  const dir = join(work, "foreign");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "keep.txt"), "mine");
+  let r = await cli(["agents", "export", "--factory", dir], { DROVER_AGENTS_WAIT: "1" });
+  assert.notEqual(r.code, 0);
+  assert.deepEqual(readdirSync(dir), ["keep.txt"]);
+  r = await cli(["agents", "export", "--factory", join(work, "x"), "--agent", "scout"], { DROVER_AGENTS_WAIT: "1" });
+  assert.notEqual(r.code, 0);
+  assert.equal(existsSync(join(work, "x")), false);
+  const leaky = base();
+  leaky.agents[0].command += ` --token ${"gh" + "p_"}A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8`;
+  writeFileSync(join(home, "shared.json"), JSON.stringify({ "drover.agents": leaky }));
+  r = await cli(["agents", "export", "--factory", join(work, "y")], { DROVER_AGENTS_WAIT: "1" });
+  assert.notEqual(r.code, 0);
+  assert.equal(existsSync(join(work, "y")), false);
+  assert.ok(!r.stdout.includes("A1b2C3d4"), "the value is never printed");
+  r = await cli(["agents", "export", "--factory", join(work, "z")], NO_NODE);
+  assert.notEqual(r.code, 0, "node only: no mod fallback");
+});

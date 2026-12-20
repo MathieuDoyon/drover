@@ -234,7 +234,9 @@ sync_managed() {
 }
 # Refresh the generated copies first (byte-equal copies of _lib).
 # The list of shared files is _lib/copies.txt (the self-contained test reads it too).
+# This includes the T3 mods: their local state helpers are t3-state.js, not the managed store.js.
 [ ! -f drover-github/query.js ] || sync_managed drover-github/query.js drover-config/query.js drover-github/query.js # the dialog checks the default query with the GitHub parser
+[ ! -f drover-t3-menu/space-switch.js ] || sync_managed drover-t3-menu/space-switch.js drover-t3-tabs/space-switch.js drover-t3-menu/space-switch.js
 for mod in drover-*/; do
   mod="${mod%/}"
   while IFS= read -r f; do [ -n "$f" ] && sync_managed "_lib/$f" "$mod/$f" "_lib/$f"; done < _lib/copies.txt
@@ -324,7 +326,7 @@ for mod in drover-*/; do
   chk_start "$mod" "$target"
 done
 chk_finish
-# The drover layout (main + capsule tabs + Tasks column). Switch: herdr-app do layout.switch '{"name":"drover"}'
+# The drover layout (Agents header with capsule/T3 tabs, plus the Drover column). Switch: herdr-app do layout.switch '{"name":"drover"}'
 target="$home/layouts/drover.json"
 if [ -e "$target" ] && [ ! -L "$target" ]; then echo "skip layout: $target is not a symlink" >&2
 else ensure_link "layouts/drover.json" "$target" "$PWD/_layouts/drover.json" && echo "ok   layout drover" || true; fi

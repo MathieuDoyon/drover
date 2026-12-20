@@ -47,10 +47,10 @@ test("Runs: a waiting run reads 'waiting (no slot)'; the project slot line is la
   const v = mk(Runs);
   v.open.add("R1"); // a table row shows its actions (Stop) once expanded
   const { root, texts } = await ready(v, (o) => o.ids.includes("list"));
-  assert.equal(texts.filter((x) => x === "waiting (no slot)").length, 2);
+  assert.equal(texts.filter((x) => x === "● waiting").length, 2);
   assert.ok(texts.includes("Alpha: Slots 2/2 · 2 waiting"), texts.filter((x) => /Slots/.test(x)).join("|"));
   assert.ok(nodeOf(root, "stop-R1"), "a waiting run is still alive: it can be stopped");
-  assert.equal(texts.filter((x) => x === "Working" || x === "Stopped: check the result").length, 2, "the active runs keep their terminal-derived label");
+  assert.equal(texts.filter((x) => x === "● working").length, 2, "the active runs keep their terminal-derived state");
 });
 
 test("Runs: a stopped or blocked run keeps its label in a Review or Blocked card (it still needs the person); only a working one reads waiting", async () => {
@@ -58,7 +58,7 @@ test("Runs: a stopped or blocked run keeps its label in a Review or Blocked card
   host.terminals = host.terminals.map((x) => ({ ...x, status: x.address === "t1" ? "blocked" : x.address === "t3" ? "working" : "idle" }));
   const v = mk(Runs);
   const { texts } = await ready(v, (o) => o.ids.includes("list"));
-  assert.deepEqual(["Needs you", "Stopped: check the result", "waiting (no slot)"].map((l) => texts.filter((x) => x === l).length), [2, 2, 1], "Needs you: the card badge and the strip heading");
+  assert.deepEqual(["● asks", "● stopped", "● waiting"].map((l) => texts.filter((x) => x === l).length), [1, 2, 1], "asks and stopped keep their state on a Review card; only the working run reads waiting");
 });
 
 test("Runs: no run, no slot line", async () => {

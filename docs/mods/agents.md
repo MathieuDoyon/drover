@@ -8,6 +8,10 @@
 
 `herdr-app do tab.new --name Squads --mod drover-agents`, or left nav → `Squads` (the bottom item, above Settings).
 
+## What the page shows
+
+A header (`Squads`, a `Squads · N | Agents · M` switch, `+ New squad` or `+ New agent` for the tab you are on, the Drover sidebar button) and a table. Squads: Squad | Leader | Members | Team (the names), with the version and `▶ Start` on each row. Agents: Agent | Command (soul, instructions, env count), with the version and `▶ Start`. Click a row to edit it. Above the table: where `▶ Start` opens (Space folder or a project), Add default herd, Export and Import. Not built yet: the factory bar and the Source and Status columns (they come with the factory cards).
+
 ## Settings
 
 Change them in Drover Config (see [Configuration](../configuration.md)).

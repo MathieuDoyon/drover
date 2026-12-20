@@ -8,6 +8,10 @@
 
 `herdr-app do tab.new --name Wakeups --mod drover-wakeups`, or left nav → `Wakeups`.
 
+## What the page shows
+
+A header (`N on · M off · next in K min`, the Show chip, `+ New wakeup`, the Drover sidebar button) and a table: Id | Message | Target | Schedule | Next | Last | On. The On switch pauses or resumes a scheduled wakeup (Tab reaches it, Enter or Space toggles). Next reads `in 8 min`, a clock time, `tomorrow 09:00`, `paused` or `—`. Last reads `ok`, `expired`, `failed`, `cancelled` or `—`. The Show chip goes `on + off` (waiting or sending) → `ended` → `all`. Each row also keeps Edit and ✕ (Forget when ended), the Agent/You chip and the failure reason.
+
 ## Settings
 
 Change them in Drover Config (see [Configuration](../configuration.md)).
