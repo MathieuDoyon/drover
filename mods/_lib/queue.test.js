@@ -8,6 +8,7 @@ import { droverOf, activeFor, waitingFor, slotSnapshot, slotsOf, startGuard, pro
 const fresh = addProject(addProject([], { name: "A", repos: "/a" }, 1).projects, { name: "B", repos: "/b" }, 2).projects;
 const projects = fresh.map((p) => setQueue(fresh, p.id, true).projects.find((x) => x.id === p.id));
 const [A, B] = projects;
+const SQ = ["stray", "scouting", "cattle-drive"].map((id) => ({ id }));
 const card = (title, fields = {}) => ({ title, column: "todo", project: A.id, ...fields });
 const seed = (...cards) => cards.reduce((tasks, c, i) => add(tasks, c, 1000 + i).tasks, []);
 const idOf = (tasks, title) => tasks.find((t) => t.title === title).id;
@@ -42,26 +43,28 @@ test("queue: board order (drag order) beats priority; empty queue is empty", () 
   assert.deepEqual(queue([], A.id, projects), { picks: [], skips: [] });
 });
 
-test("squadFor: bug/fix -> stray, spike/scope or empty desc -> scouting, else cattle-drive", () => {
+test("squadFor: a tag heuristic only names a squad that exists; a missing or unknown id is none", () => {
   const t = (tags, desc = "d") => ({ tags, desc });
-  assert.equal(squadFor(t(["bug"])), "stray");
-  assert.equal(squadFor(t(["fix"])), "stray");
-  assert.equal(squadFor(t(["spike"])), "scouting");
-  assert.equal(squadFor(t(["scope"])), "scouting");
-  assert.equal(squadFor(t([], "")), "scouting");
-  assert.equal(squadFor(t(["feat"])), "cattle-drive");
+  assert.equal(squadFor(t(["bug"]), SQ), "stray");
+  assert.equal(squadFor(t(["fix"]), SQ), "stray");
+  assert.equal(squadFor(t(["spike"]), SQ), "scouting");
+  assert.equal(squadFor(t(["scope"]), SQ), "scouting");
+  assert.equal(squadFor(t([], ""), SQ), "scouting");
+  assert.equal(squadFor(t(["feat"]), SQ), "cattle-drive");
+  assert.equal(squadFor(t(["bug"]), SQ.filter((s) => s.id !== "stray")), "none");
+  assert.equal(squadFor(t(["feat"]), []), "none");
 });
 
 test("nextReport: slot count, one line per card up to the slots; none at 0 slots", () => {
   const tasks = seed(card("one"), card("two"), card("three"), card("loose", { project: null }));
-  const r2 = nextReport(tasks, projects, A.id, 2).split("\n");
+  const r2 = nextReport(tasks, projects, A.id, 2, 0, SQ).split("\n");
   assert.equal(r2[0], "ok: 2 slots");
   assert.match(r2[1], /^T-\S+ P2 squad=scouting one$/); // empty desc
   assert.match(r2[2], /^T-\S+ P2 squad=scouting two$/);
   assert.ok(!r2.some((l) => l.includes("three")));
   assert.ok(r2.some((l) => /^skip T-\S+ no project/.test(l)));
-  assert.equal(nextReport(tasks, projects, A.id, 0), "ok: 0 slots");
-  assert.equal(nextReport([], projects, A.id, 2), "ok: 2 slots");
+  assert.equal(nextReport(tasks, projects, A.id, 0, 0, SQ), "ok: 0 slots");
+  assert.equal(nextReport([], projects, A.id, 2, 0, SQ), "ok: 2 slots");
 });
 
 test("droverOf: newest live run with agent drover for that project", () => {
@@ -328,7 +331,7 @@ test("a card moves back to In progress with the slots full: the move is accepted
   assert.deepEqual({ active: s.active, waiting: s.waiting, free: s.free }, { active: 3, waiting: 0, free: 0 });
   assert.equal(activeFor(runs, after, A.id, new Map(), ALIVE), 3);
   assert.match(startGuard(ctx(after, runs, { alive: ALIVE }), { task: x[0].id, from: "t81" }).error, /no free slot/);
-  assert.equal(nextReport(after, projects, A.id, s.free, s.waiting), "ok: 0 slots");
+  assert.equal(nextReport(after, projects, A.id, s.free, s.waiting, SQ), "ok: 0 slots");
 });
 
 test("no run is killed: activeFor, startGuard, nextReport and markEnded leave runs and the alive set untouched", () => {
@@ -339,7 +342,7 @@ test("no run is killed: activeFor, startGuard, nextReport and markEnded leave ru
   const alive = new Set(ALIVE), live = new Map([["t1", "working"]]);
   activeFor(f.runs, tasks, A.id, live, alive); waitingFor(f.runs, tasks, A.id, live, alive); slotSnapshot(f.runs, tasks, live, alive, 2);
   startGuard(ctx(tasks, f.runs, { alive }), { task: x[0].id, from: "t81" });
-  nextReport(tasks, projects, A.id, 1, 1);
+  nextReport(tasks, projects, A.id, 1, 1, SQ);
   assert.equal(JSON.stringify({ r: f.runs, t: tasks }), before);
   assert.deepEqual([...alive].sort(), [...ALIVE].sort());
   // the parked run (card in Review, terminals alive) stays open: markEnded changes nothing
@@ -349,12 +352,12 @@ test("no run is killed: activeFor, startGuard, nextReport and markEnded leave ru
 
 test("nextReport: the waiting count is shown after the slots, also at 0 slots; absent when 0", () => {
   const tasks = seed(card("a1"));
-  assert.equal(nextReport(tasks, projects, A.id, 0, 2), "ok: 0 slots \u00b7 2 waiting");
-  assert.equal(nextReport(tasks, projects, A.id, 0, 0), "ok: 0 slots");
-  const r = nextReport(tasks, projects, A.id, 1, 3).split("\n");
+  assert.equal(nextReport(tasks, projects, A.id, 0, 2, SQ), "ok: 0 slots \u00b7 2 waiting");
+  assert.equal(nextReport(tasks, projects, A.id, 0, 0, SQ), "ok: 0 slots");
+  const r = nextReport(tasks, projects, A.id, 1, 3, SQ).split("\n");
   assert.equal(r[0], "ok: 1 slots \u00b7 3 waiting");
   assert.match(r[1], /a1/);
-  assert.equal(nextReport([], projects, A.id, 2, 0), "ok: 2 slots");
+  assert.equal(nextReport([], projects, A.id, 2, 0, SQ), "ok: 2 slots");
 });
 
 // T-MWV45TGVB9L: a finished run's agent must not keep a card out of the queue; a live parked agent must keep its card.
@@ -364,7 +367,7 @@ test("queue: a card in Blocked with a dead agent, moved to Ready, is listed by d
   const tasks = staffed(seed(card("stuck", { column: "blocked" })), { agent: "t25s", run: "R-1", claimedAt: 5 });
   const id = idOf(tasks, "stuck");
   const moved = applyCommand(tasks, { op: "move", id, column: "ready" }, 2000, { alive: SNAPSHOT }).tasks;
-  assert.match(nextReport(moved, projects, A.id, 1), new RegExp(`${id} .* stuck`));
+  assert.match(nextReport(moved, projects, A.id, 1, 0, SQ), new RegExp(`${id} .* stuck`));
   assert.deepEqual(moved.find((t) => t.id === id).agent ?? null, null);
 });
 
@@ -403,7 +406,7 @@ test("freeEndedRuns: a parked card of an ended run is freed and queued; a live, 
   assert.equal(freeEndedRuns(tasks, runs, new Set()), tasks); // no snapshot: nothing freed
   assert.equal(freeEndedRuns(out, runs, new Set(["t9", "t1"])), out); // idempotent
   const moved = applyCommand(out, { op: "move", id: out[0].id, column: "ready" }, 2000).tasks;
-  assert.match(nextReport(moved, projects, A.id, 1), /a$/m);
+  assert.match(nextReport(moved, projects, A.id, 1, 0, SQ), /a$/m);
 });
 
 // ---- queue is off by default (T-MXTFCEUIAJX) ----
@@ -429,8 +432,8 @@ test("queue switch: setQueue turns it on and off, keeps the other fields, and re
 
 test("queue switch: drover next works by hand with the queue off, and lists the Ready cards", () => {
   const tasks = seed(card("one"));
-  assert.match(nextReport(tasks, fresh, A.id, 2), /^T-\S+ P2 squad=scouting one$/m);
-  assert.match(nextReport(tasks, projects, A.id, 2), /^T-\S+ P2 squad=scouting one$/m);
+  assert.match(nextReport(tasks, fresh, A.id, 2, 0, SQ), /^T-\S+ P2 squad=scouting one$/m);
+  assert.match(nextReport(tasks, projects, A.id, 2, 0, SQ), /^T-\S+ P2 squad=scouting one$/m);
 });
 
 test("queue switch: a bound Drover with the queue off may start a Ready card (queue off never blocks a start)", () => {

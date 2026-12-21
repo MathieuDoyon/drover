@@ -1,7 +1,7 @@
-// Headless `drover agents export`: reads <home>/shared.json and the soul files (read-only; a missing saved herd means the default herd, as in the mods) and runs the SAME core as the mods
+// Headless `drover agents export`: reads <home>/shared.json and the soul files (read-only; a missing or malformed saved herd is an error) and runs the SAME core as the mods
 // (../herd-export.js). It never opens an environment file (agents/*.json) and never writes. The shell script is only a transport.
 // Usage: node drover-export.mjs --home <dir> [--agent <id>]... [--squad <id>]...
-//        node drover-export.mjs --home <dir> --factory <dir> [--defaults] [--souls <dir>]   (F4: writes a factory folder, the only write of this script)
+//        node drover-export.mjs --home <dir> --factory <dir> [--souls <dir>]   (F4: writes a factory folder, the only write of this script)
 // Output (stdout): "ok: exported …" header lines, "---", then the file; or a line starting "error:" and exit 1.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync, rmdirSync, renameSync, lstatSync } from "node:fs";
 import { dirname, resolve, basename } from "node:path";
@@ -9,33 +9,32 @@ import { homedir } from "node:os";
 
 const fail = (msg, code = 1) => { process.stdout.write(`${msg}\n`); process.exit(code); };
 const args = process.argv.slice(2);
-let home = "", factory = "", soulsDir = "", defaults = false;
+let home = "", factory = "", soulsDir = "";
 const agents = [], squads = [];
 for (let i = 0; i < args.length;) {
   const k = args[i];
-  if (k === "--defaults") { defaults = true; i += 1; continue; }
   const v = args[i + 1];
   i += 2;
   if (typeof v !== "string") fail("error: bad arguments");
   if (k === "--home") home = v; else if (k === "--agent") agents.push(v); else if (k === "--squad") squads.push(v);
   else if (k === "--factory") factory = v; else if (k === "--souls") soulsDir = v; else fail("error: bad arguments");
 }
-if (defaults && !factory) fail("error: --defaults is only for --factory");
 if (soulsDir && !factory) fail("error: --souls is only for --factory");
 if (factory && (agents.length || squads.length)) fail("error: --factory exports the whole herd; drop --agent and --squad");
 if (!home) fail("error: --home is required");
 
-// The core is plain ESM with two small imports (runs.js, store.js chain), none of them Herdr-only. A Node that cannot load it (too old to
+// The core is plain ESM with its small imports, none of them Herdr-only. A Node that cannot load it (too old to
 // run a .js file as ESM) exits 3, and the shell falls back to an open Drover mod.
-let HE, RUNS;
-try { HE = await import("../herd-export.js"); RUNS = await import("../runs.js"); } catch { fail("error: this node cannot load the export core", 3); }
+let HE;
+try { HE = await import("../herd-export.js"); } catch { fail("error: this node cannot load the export core", 3); }
 
-// Same rule as the mods (loadConfig): no saved herd (no file, no key, a malformed value) exports the shipped defaults, from the same runs.js.
-// A shared.json that exists but cannot be read or parsed is an error: defaults must not stand in for a damaged board.
+// No saved herd is never replaced by a built-in or source-tree substitute: the export is of the person's saved herd only.
 let raw;
-if (!defaults) try { raw = JSON.parse(readFileSync(`${home}/shared.json`, "utf8"))["drover.agents"]; }
+try { raw = JSON.parse(readFileSync(`${home}/shared.json`, "utf8"))["drover.agents"]; }
 catch (e) { if (e?.code !== "ENOENT") fail("error: cannot read shared.json"); }
-const cfg = RUNS.config(raw);
+const valid = raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray(raw.agents) && Array.isArray(raw.squads);
+if (!valid) fail(raw == null ? "error: no saved herd; create or import agents first" : "error: the saved herd is malformed; nothing was exported");
+const cfg = raw;
 
 if (factory) await writeFactory();
 
@@ -62,11 +61,11 @@ process.stdout.write([...sum.header, "---", sum.file].join("\n") + "\n");
 async function writeFactory() {
   let FX;
   try { FX = await import("../factory-export.js"); } catch { fail("error: this node cannot load the export core", 3); }
-  const dir = soulsDir || `${home}/mods/drover-agents/souls`;
   const souls = {};
+  const dir = soulsDir || `${home}/mods/drover-agents/souls`;
   try { for (const f of readdirSync(dir)) { const m = /^(_herd|[a-z0-9-]{1,64})\.md$/.exec(f); if (m) souls[m[1]] = readFileSync(`${dir}/${f}`, "utf8"); } }
   catch { fail("error: cannot read the soul files"); }
-  const r = FX.factoryTree(cfg, { souls, home: homedir(), name: "Drover starter herd", description: "The built-in herd of Drover: its agents, squads and souls." });
+  const r = FX.factoryTree(cfg, { souls, home: homedir(), name: "Drover starter herd", description: "A starter herd for Drover: its agents, squads and souls, imported only after review." });
   if (!r.ok) fail(["error: the factory export was refused:", ...r.errors.map((e) => `  ${e.path} · ${e.rule}`)].join("\n"));
   // The target is a new or empty real folder, or an exact earlier export: factory.md plus agents/ and squads/ holding only regular .md files, and nothing
   // else, all real (no link anywhere). Anything else is refused before a byte is touched. The new tree is written beside it and swapped in by rename,

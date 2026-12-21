@@ -247,7 +247,11 @@ export function createFactoryFetch(deps) {
   const alive = (ctl) => { if (ctl.dead) throw new Fail("timeout"); };
   const track = async (ctl, p) => { ctl.active.add(p); try { return await p; } finally { ctl.active.delete(p); alive(ctl); } };
   // Every filesystem await of a run goes through here: it is refused once the deadline passed, tracked while in flight, and fenced again when it returns.
-  const fenced = (ctl) => Object.fromEntries(["readFile", "readdir", "mkdir", "writeFile", "rename", "rm", "lstat"].map((k) => [k, (...a) => { alive(ctl); return track(ctl, Promise.resolve(fs[k](...a))); }]));
+  const fenced = (ctl) => {
+    const keys = ["readFile", "readdir", "mkdir", "writeFile", "rename", "rm", "lstat"];
+    if (typeof fs.measure === "function") keys.push("measure"); // optional bounded measurement of a whole tree (the runtime bridge); fs doubles without it use the walker below
+    return Object.fromEntries(keys.map((k) => [k, (...a) => { alive(ctl); return track(ctl, Promise.resolve(fs[k](...a))); }]));
+  };
 
   // R3: resolve the pinned host now, refuse any blocked address, and give git the vetted address (curl's resolve override), so the connection
   // goes where this check looked. The window between this lookup and the connection is closed by that override; what remains is an
@@ -372,6 +376,11 @@ export function createFactoryFetch(deps) {
 
   // Size of a staging tree (bytes and entries), refused over the caps. Called between git calls.
   const stagingCheck = async (F, dir, maxBytes = lim.stagingBytes, maxEntries = lim.stagingEntries, filesOnly = false) => {
+    if (typeof F.measure === "function") {
+      const m = await F.measure(dir, { filesOnly });
+      if ((m?.entries ?? 0) > maxEntries || (m?.bytes ?? 0) > maxBytes) throw new Fail("limit");
+      return;
+    }
     let bytes = 0; let n = 0;
     const walk = async (d) => {
       for (const e of await F.readdir(d, { withFileTypes: true }).catch((err) => { if (err?.code === "ENOENT") return []; throw err; })) {

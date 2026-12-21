@@ -32,46 +32,131 @@ const frac32 = (x) => Math.floor((x - Math.floor(x)) * 4294967296) >>> 0;
 const K = PRIMES.map((p) => frac32(Math.cbrt(p)));
 const H0 = PRIMES.slice(0, 8).map((p) => frac32(Math.sqrt(p)));
 
-function utf8(str) {
+function utf8Slice(str, start, end) {
   const out = [];
-  for (let i = 0; i < str.length; i++) {
+  let n = 0;
+  for (let i = start; i < end; i++) {
     let c = str.charCodeAt(i);
-    if (c >= 0xd800 && c < 0xdc00 && i + 1 < str.length && (str.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { c = 0x10000 + ((c - 0xd800) << 10) + (str.charCodeAt(++i) - 0xdc00); }
+    if (c >= 0xd800 && c < 0xdc00 && i + 1 < end && (str.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { c = 0x10000 + ((c - 0xd800) << 10) + (str.charCodeAt(++i) - 0xdc00); }
     else if (c >= 0xd800 && c < 0xe000) c = 0xfffd; // a lone surrogate, as TextEncoder does
-    if (c < 0x80) out.push(c);
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    if (c < 0x80) out[n++] = c;
+    else if (c < 0x800) { out[n++] = 0xc0 | (c >> 6); out[n++] = 0x80 | (c & 63); }
+    else if (c < 0x10000) { out[n++] = 0xe0 | (c >> 12); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
+    else { out[n++] = 0xf0 | (c >> 18); out[n++] = 0x80 | ((c >> 12) & 63); out[n++] = 0x80 | ((c >> 6) & 63); out[n++] = 0x80 | (c & 63); }
   }
   return out;
 }
 
-export function sha256(text) {
-  const b = utf8(String(text));
-  const bits = b.length * 8;
-  b.push(0x80);
-  while (b.length % 64 !== 56) b.push(0);
-  const hi = Math.floor(bits / 4294967296), lo = bits >>> 0;
-  for (const w of [hi, lo]) b.push((w >>> 24) & 255, (w >>> 16) & 255, (w >>> 8) & 255, w & 255);
-  const h = H0.slice();
+function compressBlock(h, b, at) {
   const w = new Array(64);
   const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-  for (let i = 0; i < b.length; i += 64) {
-    for (let t = 0; t < 16; t++) w[t] = ((b[i + 4 * t] << 24) | (b[i + 4 * t + 1] << 16) | (b[i + 4 * t + 2] << 8) | b[i + 4 * t + 3]) | 0;
-    for (let t = 16; t < 64; t++) {
-      const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
-      const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
-      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
-    }
-    let [a, bb, c, d, e, f, g, hh] = h;
-    for (let t = 0; t < 64; t++) {
-      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + w[t]) | 0;
-      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
-      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
-    }
-    [a, bb, c, d, e, f, g, hh].forEach((v, n) => { h[n] = (h[n] + v) | 0; });
+  for (let t = 0; t < 16; t++) w[t] = ((b[at + 4 * t] << 24) | (b[at + 4 * t + 1] << 16) | (b[at + 4 * t + 2] << 8) | b[at + 4 * t + 3]) | 0;
+  for (let t = 16; t < 64; t++) {
+    const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+    const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+    w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
   }
-  return h.map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("");
+  let [a, bb, c, d, e, f, g, hh] = h;
+  for (let t = 0; t < 64; t++) {
+    const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t] + w[t]) | 0;
+    const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+    hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+  }
+  h[0] = (h[0] + a) | 0; h[1] = (h[1] + bb) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
+  h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;
+}
+
+const hexHash = (h) => h.map((v) => (v >>> 0).toString(16).padStart(8, "0")).join("");
+const compressBytes = (h, b) => { for (let at = 0; at + 64 <= b.length; at += 64) compressBlock(h, b, at); };
+const takeBlock = (pending, h) => {
+  while (pending.length >= 64) {
+    compressBlock(h, pending, 0);
+    pending.splice(0, 64);
+  }
+};
+const finishHash = (pending, bytes, h) => {
+  let padded = bytes;
+  const add = (v) => { pending.push(v); padded++; takeBlock(pending, h); };
+  add(0x80);
+  while (padded % 64 !== 56) add(0);
+  const bits = bytes * 8;
+  const hi = Math.floor(bits / 4294967296), lo = bits >>> 0;
+  for (const w of [hi, lo]) for (const v of [(w >>> 24) & 255, (w >>> 16) & 255, (w >>> 8) & 255, w & 255]) add(v);
+  return hexHash(h);
+};
+
+// Content-keyed memoization is safe here because the inputs are immutable strings. It is bounded so a long-running
+// panel cannot grow it without limit; eviction only costs a recompute. The probe is a test seam (never used by UI code).
+const HASH_CACHE_LIMIT = 1024;
+const hashCache = new Map();
+let hashProbe = null;
+export function setHashProbe(fn) { hashProbe = typeof fn === "function" ? fn : null; }
+const probeHash = (e) => { if (hashProbe) hashProbe(e); };
+const cacheHit = (input, kind) => {
+  if (!hashCache.has(input)) return undefined;
+  const out = hashCache.get(input);
+  probeHash({ kind, bytes: input.length, hit: true, input });
+  return out;
+};
+const cachePut = (input, out) => {
+  hashCache.delete(input);
+  hashCache.set(input, out);
+  while (hashCache.size > HASH_CACHE_LIMIT) hashCache.delete(hashCache.keys().next().value);
+  return out;
+};
+
+const sha256Input = (input, store) => {
+  const hit = cacheHit(input, "sync-hash");
+  if (hit !== undefined) return hit;
+  probeHash({ kind: "sync-hash", bytes: input.length, hit: false, input });
+  const b = utf8Slice(input, 0, input.length);
+  const bytes = b.length;
+  const h = H0.slice();
+  compressBytes(h, b);
+  const pending = b.slice(Math.floor(b.length / 64) * 64);
+  const out = finishHash(pending, bytes, h);
+  return store ? cachePut(input, out) : out;
+};
+export function sha256(text) {
+  return sha256Input(String(text), true);
+}
+
+const HASH_CHUNK_CHARS = 16384;
+
+// The async form does the same hash in chunks of at most HASH_CHUNK_CHARS characters. `yielder` is a host primitive
+// (cx.sleep(0) in the UI); when it is absent the result and chunking are unchanged, only no macrotask is inserted.
+const sha256InputAsync = async (input, yielder, store) => {
+  const hit = cacheHit(input, "sync-hash");
+  if (hit !== undefined) return hit;
+  probeHash({ kind: "async-input", bytes: input.length, hit: false, input });
+  const h = H0.slice();
+  let pending = [];
+  let bytes = 0;
+  for (let start = 0;;) {
+    let end = Math.min(input.length, start + HASH_CHUNK_CHARS);
+    if (end < input.length && end > start) {
+      const c = input.charCodeAt(end - 1), n = input.charCodeAt(end);
+      if (c >= 0xd800 && c < 0xdc00 && n >= 0xdc00 && n < 0xe000) end--; // never split a surrogate pair
+    }
+    const part = utf8Slice(input, start, end);
+    bytes += part.length;
+    const merged = new Array(pending.length + part.length);
+    for (let i = 0; i < pending.length; i++) merged[i] = pending[i];
+    for (let i = 0; i < part.length; i++) merged[pending.length + i] = part[i];
+    compressBytes(h, merged);
+    pending = merged.slice(Math.floor(merged.length / 64) * 64);
+    probeHash({ kind: "async-chunk", bytes: end - start, input });
+    if (end < input.length && typeof yielder === "function") await yielder();
+    if (end >= input.length) break;
+    start = end;
+  }
+  const hashed = finishHash(pending, bytes, h);
+  const out = store ? cachePut(input, hashed) : hashed;
+  if (typeof yielder === "function") await yielder();
+  return out;
+};
+export async function sha256Async(text, yielder) {
+  return sha256InputAsync(String(text), yielder, true);
 }
 
 // JSON with sorted keys: the same data gives the same text whatever the key order.
@@ -80,6 +165,22 @@ export function stableJson(v) {
   if (isObj(v)) return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(",")}}`;
   return JSON.stringify(v) ?? "null";
 }
+
+// JSON-shaped deep equality without concatenating large stableJson copies. Object key order is insignificant and undefined object fields are absent,
+// matching the comparisons stableJson was used for here.
+export const sameJson = (a, b) => {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((x, i) => sameJson(x === undefined ? null : x, b[i] === undefined ? null : b[i]));
+  }
+  if (isObj(a) || isObj(b)) {
+    if (!isObj(a) || !isObj(b)) return false;
+    const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined);
+    if (ka.length !== kb.length) return false;
+    return ka.every((k) => own(b, k) && sameJson(a[k], b[k]));
+  }
+  return a === b;
+};
 
 // ---- secret scan. Best effort, no entropy heuristics. Rule names only; a value is never returned.
 // The first group is the set of scripts/public-sync.sh; the rest was added by this feature. Patterns are built
@@ -94,17 +195,62 @@ const RULES = [
   ["bearer-token", /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/],
   ["secret-flag", /--(?:api-key|token|password)(?:=|\s+)(?![-<$])\S{8,}/],
 ];
-export const scanSecrets = (text) => (typeof text === "string" ? RULES.filter(([, re]) => re.test(text)).map(([name]) => name) : []);
+const SCAN_CACHE_LIMIT = 6144;
+const scanCache = new Map();
+export const scanSecrets = (text) => {
+  if (typeof text !== "string") return [];
+  if (text.length < 256) return RULES.filter(([, re]) => re.test(text)).map(([name]) => name);
+  if (scanCache.has(text)) return scanCache.get(text).slice();
+  const out = RULES.filter(([, re]) => re.test(text)).map(([name]) => name);
+  scanCache.delete(text);
+  scanCache.set(text, out);
+  while (scanCache.size > SCAN_CACHE_LIMIT) scanCache.delete(scanCache.keys().next().value);
+  return out.slice();
+};
+export async function scanSecretsAsync(text, yielder) {
+  const cacheable = typeof text === "string" && text.length >= 256;
+  const hit = cacheable && scanCache.has(text);
+  const out = scanSecrets(text);
+  if (!hit && cacheable && typeof yielder === "function") await yielder();
+  return out;
+}
+
+// Small deterministic text-scan memos for the repeated plan rebuilds. Inputs are immutable strings; booleans and copied argv arrays
+// keep each caller independent. Short values are cheap enough to compute directly and are kept out of the bounded caches.
+const TEXT_SCAN_LIMIT = 512;
+const boolMemo = (cache, text, fn) => {
+  if (typeof text !== "string") return false;
+  if (text.length < 256) return fn(text);
+  if (cache.has(text)) return cache.get(text);
+  const out = fn(text);
+  cache.delete(text);
+  cache.set(text, out);
+  while (cache.size > TEXT_SCAN_LIMIT) cache.delete(cache.keys().next().value);
+  return out;
+};
+const homePathCache = new Map();
+const localPathCache = new Map();
+const argvCache = new Map();
+const argvMemo = (command) => {
+  const text = String(command ?? "");
+  if (text.length < 256) return argv(text);
+  if (argvCache.has(text)) return argvCache.get(text).slice();
+  const out = argv(text);
+  argvCache.delete(text);
+  argvCache.set(text, out);
+  while (argvCache.size > TEXT_SCAN_LIMIT) argvCache.delete(argvCache.keys().next().value);
+  return out.slice();
+};
 // A home folder with a user name is privacy, not a secret: a warning.
-export const homePath = (text) => typeof text === "string" && /\/(?:Users|home)\/[A-Za-z0-9._-]+/.test(text);
+export const homePath = (text) => boolMemo(homePathCache, text, (x) => /\/(?:Users|home)\/[A-Za-z0-9._-]+/.test(x));
 
 // A local file path the export does not carry: ~/… or an absolute path of two or more parts. One part (/loop) is a command, not a file;
 // a path after a word character, a dot, a colon or a slash (and/or, urls, 2026/11/16, src/lib) is not one either.
-export const localPath = (text) => typeof text === "string" && /(?<![\w./:~-])(?:~\/[^\s"'`)\]},;]+|\/[A-Za-z0-9._~-]+\/[^\s"'`)\]},;]*)/.test(text);
+export const localPath = (text) => boolMemo(localPathCache, text, (x) => /(?<![\w./:~-])(?:~\/[^\s"'`)\]},;]+|\/[A-Za-z0-9._~-]+\/[^\s"'`)\]},;]*)/.test(x));
 
 // The program of a known harness may sit at any path (/opt/bin/pi): that is how it is started, not a file the agent reads.
 const commandPath = (command) => {
-  const a = argv(command);
+  const a = argvMemo(command);
   return localPath((HARNESSES.includes(String(a[0] ?? "").slice(String(a[0] ?? "").lastIndexOf("/") + 1)) ? a.slice(1) : a).join(" "));
 };
 
@@ -230,7 +376,7 @@ function badKey(v, depth = 0) {
   return null;
 }
 
-function readFile(text, supported) {
+function readFileUncached(text, supported) {
   if (typeof text !== "string") return { errors: ["The file is not text"] };
   if (utf8Bytes(text) > MAX_BYTES) return { errors: ["The file is larger than 1 MB"] };
   let d;
@@ -257,6 +403,24 @@ function readFile(text, supported) {
   return { agents, squads };
 }
 
+// readFile is private to plan/apply, and plan never mutates the parsed arrays. Memoizing the immutable input text removes
+// repeated byte counting, JSON parsing and contract validation from the confirm-time authoritative rebuild.
+const READ_FILE_CACHE_LIMIT = 4;
+const readFileCache = new Map();
+function readFile(text, supported) {
+  let inner = readFileCache.get(text);
+  if (inner?.has(supported)) return inner.get(supported);
+  const out = readFileUncached(text, supported);
+  if (!inner) {
+    inner = new Map();
+    readFileCache.delete(text);
+    readFileCache.set(text, inner);
+    while (readFileCache.size > READ_FILE_CACHE_LIMIT) readFileCache.delete(readFileCache.keys().next().value);
+  }
+  inner.set(supported, out);
+  return out;
+}
+
 const problem = (code, field) => ({ code, ...(field ? { field } : {}) });
 
 // Builds the agent from the allowed fields only. problems = what makes the row unusable.
@@ -272,7 +436,7 @@ function cleanAgent(raw) {
   };
   const name = str("name", LIMIT.name);
   const command = str("command", LIMIT.command);
-  if (command && !argv(command).length) problems.push(problem("bad-field", "command"));
+  if (command && !argvMemo(command).length) problems.push(problem("bad-field", "command"));
   let instructions = "";
   if (raw.instructions !== undefined && raw.instructions !== null) {
     if (typeof raw.instructions !== "string" || raw.instructions.length > LIMIT.instructions || raw.instructions.includes("\0")) problems.push(problem("bad-field", "instructions"));
@@ -347,6 +511,44 @@ const factsOf = (ctx) => (isObj(ctx?.localSoulTexts)
 
 export function factoryPlan(cfg, factory, ctx = {}, choices = {}) {
   return plan(cfg, factoryFile(factory), { ...ctx, factory }, choices);
+}
+
+// Warm every large input a factory plan (and its confirm-time rebuild) will hash. This is preparation only:
+// the synchronous planner still computes the same values; because the content cache is keyed by the exact input,
+// those computations are cache hits in the runtime and full hashes in a caller that never warms them (CLI/tests).
+export async function prewarmFactoryPlan(cfg, factory, ctx = {}, yielder) {
+  const scan = async (v) => { if (typeof v === "string" && v.length >= 256) await scanSecretsAsync(v, yielder); };
+  const souls = isObj(factory?.souls) ? factory.souls : {};
+  for (const k of Object.keys(souls).sort()) await scan(souls[k]);
+  for (const a of Array.isArray(factory?.agents) ? factory.agents : []) if (isObj(a)) {
+    for (const k of ["name", "command", "instructions"]) await scan(a[k]);
+    if (typeof a.command === "string" && a.command.length >= 256) { argvMemo(a.command); homePath(a.command); localPath(a.command); commandPath(a.command); }
+  }
+  for (const sq of Array.isArray(factory?.squads) ? factory.squads : []) if (isObj(sq)) {
+    await scan(sq.name);
+    for (const m of Array.isArray(sq.members) ? sq.members : []) if (isObj(m)) await scan(m.role);
+  }
+  if (validCfg(cfg)) await sha256Async(stableJson(cfg), yielder);
+  const herd = typeof souls._herd === "string" ? souls._herd : "";
+  for (const k of Object.keys(souls).sort()) if (typeof souls[k] === "string") await sha256Async(souls[k], yielder);
+  for (const a of Array.isArray(factory?.agents) ? factory.agents : []) {
+    const soul = isObj(a) && typeof a.soul === "string" ? a.soul : undefined;
+    const text = soul !== undefined && own(souls, soul) ? souls[soul] : undefined;
+    if (typeof text === "string") await soulHashAsync(text, herd, yielder);
+  }
+  if (isObj(ctx?.localSoulTexts)) for (const k of Object.keys(ctx.localSoulTexts).sort()) await sha256Async(String(ctx.localSoulTexts[k]), yielder);
+  if (isObj(ctx?.localSoulTexts)) await sha256Async(stableJson({ souls: isObj(ctx.localSouls) ? ctx.localSouls : {}, texts: Object.fromEntries(Object.keys(ctx.localSoulTexts).map((k) => [k, sha256(String(ctx.localSoulTexts[k]))])) }), yielder);
+  if (isObj(factory) && isObj(factory.origin) && Array.isArray(factory.agents) && Array.isArray(factory.squads) && isObj(factory.souls)) {
+    const fileText = factoryFile(factory);
+    const supported = ctx.supported ?? VERSION;
+    if (!readFileCache.get(fileText)?.has(supported) && typeof yielder === "function") await yielder();
+    readFile(fileText, supported);
+    const inc = readFactory(factory);
+    if (!inc.error) {
+      const digestInput = `${fileText}|${stableJson({ origin: inc.origin, versions: inc.versions, souls: Object.fromEntries(Object.keys(inc.souls).map((k) => [k, sha256(String(inc.souls[k]))])) })}`;
+      await sha256Async(digestInput, yielder);
+    }
+  }
 }
 
 const validOrigin = (o) => isObj(o) && line(o.url, 2000) && typeof o.commit === "string" && COMMIT.test(o.commit) && Number.isInteger(o.version) && o.version > 0 && !scanSecrets(o.url).length;
@@ -470,7 +672,7 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
     if (homePath(item.instructions)) warn("home-path", "The instructions have a home folder path", "instructions");
     if (commandPath(item.command)) warn("local-path", "The command names a local file this file does not carry", "command");
     if (localPath(item.instructions)) warn("local-path", "The instructions name a local file this file does not carry", "instructions");
-    const exe = basename(argv(item.command)[0] ?? "");
+    const exe = basename(argvMemo(item.command)[0] ?? "");
     if (!HARNESSES.includes(exe)) warn("unknown-harness", `Unknown program "${exe.slice(0, 64)}": it will run on this machine when the agent starts`, "command");
 
     const existing = cfg.agents.find((a) => a.id === item.id);
@@ -669,20 +871,45 @@ export function apply(cfg, p, ctx = {}) {
   // Never trust the plan object: rebuild the plan from the bound file, the current config, the current facts and the
   // reviewed choices, and apply only if the rows we just acted on are exactly those.
   // A source supplied at confirm that is not the bound one is a source change: stale, never rebuilt from the old in-memory source.
-  if (p.factory !== undefined && ctx.factory !== undefined && stableJson(p.factory) !== stableJson(ctx.factory)) return { stale: true };
+  if (p.factory !== undefined && ctx.factory !== undefined && !sameJson(p.factory, ctx.factory)) return { stale: true };
   const factory = p.factory ?? ctx.factory;
   const fileText = factory !== undefined ? factoryFile(factory) : typeof p.fileText === "string" ? p.fileText : ctx.fileText;
   if (typeof fileText !== "string") return { error: "The plan has no file bound to it" };
   if (p.facts !== undefined && factory === undefined) return { error: "The plan has no factory bound to it" };
   const auth = plan(cfg, fileText, factory !== undefined ? { ...ctx, factory } : ctx, p.choices);
-  if (!auth.ok || auth.token !== p.token || stableJson(auth.rows) !== stableJson(p.rows)) return { error: "The plan does not match the file, the configuration and the choices it was made from" };
+  if (!auth.ok || auth.token !== p.token || !sameJson(auth.rows, p.rows)) return { error: "The plan does not match the file, the configuration and the choices it was made from" };
   return { config: { ...cfg, agents, squads }, applied, held, souls };
 }
 
 // ---- shared by the inbox consumer and the headless export script (T-MWJHXZ6Q72Q)
 
 // The hash an export carries and an import compares: the soul file and the shared rules file, as installed.
-export const soulHash = (soulText, herdText) => sha256(`${soulText}\n${herdText}`);
+// Pair memoization avoids rebuilding a large soul+herd concatenation on every confirm round just to look up the content cache.
+const SOUL_PAIR_LIMIT = 512;
+const soulPairCache = new Map();
+const rememberSoulHash = (soulText, herdText, out) => {
+  let inner = soulPairCache.get(soulText);
+  if (!inner) {
+    inner = new Map();
+    soulPairCache.delete(soulText);
+    soulPairCache.set(soulText, inner);
+    while (soulPairCache.size > SOUL_PAIR_LIMIT) soulPairCache.delete(soulPairCache.keys().next().value);
+  }
+  if (!inner.has(herdText) && inner.size >= 4) inner.delete(inner.keys().next().value);
+  inner.set(herdText, out);
+  return out;
+};
+const soulPairHit = (soulText, herdText) => soulPairCache.get(soulText)?.get(herdText);
+export function soulHash(soulText, herdText) {
+  const hit = soulPairHit(soulText, herdText);
+  if (hit !== undefined) return hit;
+  return rememberSoulHash(soulText, herdText, sha256Input(`${soulText}\n${herdText}`, false));
+}
+export async function soulHashAsync(soulText, herdText, yielder) {
+  const hit = soulPairHit(soulText, herdText);
+  if (hit !== undefined) return hit;
+  return rememberSoulHash(soulText, herdText, await sha256InputAsync(`${soulText}\n${herdText}`, yielder, false));
+}
 
 // The text of an export result: { error } (one string, lines joined) or { header: [lines], file }. Names the rule, never a value.
 export function exportSummary(r) {

@@ -28,9 +28,9 @@ async function picker({ config = {}, last, settings, squads = [squad] } = {}) {
 
 beforeEach(() => C.resetCache());
 
-test("no config and no last: claude agent, no worktree, no report (today's behaviour)", async () => {
+test("no config and no last: no runner is invented; the dialog asks", async () => {
   const p = await picker();
-  assert.deepEqual(p.runner, { kind: "agent", id: "claude" });
+  assert.equal(p.runner, null);
   assert.equal(p.worktree, false);
   assert.equal(p.report, false);
 });
@@ -56,7 +56,7 @@ test("what was used last wins, field by field", async () => {
 
 test("a default squad that no longer exists is ignored", async () => {
   const p = await picker({ config: { "drover-agents": { default_squad: "gone" } } });
-  assert.deepEqual(p.runner, { kind: "agent", id: "claude" });
+  assert.equal(p.runner, null);
 });
 
 test("the mod.json fallback layer applies once loaded; a click is never overwritten by a late load", async () => {

@@ -57,7 +57,7 @@ The Board after the drive: the card moved to Review.
 | [`drover-newtask`](docs/mods/newtask.md) | Work | A key that opens the Create task dialog from anywhere |
 | [`drover-jump`](docs/mods/jump.md) | Work | A key (off until you turn it on) that jumps to any card, run or project |
 | [`drover-projects`](docs/mods/projects.md) | Work | Projects: name, repos, folders and base branch that tasks and runs point at |
-| [`drover-agents`](docs/mods/agents.md) | Agents | Agents (command + soul), squads (leader + members), the default herd and the Start picker |
+| [`drover-agents`](docs/mods/agents.md) | Agents | Agents (command + soul), squads (leader + members), factory import and the Start picker |
 | [`drover-runs`](docs/mods/runs.md) | Agents | Every run with its members' live status: Open room, Focus, Stop, Forget |
 | [`drover-wakeups`](docs/mods/wakeups.md) | Agents | Scheduled messages to an agent or a task's agent |
 | [`drover-artifacts`](docs/mods/artifacts.md) | Agents | The Markdown files agents wrote to the work folder, by project, read-only |
@@ -77,6 +77,8 @@ The Board after the drive: the card moved to Review.
 Every mod and the layout also has a `RECIPE.md` (a brief to rebuild it).
 
 ## The herd
+
+The starter factory ships as data in this repository, not as a hidden built-in. A fresh profile can review and import it from the Squads first-run prompt; nothing is imported automatically.
 
 | Agent | Job |
 | --- | --- |
@@ -106,7 +108,7 @@ herdr-app do layout.switch '{"name":"drover"}'
 
 ### First run
 
-Open **Squads** → **Add default herd**, then **Projects** → **New** (name, repo, base branch), then the **Board**. Details in [Getting started](docs/getting-started.md).
+Open **Squads**, review the prefilled starter factory dry run and import it if wanted (or create agents yourself), then **Projects** → **New** (name, repo, base branch), then the **Board**. Details in [Getting started](docs/getting-started.md).
 
 ## Configure
 

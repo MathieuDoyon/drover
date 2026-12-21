@@ -30,7 +30,7 @@ import { classifyChecks, reviewOf, proofPathOf, buildEvidence, ghCall, ghProblem
 import { projectDroverState, anyProjectDrover } from "./projectdrover.js";
 import { queueSwitch } from "./projectpage.js";
 import { actionFor } from "./nav.js";
-import { AGENTS_KEY, RUNS_KEY, DEFAULT_CONFIG, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
+import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
 
 export const load = () => list(shared(KEY));
 
@@ -116,22 +116,19 @@ export const loadBoardFilters = () => savedFilters(shared(FILTERS_KEY));
 export const saveBoardFilters = (filters) => setShared(FILTERS_KEY, savedFilters({ filters, at: Date.now() }) ?? undefined);
 
 export const loadWakes = () => (Array.isArray(shared(WAKE_KEY)) ? shared(WAKE_KEY) : []);
-// F7: a machine that never saved a herd gets the built-in defaults written once, so removing them from the code loses nothing.
-// Only an absent value seeds: an empty, customized or corrupt herd is left as it is, and a default the person deleted stays deleted.
-export function seedHerd() {
-  if (shared(AGENTS_KEY) != null) return false;
-  setShared(AGENTS_KEY, DEFAULT_CONFIG);
-  return true;
-}
-export const loadConfig = () => config(shared(AGENTS_KEY)); // a read: render calls it, so it never writes (seedHerd runs at init, in the inbox watcher and at launch)
+// A missing or malformed herd reads as empty. Nothing here writes one: a fresh profile stays empty until the person makes or imports agents.
+export const loadConfig = () => config(shared(AGENTS_KEY));
 
 // How a start is set up when the person did not choose in the start dialog. One precedence everywhere (Squads Picker, the task
-// editor's Create/Send with an assignee): what was used last (drover.agents.last) > the Drover Config default > the built-in.
-// A default squad that no longer exists is ignored.
+// editor's Create/Send with an assignee): what was used last (drover.agents.last) > the Drover Config default. No id is invented:
+// when neither names an agent or squad that exists, the dialog asks.
 export function startDefaults() {
   const last = shared("drover.agents.last") ?? {};
+  const cfgd = loadConfig();
+  const exists = (r) => r && (r.kind === "squad" ? cfgd.squads.some((s) => s.id === r.id) : r.kind === "agent" && cfgd.agents.some((a) => a.id === r.id));
   const squad = cfg("drover-agents", "default_squad");
-  const runner = last.runner ?? (squad && loadConfig().squads.some((s) => s.id === squad) ? { kind: "squad", id: squad } : { kind: "agent", id: "claude" });
+  const configured = squad ? { kind: "squad", id: squad } : null;
+  const runner = exists(last.runner) ? last.runner : exists(configured) ? configured : null;
   return { runner, worktree: last.worktree ?? cfg("drover-agents", "default_worktree"), report: last.report ?? cfg("drover-agents", "default_report") };
 }
 // launch() options for those defaults. Report goes to the Drover of the focused space (else the newest on screen), like the Picker; none on screen: nobody.
@@ -621,7 +618,6 @@ async function loadLessons(runProj, agentIds) {
 export async function launch(task, runner, { worktree, reportTo, project, create, folder: chosen, note, gate: asked, focus = false, atLaunch } = {}) {
   const label = task?.id ?? "Run";
   try {
-    seedHerd();
     const owned = ownerError(loadProjects(), task?.project ?? project);
     if (owned) throw new Error(owned);
     const p = plan(loadConfig(), runner);
@@ -1939,7 +1935,7 @@ function nextFor(from) {
   if (rec.lines.length) setShared(KEY, rec.tasks);
   const tasks = rec.tasks;
   const snap = slotsOf(slotSnapshot(runs, tasks, live, alive), project);
-  return [nextReport(tasks, loadProjects(), project, snap.free, snap.waiting), ...(heldNote() ? [heldNote()] : []), ...rec.lines].join("\n");
+  return [nextReport(tasks, loadProjects(), project, snap.free, snap.waiting, loadConfig().squads), ...(heldNote() ? [heldNote()] : []), ...rec.lines].join("\n");
 }
 
 // `drover start <T-…|-> <squad|agent> [--worktree]` from a coordinator agent.
@@ -2097,7 +2093,6 @@ export function watchTasks(cx, enabled = () => true) {
 }
 
 export function watchInbox(cx) {
-  seedHerd();
   cx.timer?.every?.(30000, () => { observeEnded(); }); // reaps parked workers of a closed space even with no Room or Runs view open
   cx.spawn(async (cx) => {
     await loadPolicy("drover-runs", "drover-wakeups", "drover-room").catch(() => {});
@@ -2552,6 +2547,130 @@ export const keysIo = () => ({
 export const builtinKeys = () => { try { const k = hostKeys(); return Array.isArray(k) ? k : null; } catch { return null; } };
 export const setShortcut = (shortcut, on, builtin) => applyKey(keysIo(), shortcut, on, builtin);
 
+// The mod runtime's fs/promises is not node's: seven ops, reads rooted at the real home and writes rooted at appHome. The factory cache is in the
+// real home by spec, so factory-fetch gets this adapter: shim reads where they work, exec for the operations and write roots the shim does not have.
+// A shim read refused only for its byte cap falls back to cat after the shim itself confirms the path is inside a read root: the cap has no ranged
+// fs API and factory schema files may be a megabyte, but this never widens the runtime's read boundary. Content never goes through argv: it is written
+// to a unique appHome stage file with the shim, then mv'd into place. The wx race is accepted because each stage directory is private to one write; a
+// symlink in readdir is indistinguishable from a file in the runtime, so isFile is !isDirectory here (the cache writer never makes symlinks; an attacker
+// replacing cache files is already same-user code).
+export function createRuntimeFs({ hostFs = fs, run = exec, appRoot = appHome() } = {}) {
+  let seq = 0;
+  const failure = (what, code = "EIO") => { const e = new Error(what); e.code = code; return e; };
+  const result = async (cmd, args, opts = {}) => {
+    const r = await run(cmd, args, opts);
+    if (!r || r.code !== 0) throw failure(`${cmd} failed`);
+    return r;
+  };
+  const existsPath = async (p) => {
+    try { if (typeof hostFs.exists === "function") return Boolean(await hostFs.exists(p)); } catch { /* fall through to exec test */ }
+    try { const r = await run("test", ["-e", p], { timeout: 5000 }); return r?.code === 0; } catch { return false; }
+  };
+  const cleanupStage = (dir) => run("rm", ["-rf", dir], { timeout: 10000 }).catch(() => {});
+  const mkdir = async (p, opts = {}) => { await result("mkdir", [...(opts?.recursive ? ["-p"] : []), p], { timeout: 10000 }); };
+  const isDir = async (p) => { try { return (await run("test", ["-d", p], { timeout: 5000 }))?.code === 0; } catch { return false; } };
+  // mv alone is not rename(2) for a directory: given an existing directory target it nests the source instead of failing or replacing it.
+  // File renames through mv already use rename(2) on one filesystem (and its copy fallback across devices is the content-write path); directory
+  // renames go through perl's constant-script rename syscall where perl exists. Without it, or across devices, mv is the fallback with a
+  // pre-check for the nesting case. The remaining check-and-move race is the same same-user cache boundary as wx below.
+  const rename = async (from, to) => {
+    if (!await isDir(from)) { await result("mv", [from, to], { timeout: 10000 }); return; }
+    const r = await run("perl", ["-e", "use Errno qw(EXDEV); exit(rename($ARGV[0],$ARGV[1]) ? 0 : ($!{EXDEV} ? 75 : 1))", from, to], { timeout: 10000 }).catch(() => null);
+    if (r?.code === 0) return;
+    if (r && r.code !== 75 && r.code !== 127) throw failure("rename failed");
+    if (await existsPath(to)) throw failure("exists", "EEXIST");
+    await result("mv", [from, to], { timeout: 10000 });
+  };
+  const rm = async (p, opts = {}) => {
+    const args = [];
+    if (opts?.recursive) args.push("-r");
+    if (opts?.force) args.push("-f");
+    await result("rm", [...args, p], { timeout: 10000 });
+  };
+  const lstat = async (p) => {
+    // macOS/BSD first, then Linux/coreutils. factory-fetch needs only size; both forms are argv, never a shell built from the path.
+    let r = await run("stat", ["-f", "%z", p], { timeout: 10000 }).catch(() => null);
+    if (!r || r.code !== 0) r = await run("stat", ["-c", "%s", p], { timeout: 10000 }).catch(() => null);
+    if (!r || r.code !== 0) throw failure("stat failed", await existsPath(p) ? "EIO" : "ENOENT");
+    if (!/^\d+/.test(String(r.stdout ?? "").trim())) throw failure("stat failed");
+    return { size: Number(String(r.stdout).trim().split(/\s+/)[0]) };
+  };
+  const writeFile = async (dst, data, opts = {}) => {
+    const wx = Boolean(opts && typeof opts === "object" && opts.flag === "wx");
+    if (wx && await existsPath(dst)) throw failure("exists", "EEXIST");
+    const dir = `${appRoot}/drover-factory-stage/${Date.now()}-${seq++}-${Math.random().toString(36).slice(2, 8)}`;
+    const tmpf = `${dir}/content`;
+    try {
+      await mkdir(dir, { recursive: true });
+      await hostFs.writeFile(tmpf, data); // no options: the runtime shim ignores them; strings are utf8 by default
+      if (wx && await existsPath(dst)) throw failure("exists", "EEXIST");
+      await rename(tmpf, dst);
+    } catch (e) {
+      await cleanupStage(dir);
+      throw e;
+    }
+    await cleanupStage(dir);
+  };
+  const measure = async (dir, { filesOnly = false } = {}) => {
+    // Bounded execs per check, never one stat per file. The schema tree is measured exactly (it is checked once, at most 300 files):
+    // find batches every non-directory into ls -ldn, whose POSIX long format keeps size in field 5. The git staging tree is checked after every
+    // blob, so it uses the cheaper du + find pair: du blocks over-count bytes (never under the cap check's intent), and find's lines count
+    // every node but the root. A newline in a name only adds a line, which is conservative for entries.
+    if (filesOnly) {
+      const r = await run("find", [dir, "!", "-type", "d", "-exec", "ls", "-ldn", "{}", "+"], { timeout: 10000 }).catch((e) => ({ error: e }));
+      if (r?.error || r?.code !== 0) {
+        if (!await existsPath(dir)) return { bytes: 0, entries: 0 };
+        throw failure("find failed");
+      }
+      let bytes = 0;
+      const lines = String(r.stdout ?? "").split("\n").filter((x) => x !== "");
+      for (const line of lines) {
+        const size = Number(line.trim().split(/\s+/)[4]);
+        if (!Number.isFinite(size)) throw failure("find failed");
+        bytes += size;
+      }
+      return { bytes, entries: lines.length };
+    }
+    const du = await run("du", ["-sk", dir], { timeout: 10000 }).catch((e) => ({ error: e }));
+    const found = await run("find", [dir, "-print"], { timeout: 10000 }).catch((e) => ({ error: e }));
+    if (du?.error || du?.code !== 0 || found?.error || found?.code !== 0) {
+      if (!await existsPath(dir)) return { bytes: 0, entries: 0 };
+      throw failure(du?.error || du?.code !== 0 ? "du failed" : "find failed");
+    }
+    const kb = Number(String(du.stdout ?? "").trim().split(/\s+/)[0]);
+    if (!Number.isFinite(kb)) throw failure("du failed");
+    const lines = String(found.stdout ?? "").split("\n").filter((x) => x !== "").length;
+    return { bytes: kb * 1024, entries: Math.max(0, lines - 1) };
+  };
+  const readFile = async (p, ...a) => {
+    try { return await hostFs.readFile(p, ...a); } catch (e) {
+      if (!/byte limit for fs\.readFile/i.test(String(e?.message ?? e))) throw e;
+      const enc = a[0];
+      if (!(enc === "utf8" || (enc && typeof enc === "object" && enc.encoding === "utf8"))) throw e; // exec stdout is text: there is no faithful binary fallback
+      let granted = false;
+      try { granted = Boolean(await hostFs.exists(p)); } catch { granted = false; } // exists applies the shim's read root; never use exec to decide this
+      if (!granted) throw e;
+      const r = await run("cat", [p], { timeout: 10000 }).catch(() => null);
+      if (!r || r.code !== 0) throw e;
+      return String(r.stdout ?? "");
+    }
+  };
+  return {
+    readFile,
+    readdir: async (p, opts = {}) => {
+      const out = await hostFs.readdir(p, opts);
+      if (!opts?.withFileTypes) return out;
+      return out.map((e) => ({ name: e.name, isDirectory: () => e.isDirectory(), isFile: () => !e.isDirectory() }));
+    },
+    mkdir,
+    writeFile,
+    rename,
+    rm,
+    lstat,
+    measure,
+  };
+}
+
 // ---- Remote factory fetch (F3). The cache is under the Drover config folder. git runs through exec in an `env -i` wrapper (factory-fetch.js);
 // the only thing read from the person's git config is the NAMES of their credential helpers, so a private repo works without a stored or printed token.
 let factoryFetcher = null;
@@ -2575,7 +2694,7 @@ const resolveHost = async (host) => {
 const factoryFetch = () => {
   if (!factoryFetcher) {
     factoryFetcher = createFactoryFetch({
-      exec, fs, cacheRoot: `${home()}/.config/drover-herdr/factory`, home: home(), helpersFor, resolve: resolveHost,
+      exec, fs: createRuntimeFs(), cacheRoot: `${home()}/.config/drover-herdr/factory`, home: home(), helpersFor, resolve: resolveHost,
       timer: (ms) => ({ promise: exec("sleep", [String(ms / 1000)], { timeout: ms + 5000 }).then(() => {}), cancel() {} }), // no setTimeout in a mod: the host runs the wait
     });
   }
@@ -2590,7 +2709,7 @@ export const FACTORY_URL_KEY = "drover.factory.url";
 const SOUL_NAME = /^(?:_herd|[a-z0-9-]{1,64})$/;
 
 // The local facts a factory plan needs (herd-export factoryPlan ctx): soul texts and hashes, the env files of the incoming agent ids, the home folder.
-async function factoryFacts(cfg, snapshot) {
+async function factoryFacts(cfg, snapshot, opts = {}) {
   const parsed = snapshot && snapshot.files ? parseFactory(snapshot.files) : null;
   const names = new Set(["_herd"]);
   for (const a of cfg.agents) if (a.soul) names.add(a.soul);
@@ -2603,7 +2722,7 @@ async function factoryFacts(cfg, snapshot) {
   }
   const herd = texts._herd ?? "";
   const localSouls = {};
-  for (const [n, t] of Object.entries(texts)) { localSoulTexts[n] = t; if (n !== "_herd") localSouls[n] = soulHash(t, herd); }
+  for (const [n, t] of Object.entries(texts)) { localSoulTexts[n] = t; if (n !== "_herd") localSouls[n] = await HE.soulHashAsync(t, herd, opts.yielder); }
   const envIds = await envIdsFor([...cfg.agents.map((a) => a.id), ...(parsed?.ok ? parsed.agents.map((a) => a.id) : [])]);
   return { localSouls, localSoulTexts, envIds, home: home(), supported: 1 };
 }
@@ -2634,6 +2753,16 @@ export const factoryServices = {
   parse: (url) => parseUrl(url),
   refresh: (parsed, opts) => factoryRefresh(parsed, opts),
   read: (parsed) => factoryRead(parsed),
+  // The first-run prompt’s one write of the setting, in the same shape Settings saves. Other drover-config keys are preserved.
+  saveUrl: (url) => {
+    const v = String(url ?? "").trim();
+    if (!v) return false;
+    const cur = shared("drover.config");
+    const base = cur && typeof cur === "object" && !Array.isArray(cur) ? cur : {};
+    const dc = base["drover-config"] && typeof base["drover-config"] === "object" && !Array.isArray(base["drover-config"]) ? base["drover-config"] : {};
+    setShared("drover.config", { ...base, "drover-config": { ...dc, factory_url: v } });
+    return true;
+  },
   facts: factoryFacts,
   writeSouls,
   autoAt: 0, // when the panel last asked the network on open (the fetch layer also keeps its own 5 minute rule)

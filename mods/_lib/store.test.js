@@ -140,9 +140,25 @@ test("agent commands accept column names and aliases and store the id", () => {
 
 import * as R from "./runs.js";
 
+// A local herd fixture: the runtime no longer carries one, so behavior tests provide their agents explicitly.
+const herdCfg = () => ({
+  agents: [
+    { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
+    { id: "codex", name: "Codex", command: "codex --no-daemon", instructions: "", version: 1 },
+    { id: "drover", name: "Drover", soul: "drover", command: "claude", instructions: "", version: 1 },
+    { id: "trail-boss", name: "Trail Boss", soul: "trail-boss", command: "claude", instructions: "", version: 1 },
+    { id: "wrangler", name: "Wrangler", soul: "wrangler", command: "claude", instructions: "", version: 1 },
+    { id: "inspector", name: "Inspector", soul: "inspector", command: "codex --no-daemon", instructions: "", version: 1 },
+  ],
+  squads: [
+    { id: "dev-review", name: "Dev + Reviewer", leader: "claude", members: [{ agent: "codex", role: "Reviewer" }], version: 1 },
+    { id: "cattle-drive", name: "Cattle Drive", leader: "trail-boss", members: [{ agent: "wrangler", role: "Wrangler" }, { agent: "inspector", role: "Inspector" }], version: 1 },
+  ],
+});
+
 test("agents and squads: validate, version, refuse removing a used agent", () => {
-  let cfg = R.config(null);
-  assert.equal(cfg.agents.length, 13);
+  let cfg = herdCfg();
+  assert.equal(cfg.agents.length, 6);
   assert.ok(R.saveAgent(cfg, { name: "", command: "x" }).error);
   assert.ok(R.saveAgent(cfg, { name: "X", command: "  " }).error);
   const a = R.saveAgent(cfg, { name: "Opus Dev", command: "claude --model claude-opus-5-5" });
@@ -156,7 +172,7 @@ test("agents and squads: validate, version, refuse removing a used agent", () =>
 });
 
 test("plan and prompts: roster, worktree, drover hint", () => {
-  const cfg = R.config(null);
+  const cfg = herdCfg();
   const p = R.plan(cfg, { kind: "squad", id: "dev-review" });
   assert.equal(p.leader.id, "claude");
   assert.equal(p.members[0].id, "codex");
@@ -182,11 +198,9 @@ test("plan and prompts: roster, worktree, drover hint", () => {
   assert.match(off, /its queue is off\. On your first turn create the Queue wakeup, then run drover wake off <W-id> at once/);
   assert.doesNotMatch(off, /queue mode\. Follow/);
   assert.doesNotMatch(bound, /say hello|wait for the person/);
+  assert.deepEqual(R.config(null), { agents: [], squads: [] });
   const mine = { agents: [{ id: "claude", name: "Mine", command: "x", version: 3 }], squads: [] };
-  const d = R.addDefaults(mine);
-  assert.equal(d.config.agents.find((a) => a.id === "claude").name, "Mine");
-  assert.ok(d.added > 5);
-  assert.equal(R.addDefaults(d.config).added, 0);
+  assert.equal(R.config(mine), mine);
   assert.deepEqual(R.worktreeOf("/h", "/src/api", { id: "T-AB", title: "Fix the Login!" }), { branch: "feat/T-AB/fix-the-login", path: "/h/.herdr/worktrees/api/feat-T-AB-fix-the-login" });
 });
 

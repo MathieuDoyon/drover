@@ -451,21 +451,23 @@ export function queue(tasks, projectId, projects = []) {
   return { picks, skips };
 }
 
-// A suggestion: the Drover reads the card and may choose another squad.
-export function squadFor(task) {
+// A suggestion only: the Drover reads the card and may choose another squad. The guess is used only when that squad exists;
+// a missing or unknown id is "none", so the start dialog asks instead of silently substituting another team.
+export function squadFor(task, squads = []) {
   const tags = task.tags ?? [];
-  if (tags.includes("bug") || tags.includes("fix")) return "stray";
-  if (tags.includes("spike") || tags.includes("scope") || !String(task.desc ?? "").trim()) return "scouting";
-  return "cattle-drive";
+  const id = tags.includes("bug") || tags.includes("fix") ? "stray"
+    : tags.includes("spike") || tags.includes("scope") || !String(task.desc ?? "").trim() ? "scouting"
+    : "cattle-drive";
+  return (Array.isArray(squads) ? squads : []).some((s) => s?.id === id) ? id : "none";
 }
 
 // The reply to `drover next`: free slots, then one line per card to start (at most the slots), then skip reasons.
 // waiting: runs parked on Review/Blocked cards; they hold no slot and are only named here.
-export function nextReport(tasks, projects, projectId, slots, waiting = 0) {
-  const head = `ok: ${slots} slots${waiting > 0 ? ` \u00b7 ${waiting} waiting` : ""}`;
+export function nextReport(tasks, projects, projectId, slots, waiting = 0, squads = []) {
+  const head = `ok: ${slots} slots${waiting > 0 ? ` · ${waiting} waiting` : ""}`;
   if (slots <= 0) return head;
   const q = queue(tasks, projectId, projects);
-  return [head, ...q.picks.slice(0, slots).map((t) => `${t.id} ${t.priority} squad=${squadFor(t)} ${t.title}`),
+  return [head, ...q.picks.slice(0, slots).map((t) => `${t.id} ${t.priority} squad=${squadFor(t, squads)} ${t.title}`),
     ...q.skips.map((s) => `skip ${s.task.id} ${s.reason}`)].join("\n");
 }
 

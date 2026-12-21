@@ -1,6 +1,6 @@
 // The Squads page (T-MXTPTG5M3YS): the Squads | Agents switch with counts and the rows of each table. Pure: the config goes in, what the page draws comes out.
 export const TABS = ["squads", "agents"];
-export const EMPTY_TEXT = { squads: "No squads yet. Press + New squad, or Add default herd.", agents: "No agents yet. Press + New agent, or Add default herd." };
+export const EMPTY_TEXT = { squads: "No squads yet. Press + New squad, or set a factory and review its import.", agents: "No agents yet. Press + New agent, or set a factory and review its import." };
 
 export const tabLabel = (tab, n) => `${tab === "agents" ? "Agents" : "Squads"} · ${n}`;
 export const nextTab = (tab) => TABS[(TABS.indexOf(tab) + 1) % TABS.length] ?? "squads";

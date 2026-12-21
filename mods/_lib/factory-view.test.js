@@ -524,7 +524,7 @@ test("R1-2: an agent no new squad uses is not marked in use", () => {
 });
 
 // ---- review round 2 (T-MXTQGZLC3XI job 4)
-import { sameConfirmedPlan, catalogDigest, sameExactFacts } from "./factory-view.js";
+import { sameConfirmedPlan, sameCatalog, catalogDigest, sameExactFacts } from "./factory-view.js";
 
 test("R2-3: a new agent whose soul is kept locally shows the LOCAL soul text as 'Soul used', with no local agent record", () => {
   const cfg = { agents: [{ id: "helper", name: "Helper", soul: "helper", command: "claude --model h", version: 1 }], squads: [{ id: "tm", name: "Tm", leader: "helper", members: [], version: 1 }] };
@@ -577,6 +577,9 @@ test("R3-3: catalogDigest sees a changed FILE at the same commit and metadata; s
   const changed = factoryCfg(); changed.agents[0].command = "claude --model other";
   assert.notEqual(catalogDigest(a), catalogDigest({ ...a, files: tree(changed) }));
   assert.notEqual(catalogDigest(a), catalogDigest({ ...a, commit: C2 }));
+  assert.equal(sameCatalog(a, { ...a, files: { ...a.files } }), true);
+  assert.equal(sameCatalog(a, { ...a, files: tree(changed) }), false);
+  assert.equal(sameCatalog(a, { ...a, commit: C2 }), false);
   const c1 = ctxOf();
   assert.equal(sameExactFacts(c1, ctxOf()), true);
   assert.equal(sameExactFacts(c1, ctxOf({ localSoulTexts: { ...c1.localSoulTexts, engineer: "x" } })), false);

@@ -28,7 +28,7 @@
 // | drover-wakeups.ui_tick_seconds | wakeups main.js timer (card 5, applies on reopen) | = 30                                   |
 // | drover-todos.context_refresh_seconds | todos main.js timer (card 5, on reopen) | = 60                                       |
 // | drover-todos.pr_cap / run_history_cap / wake_cap | todos main.js (card 5)  | = 10 / 10 / 20                                  |
-// | drover-agents.default_squad    | agents main.js Picker (card 6)           | "" = no squad: the picker starts on the claude agent, as before. A squad id; an id that no longer exists is ignored |
+// | drover-agents.default_squad    | agents main.js Picker (card 6)           | "" = no squad: with no last pick the picker asks for a runner. A squad id; an id that no longer exists is ignored |
 // | drover-agents.default_worktree | agents main.js Picker (card 6)           | false (picker checkbox starts off)              |
 // | drover-agents.default_report   | agents main.js Picker (card 6)           | false (picker checkbox starts off)              |
 // | drover-board.visible_columns   | board main.js columns() (card 6)         | all 6 ids of store.js COLUMNS; unknown ids and an empty list are rejected |
@@ -101,7 +101,7 @@ export const SCHEMA = [
     description: "Show a load meter for each linked machine in the Tasks sidebar. On, it runs one short read per linked machine every 5 minutes through hc exec --on (a failed machine is retried after 10 minutes). Off by default: the machine list still shows, with no numbers and no read on any machine." },
   { mod: "drover-agents", key: "default_squad", title: "Default squad", type: "text", default: "", empty: true, live: true,
     pattern: /^[A-Za-z0-9][A-Za-z0-9._-]*$/, patternError: "A squad id, for example s1 (see the Squads screen). Empty means no default squad",
-    description: "Squad the start dialog selects when nothing was used before. Empty: the claude agent, as before. What you used last still wins." },
+    description: "Squad the start dialog selects when nothing was used before. Empty: the dialog asks for a runner. What you used last still wins." },
   { mod: "drover-agents", key: "default_worktree", title: "Own git worktree", type: "boolean", default: false, live: true,
     description: "Start the dialog with Own git worktree ticked. What you used last still wins." },
   { mod: "drover-agents", key: "default_report", title: "Report to Drover", type: "boolean", default: false, live: true,

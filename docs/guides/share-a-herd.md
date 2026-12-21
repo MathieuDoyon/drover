@@ -1,14 +1,22 @@
 # Share a herd, or move it to a new machine
 
-Your agents and squads (the herd) can be exported to one JSON file and imported on another machine. The reference is in [Agents and the herd](../agents.md#share-a-herd-and-move-it-to-a-new-machine); this guide is the short walk-through.
+Your agents and squads (the herd) can move in two explicit ways: a factory URL (the first-run and Squads factory flow, with a dry run and soul texts) or one JSON file (below). Nothing is imported silently in either flow. The reference is in [Agents and the herd](../agents.md#share-a-herd-and-move-it-to-a-new-machine); this guide is the short walk-through.
 
-## Export
+## Factory import on a fresh machine
+
+1. Open **Squads**. On a profile that has never saved a herd and has no factory URL, the first-run panel is prefilled with the public Drover factory address.
+2. Click **Check and review**. The check saves the address only after it finds a factory, then opens the dry run. Offline or an invalid link writes nothing and opens nothing.
+3. Read the plan, including every command and untrusted soul text, then click **Import** only if you want those local copies. Cancel writes nothing. Refreshing the factory later never changes the copies you imported.
+
+**Not now** writes nothing and hides the panel for that Squads view. It is not a permanent dismissal (that would itself be a write), so a still-fresh profile asks again when the screen is reopened. A saved herd, even one you deliberately emptied, is never restored or replaced.
+
+## JSON export
 
 1. Squads → **Export…**. Everything is ticked; untick what you do not want to share. A ticked squad keeps its leader and members ticked.
 2. Read the scan line and the text. A secret-shaped hit blocks the export and names the agent, field and rule (never the value). Edit the agent, then export again.
 3. **Copy JSON**, or **Save to exports folder** (`~/.config/drover-herdr/exports/drover-herdr-agents-<date>.json`).
 
-Headless or in a script: `drover agents export --out herd.json` (add `--agent <id>` or `--squad <id>` to pick).
+Headless or in a script: `drover agents export --out herd.json` (add `--agent <id>` or `--squad <id>` to pick). With no saved herd, a malformed herd or a deliberately empty herd this fails; there is no built-in substitute.
 
 ## Import
 
@@ -22,7 +30,7 @@ Headless: `drover agents import herd.json` prints the plan and a token and write
 
 - Install the harnesses the commands use (`claude`, `codex`) and sign in.
 - Re-add each agent's environment variables in its editor. Nothing secret travelled.
-- Check that your souls match the sender's (a warning tells you when they differ).
+- Check that your souls match the sender's (a warning tells you when they differ). Use a factory when the soul texts themselves should travel; JSON carries only their names and hashes.
 - Projects, tasks and wakeups are not part of the file. Re-create projects with `drover project add`; cards come back from GitHub or Jira.
 
 ## Headless machine over `hc`

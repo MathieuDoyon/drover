@@ -6,7 +6,7 @@ The screen where you define your agents (a command and a soul) and your squads (
 
 ## What you see
 
-A tab titled `Agents & Squads` with a header (an `Project` selector, `Add default herd`, new agent, new squad), then two lists: agents (name, command, soul, env-variable count, ▶ Start) and squads (name, leader, members with roles, ▶ Start).
+A tab titled `Agents & Squads` with a header (where `▶ Start` opens, the factory bar with `Review import`, `Export…`, `Import…`, new agent, new squad), then two lists: agents (name, command, soul, env-variable count, ▶ Start) and squads (name, leader, members with roles, ▶ Start).
 Editors are 520px dialogs. An agent has Name, Command (`claude --model claude-opus-5-5`), Instructions (a textarea, 6 rows) and Environment rows (a variable name, then `set` + Replace; values are masked and never shown). A squad has Name, a leader, and members with a role each.
 The Start picker (460px wide, 75% tall) lists agents and squads, optionally with an own git worktree and space; with 2+ Drovers on screen it also lists them to choose which Drover to report to.
 
@@ -15,15 +15,15 @@ The Start picker (460px wide, 75% tall) lists agents and squads, optionally with
 - ▶ on an agent or squad starts it in a new tab with no task, in the chosen project's repo (else the space's folder).
 - Profiles are versioned on save; saving an agent keeps the squads that use it. Deleting an agent removes its env file.
 - Env values are written to a file through `io.js`; shared state keeps names only.
-- `Add default herd` adds the built-in agents and squads that are missing, by id, and never changes yours.
+- The factory bar's `Review import` reads the saved factory and previews it before anything is saved. On a first run with no herd and no saved factory URL, the screen asks for that URL; confirming checks it, saves it only when a factory is found, then opens the import dialog. Offline or unavailable saves nothing. Cancel writes nothing and dismisses the panel only for that screen instance, so a still-fresh profile asks again when the screen is reopened.
 - The picker remembers the last choice (`drover.agents.last`), else the Drover Config default.
 
 ## Built from
 
-- Mod `drover-agents`, `place: none`, `main.js` (about 340 lines), `bin/` (the `drover-workfolder` and read-only `drover-lessons-read` helpers) and `souls/` (Markdown souls for the default herd plus `_herd.md`, the shared rules).
+- Mod `drover-agents`, `place: none`, `main.js`, `bin/` (the `drover-workfolder` and read-only `drover-lessons-read` helpers) and `souls/` (Markdown souls for the factory herd plus `_herd.md`, the shared rules).
 - `herdr` imports: `props`, `closeOverlay`, `openOverlay`, `theme`, `shared`, `setShared`, `notify`, `exec`, `appHome`, `hc`, `focused`.
 - Programs it runs: `hc` (start terminals), the profile's own command (`claude`, `codex`), `open` (Open ↗).
-- Default herd (`_lib/runs.js` `DEFAULT_AGENTS`, `DEFAULT_SQUADS`): Drover, Trail Boss, Wrangler, Wrangler 2, Inspector, Scout, PM, Architect, QA, Security, Writer, Claude, Codex; squads Cattle Drive, Stray Roundup, Scouting Party, Scoping, Dev + Reviewer.
+- The herd comes only from the saved config or an explicit factory import; the mod embeds no default agents or squads. The repository `factory/` tree is the reference herd (Drover, Trail Boss, Wrangler, Inspector, Scout and friends).
 
 ## Watch out
 
@@ -47,7 +47,7 @@ The Start picker (460px wide, 75% tall) lists agents and squads, optionally with
 
 ## Done when
 
-- `Add default herd` fills both lists; running it twice adds nothing.
+- Importing the repository factory fills both lists; a second review finds nothing new, and entries you edited stay yours.
 - ▶ on `Stray Roundup` creates a run that shows in Runs.
 - A saved env variable shows `set`, never its value.
 - `herdr-app check` on the mod passes.

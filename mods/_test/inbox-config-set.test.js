@@ -32,7 +32,7 @@ beforeEach(() => {
   host.readTextFile = async (p) => { const m = /mods\/([^/]+)\/mod\.json$/.exec(p); return m && mod[m[1]] ? JSON.stringify({ settings: mod[m[1]] }) : null; };
   host.state[KEY] = S.add([], { title: "keep", column: "todo" }).tasks;
   host.state["drover.projects"] = [];
-  host.state[R.AGENTS_KEY] = { agents: [], squads: [] }; // a saved herd: the first-run seed (F7) writes nothing, so "only drover.config was written" still holds
+  host.state[R.AGENTS_KEY] = { agents: [], squads: [] }; // a saved herd: no seed write may appear in "only drover.config was written"
   sets.length = 0;
 });
 

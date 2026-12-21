@@ -8,47 +8,10 @@ export const BIND_KEY = "drover.binding"; // project id -> start time of a bind 
 const BIND_TTL = 120000;
 export const RUNS_KEY = "drover.runs";
 
-// Default herd. A soul is a Markdown file in drover-agents/souls/<soul>.md: who the agent is and how it works.
-const SONNET = "claude --model claude-sonnet-5-5 --effort medium --permission-mode auto";
-const SOL = "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium";
-export const DEFAULT_AGENTS = [
-  { id: "drover", name: "Drover", soul: "drover", command: "claude --model claude-opus-5-5 --effort high --permission-mode auto", instructions: "", version: 1 },
-  { id: "trail-boss", name: "Trail Boss", soul: "trail-boss", command: SONNET, instructions: "", version: 1 },
-  { id: "wrangler", name: "Wrangler", soul: "wrangler", command: SONNET, instructions: "", version: 1 },
-  { id: "wrangler-2", name: "Wrangler 2", soul: "wrangler", command: SOL, instructions: "", version: 1 },
-  { id: "inspector", name: "Inspector", soul: "inspector", command: SOL, instructions: "", version: 1 },
-  { id: "scout", name: "Scout", soul: "scout", command: SONNET, instructions: "", version: 1 },
-  { id: "pm", name: "PM", soul: "pm", command: SONNET, instructions: "", version: 1 },
-  { id: "architect", name: "Architect", soul: "architect", command: "claude --model claude-opus-5-5 --effort high --permission-mode auto", instructions: "", version: 1 },
-  { id: "qa", name: "QA", soul: "qa", command: SOL, instructions: "", version: 1 },
-  { id: "security", name: "Security", soul: "security", command: SOL, instructions: "", version: 1 },
-  { id: "writer", name: "Writer", soul: "writer", command: SONNET, instructions: "", version: 1 },
-  { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
-  { id: "codex", name: "Codex", command: "codex --no-daemon", instructions: "", version: 1 },
-];
-export const DEFAULT_SQUADS = [
-  { id: "cattle-drive", name: "Cattle Drive", leader: "trail-boss", version: 1, members: [
-    { agent: "wrangler", role: "Wrangler" }, { agent: "inspector", role: "Inspector" }] },
-  { id: "stray", name: "Stray Roundup", leader: "wrangler", version: 1, members: [{ agent: "inspector", role: "Inspector" }] },
-  { id: "scouting", name: "Scouting Party", leader: "scout", version: 1, members: [{ agent: "inspector", role: "Inspector (critic of plans, not code)" }] },
-  { id: "scoping", name: "Scoping", leader: "pm", version: 1, members: [
-    { agent: "architect", role: "Architect" }, { agent: "qa", role: "QA" }, { agent: "security", role: "Security" },
-    { agent: "writer", role: "Writer" }, { agent: "scout", role: "Scout (reads the code, no new scout)" }] },
-  { id: "dev-review", name: "Dev + Reviewer", leader: "claude", version: 1, members: [
-    { agent: "codex", role: "Reviewer. When the leader asks, review the changes in this worktree and report findings. Do not edit files." }] },
-];
-export const DEFAULT_CONFIG = { agents: DEFAULT_AGENTS, squads: DEFAULT_SQUADS };
-
-// Adds the default agents and squads that are missing (by id). Never changes or removes yours.
-export function addDefaults(cfg) {
-  const has = (list, id) => list.some((x) => x.id === id);
-  const agents = [...cfg.agents, ...DEFAULT_AGENTS.filter((a) => !has(cfg.agents, a.id))];
-  const squads = [...cfg.squads, ...DEFAULT_SQUADS.filter((q) => !has(cfg.squads, q.id))];
-  return { config: { ...cfg, agents, squads }, added: agents.length + squads.length - cfg.agents.length - cfg.squads.length };
-}
-
+// There is no built-in herd: agents and squads come from a factory import or are made by hand.
+// A missing or malformed saved herd reads as empty. It is never replaced here.
 export const config = (raw) =>
-  raw && Array.isArray(raw.agents) && Array.isArray(raw.squads) ? raw : DEFAULT_CONFIG;
+  raw && Array.isArray(raw.agents) && Array.isArray(raw.squads) ? raw : { agents: [], squads: [] };
 
 // ponytail: whitespace split, no shell quoting; a command that needs quotes goes in a wrapper script.
 export const argv = (command) => String(command ?? "").trim().split(/\s+/).filter(Boolean);

@@ -19,6 +19,18 @@ const hooksRun = (f, over = {}) => doctor(f, { path: withNode(f), env: { HOME: f
 const bothLines = (r) => [line(r, "hooks-claude"), line(r, "hooks-codex")];
 
 const lockDir = (f, name, ageMs) => { const p = join(f.home, "data", "drover-asks", name); mkdirSync(p, { recursive: true }); const t = (Date.now() - ageMs) / 1000; utimesSync(p, t, t); return p; };
+// Under the full parallel suite a doctor process can start more than 8 s after the fixture is made. This node wrapper sets the young lock back to
+// exactly 2 s old immediately before the real locks scan, keeping that case a positive-age check without depending on process startup time.
+const nodeKeepingYoung = (f) => {
+  const p = join(f.root, "node-keeping-young");
+  writeFileSync(p, `#!/bin/sh
+if [ "$2" = "locks" ] && [ -n "\${3:-}" ]; then
+  "$DROVER_TEST_REAL_NODE" -e 'const fs=require("fs"),d=process.argv[1],t=new Date(Date.now()-2000);for(const n of fs.readdirSync(d))if(n.endsWith(".lock"))fs.utimesSync(d+"/"+n,t,t)' "$3" 2>/dev/null || true
+fi
+exec "$DROVER_TEST_REAL_NODE" "$@"
+`, { mode: 0o755 });
+  return binDir(DOCTOR_TOOLS, f.hashers, { drover: f.cli, node: p });
+};
 test("hooks-locks: no asks folder = skip; no lock or a young one = ok; a lock older than 10 s = WARN; fixed text, no path, never FAIL", () => {
   const f = fx();
   let r = hooksRun(f);
@@ -27,7 +39,7 @@ test("hooks-locks: no asks folder = skip; no lock or a young one = ok; a lock ol
   writeFileSync(join(f.home, "data", "drover-asks", "t1.json"), "{}");
   assert.match(line(hooksRun(f), "hooks-locks"), /^ok  hooks-locks  no stale lock$/);
   lockDir(f, "t1.lock", 2_000);
-  assert.match(line(hooksRun(f), "hooks-locks"), /^ok  hooks-locks  no stale lock$/);
+  assert.match(line(doctor(f, { path: nodeKeepingYoung(f), env: { HOME: f.root, DROVER_TEST_REAL_NODE: process.execPath } }), "hooks-locks"), /^ok  hooks-locks  no stale lock$/);
   lockDir(f, "t2.lock", 30_000);
   r = hooksRun(f);
   assert.match(line(r, "hooks-locks"), /^WARN  hooks-locks  a lock is older than 10 s \(a hook stopped mid-write; the next hook clears it\)$/);

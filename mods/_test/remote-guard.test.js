@@ -22,6 +22,7 @@ function mkHost() {
   mkdirSync(inbox, { recursive: true });
   const host = globalThis.__host = { appHome: home, props: {}, notified: [], state: {}, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) };
   host.state[PKEY] = [LOCAL, REMOTE];
+  host.state["drover.agents"] = { agents: [{ id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 }], squads: [] };
   host.state[TKEY] = [card("T-LOCAL1", "P-LOCAL", { id: "T-LOCAL1" })];
   return host;
 }

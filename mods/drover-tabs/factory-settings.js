@@ -49,11 +49,11 @@ export function createFactorySettings({ parseUrl, refresh, saved = "" }) {
       return;
     }
     if ((r.state === "fresh" || r.state === "stale") && count) {
-      status = r.state === "fresh" && count.agents + count.squads === 0 ? "empty" : r.state; // stale wins: an offline copy never reads as "nothing found"
+      const empty = r.state === "fresh" && count.agents + count.squads === 0; // stale wins: an offline copy never reads as "nothing found"
+      status = empty ? "empty" : r.state;
       resolved = resolvedOf(r.resolved);
       result = { ...base, count, checkedAt: r.fetchedAt ?? null };
-      good = url;
-      firstRun = false;
+      if (!empty) { good = url; firstRun = false; }
       return;
     }
     status = "unavailable";

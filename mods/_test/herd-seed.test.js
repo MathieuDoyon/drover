@@ -1,8 +1,8 @@
-// F7 (T-MXTQGX8LG10): a machine with no saved herd writes the built-in defaults once; the soul lookup reads the data dir first.
+// F8 (T-MXTQH021C7Q): nothing seeds a herd. The soul lookup still reads the data dir first.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { DEFAULT_CONFIG, memberPrompt, AGENTS_KEY } from "../_lib/runs.js";
+import { memberPrompt, AGENTS_KEY } from "../_lib/runs.js";
 
 register("./hooks.js", import.meta.url);
 const IO = await import("../_lib/io.js");
@@ -14,47 +14,31 @@ beforeEach(() => {
 const saved = () => host.state[AGENTS_KEY];
 const customized = () => ({ agents: [{ id: "mine", name: "Mine", command: "claude", instructions: "", version: 1 }], squads: [] });
 
-test("seedHerd: a fresh profile saves the 13 agents and 5 squads one time", () => {
-  assert.equal(IO.seedHerd(), true);
-  assert.equal(saved().agents.length, 13);
-  assert.equal(saved().squads.length, 5);
-  assert.deepEqual(saved(), DEFAULT_CONFIG);
+test("no saved herd: the config reads empty and the read writes nothing", () => {
+  assert.deepEqual(IO.loadConfig(), { agents: [], squads: [] });
+  assert.equal(saved(), undefined);
 });
 
-test("seedHerd: a second run changes nothing", () => {
-  IO.seedHerd();
-  const first = saved();
-  assert.equal(IO.seedHerd(), false);
-  assert.equal(saved(), first);
-});
-
-test("seedHerd: a customized herd is never touched", () => {
+test("a customized or deliberately emptied herd is never touched", () => {
   host.state[AGENTS_KEY] = customized();
-  const before = saved();
-  assert.equal(IO.seedHerd(), false);
-  assert.equal(saved(), before);
-});
-
-test("seedHerd: a deliberately emptied herd is not restored, and a deleted default does not come back", () => {
+  assert.deepEqual(IO.loadConfig(), customized());
+  assert.deepEqual(saved(), customized());
   host.state[AGENTS_KEY] = { agents: [], squads: [] };
-  assert.equal(IO.seedHerd(), false);
+  assert.deepEqual(IO.loadConfig(), { agents: [], squads: [] });
   assert.deepEqual(saved(), { agents: [], squads: [] });
-  const noScout = { agents: DEFAULT_CONFIG.agents.filter((a) => a.id !== "scout"), squads: DEFAULT_CONFIG.squads.filter((s) => s.id !== "scouting") };
-  host.state[AGENTS_KEY] = noScout;
-  assert.equal(IO.seedHerd(), false);
-  assert.equal(saved(), noScout);
 });
 
-test("seedHerd: a corrupt saved herd is not overwritten", () => {
+test("a corrupt saved herd reads empty but is not overwritten", () => {
   for (const bad of [{ agents: "x" }, { squads: [] }, [], "text", 0, { agents: [], squads: {} }]) {
     host.state[AGENTS_KEY] = bad;
-    assert.equal(IO.seedHerd(), false);
+    assert.deepEqual(IO.loadConfig(), { agents: [], squads: [] });
     assert.equal(saved(), bad);
   }
 });
 
+const wrangler = { id: "wrangler", name: "Wrangler", soul: "wrangler", command: "claude", instructions: "", version: 1 };
+
 const ctx = (soulDirs) => ({ drover: "/d", souls: "/app/mods/drover-agents/souls", soulDirs });
-const wrangler = DEFAULT_CONFIG.agents.find((a) => a.id === "wrangler");
 
 test("soulDirs: a data-dir soul wins over the mod soul of the same name; others fall back to the mod folder", async () => {
   host.files["/h/.config/drover-herdr/souls/wrangler.md"] = "mine";

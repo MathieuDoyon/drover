@@ -26,7 +26,7 @@ Reads and writes `drover.tasks`; reads `drover.projects`, `drover.runs`, `drover
 
 ## Needs
 
-Nothing is required. The assignee menu lists the agents and squads saved by `drover-agents` (the built-in defaults when none are saved).
+Nothing is required. The assignee menu lists the agents and squads saved by `drover-agents`; there are no built-in substitutes when none are saved.
 
 Works alone: Yes: list, search, create, edit.
 

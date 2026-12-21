@@ -4,7 +4,7 @@ After [installing](install.md), switch to the layout: `herdr-app do layout.switc
 
 ## First run
 
-1. Open **Squads** (left nav → `Squads`, the bottom item above Settings) and click **Add default herd**. It adds the built-in agents and squads and never changes yours.
+1. Open **Squads** (left nav → `Squads`, the bottom item above Settings). On a fresh profile the first-run panel is prefilled with the public starter factory address. Click **Check and review**, read the dry run, then click **Import** only if you want those agents and squads. Nothing imports by itself; **Not now** writes nothing.
 2. Open **Projects** (left nav → `Projects`) and click **New**: a name, one or more git repositories (the first is the default), and the base branch (default `main`).
 3. Open the **Board** (left nav → `Work`).
 

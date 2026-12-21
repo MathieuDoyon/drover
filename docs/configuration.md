@@ -16,7 +16,7 @@ Each mod also has an `enabled` switch (default on; off hides the screen only). `
 
 | Mod | Setting | Default | Range | Meaning |
 | --- | --- | --- | --- | --- |
-| Agents | `default_squad` | empty | a squad id | Squad the Start picker selects first |
+| Agents | `default_squad` | empty | a squad id | Squad the Start picker selects first; empty means it asks |
 | Agents | `default_worktree` | off | | Start with Own git worktree ticked |
 | Agents | `default_report` | off | | Start with Report to Drover ticked |
 | Board | `visible_columns` | all 6 | at least one | Columns shown (screen only) |

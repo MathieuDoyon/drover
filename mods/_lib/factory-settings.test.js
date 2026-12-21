@@ -65,6 +65,7 @@ test("zero found is the empty state, not a success", async () => {
   const { fs } = make({ saved: DEFAULT_URL, refresh: async () => fresh(0, 0) });
   await fs.check();
   assert.equal(fs.view().status, "empty");
+  assert.equal(fs.view().saveUrl, null);
 });
 
 test("stale keeps the last copy's count and says why", async () => {

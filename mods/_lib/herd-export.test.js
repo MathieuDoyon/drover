@@ -90,6 +90,15 @@ test("scanSecrets: secret flags", () => {
   assert.deepEqual(rules("pass --token <value>"), []);
   assert.deepEqual(rules("the --token flag is required"), []);
 });
+test("scanSecrets: a memoized long scan is exact and each result array is independent", () => {
+  const text = `${"prefix ".repeat(50)}${GHP}${" suffix".repeat(40)}`;
+  const first = scanSecrets(text);
+  assert.deepEqual(first, ["github-token"]);
+  first.push("mutated");
+  assert.deepEqual(scanSecrets(text), ["github-token"]);
+  assert.deepEqual(scanSecrets(`${"clean ".repeat(100)}`), []);
+});
+
 test("scanSecrets: a sentence mentioning token, key, password and secret is clean; non-strings are clean", () => {
   assert.deepEqual(rules("Rotate the token, the API key, the password and the secret regularly."), []);
   assert.deepEqual(rules(null), []);

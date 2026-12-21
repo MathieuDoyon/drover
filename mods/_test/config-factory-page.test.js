@@ -55,14 +55,14 @@ test("Enter on a refused link shows the error state and starts no process", asyn
   assert.equal(globalThis.__host.state[KEY]["drover-config"]?.factory_url, undefined, "a refused link is never saved");
 });
 
-test("Check on a good link runs only git or host lookups, never an agent, and an unreachable factory is not saved", async () => {
+test("Check on a good link runs only git, host lookups or cache preparation, never an agent, and an unreachable factory is not saved", async () => {
   const { view, cx, execs } = await open({ saved: URL_OK });
   assert.equal(view.fxInput.value(), URL_OK);
   assert.equal(execs.length, 0, "opening the page fetches nothing");
   await view.fxCheck(cx);
   assert.equal(view.fx.view().status, "unavailable");
   assert.ok(execs.length > 0);
-  for (const e of execs) assert.match(e, /^(env -i |git config |dscacheutil |getent |sleep )/, e);
+  for (const e of execs) assert.match(e, /^(env -i |git config |dscacheutil |getent |sleep |mkdir )/, e);
   assert.ok(!execs.some((e) => /hc |drover |agent/.test(e.split(" git ")[0])), "no launch");
   const r = render(view, cx);
   assert.ok(r.texts.some((t) => /Not reachable/.test(t)));

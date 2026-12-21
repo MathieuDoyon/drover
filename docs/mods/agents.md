@@ -1,6 +1,6 @@
 # Agents & Squads
 
-`drover-agents`. Your agents (a command plus a soul and instructions) and squads (a leader and members with roles), the default herd, and the Start picker with its optional git worktree and report-to-Drover choices.
+`drover-agents`. Your agents (a command plus a soul and instructions) and squads (a leader and members with roles), factory review/import, and the Start picker with its optional git worktree and report-to-Drover choices.
 
 ![Agents & Squads](../../mods/drover-agents/preview.png)
 
@@ -10,7 +10,9 @@
 
 ## What the page shows
 
-A header (`Squads`, a `Squads · N | Agents · M` switch, `+ New squad` or `+ New agent` for the tab you are on, the Drover sidebar button) and a table. Squads: Squad | Leader | Members | Team (the names), with the version and `▶ Start` on each row. Agents: Agent | Command (soul, instructions, env count), with the version and `▶ Start`. Click a row to edit it. Above the table: where `▶ Start` opens (Space folder or a project), Add default herd, Export and Import. Not built yet: the factory bar and the Source and Status columns (they come with the factory cards).
+A header (`Squads`, a `Squads · N | Agents · M` switch, `+ New squad` or `+ New agent` for the tab you are on, the Drover sidebar button) and a table. Squads: Squad | Leader | Members | Status | Source | Team (the names), with the version and `▶ Start` on each row. Agents: Agent | Command (soul, instructions, env count), with the version and `▶ Start`. Click a row to edit it. Above the table: where `▶ Start` opens (Space folder or a project), Export and Import. The factory bar shows the saved factory, stale/update state, Refresh and Review import.
+
+On a profile that never saved a herd and has no factory URL, a first-run panel asks for the factory address, prefilled with the public starter factory. Check and review saves a found address and opens the dry run; Not now writes nothing and hides the panel only for that screen instance. There is no Add default herd button and no silent seed.
 
 ## Settings
 
@@ -19,7 +21,7 @@ Change them in Drover Config (see [Configuration](../configuration.md)).
 | Setting | Meaning |
 | --- | --- |
 | `enabled` | Drover Config → `enabled` (on by default). Off hides the screen and blanks it; the data and the `drover` CLI stay. |
-| `default_squad` | Empty. A squad id the Start picker selects when nothing was used before. |
+| `default_squad` | Empty. A squad id the Start picker selects when nothing was used before; empty means the picker asks. |
 | `default_worktree` | Off. Start the picker with Own git worktree ticked. |
 | `default_report` | Off. Start the picker with Report to Drover ticked (needs a running Drover). |
 

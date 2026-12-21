@@ -2,7 +2,7 @@
 // No fs, no exec, no network, no env. The caller reads the snapshot and the local facts and passes them in; this module only decides and describes.
 // One importer: the plan and the write are herd-export factoryPlan/apply. This module adds what the person sees and what a confirm binds.
 import { parseFactory, parseUrl } from "./factory.js";
-import { factoryPlan, apply, sha256, stableJson } from "./herd-export.js";
+import { factoryPlan, apply, sha256, sha256Async, stableJson, sameJson, prewarmFactoryPlan } from "./herd-export.js";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const COMMIT = /^[0-9a-f]{7,64}$/;
@@ -67,6 +67,77 @@ const empty = (extra) => ({
 
 const hide = (obj, name, value) => Object.defineProperty(obj, name, { value, enumerable: false });
 
+// Exact serialized size of stableJson while it is within the legacy-token cutoff; past the cutoff the exact total is irrelevant.
+// Long strings have a length floor of their characters plus quotes, so a large row is rejected without serializing every row.
+const stableJsonLength = (v, limit = 65536) => {
+  let n = 0;
+  const primitive = (x) => {
+    if (typeof x === "string" && n + x.length + 2 > limit) { n = limit + 1; return; }
+    n += (JSON.stringify(x) ?? "null").length;
+  };
+  const walk = (x) => {
+    if (n > limit) return;
+    if (Array.isArray(x)) {
+      n += 2;
+      for (let i = 0; i < x.length && n <= limit; i++) {
+        if (i) n++;
+        walk(x[i] === undefined ? null : x[i]);
+      }
+      return;
+    }
+    if (isObj(x)) {
+      n += 2;
+      const keys = Object.keys(x).filter((k) => x[k] !== undefined);
+      for (let i = 0; i < keys.length && n <= limit; i++) {
+        if (i) n++;
+        n += JSON.stringify(keys[i]).length + 1;
+        walk(x[keys[i]]);
+      }
+      return;
+    }
+    primitive(x);
+  };
+  walk(v);
+  return n;
+};
+
+const fileDigestMap = (files) => Object.fromEntries(Object.keys(files).sort().map((k) => [k, typeof files[k] === "string" ? { s: sha256(files[k]) } : { j: stableJson(files[k]) }]));
+const filesDigest = (files) => sha256(stableJson(fileDigestMap(files)));
+const catalogInput = (res) => {
+  const files = isObj(res?.files) ? res.files : null;
+  return stableJson({
+    state: res?.state ?? null, commit: res?.commit ?? null, fetchedAt: res?.fetchedAt ?? null, lastTry: res?.lastTry ?? null, error: res?.error ?? null,
+    files: files ? fileDigestMap(files) : null,
+  });
+};
+
+// Parsing is pure and the catalog is content-addressed already. Keep a small content-keyed parse memo so preview,
+// verify, confirm and Compare do not parse the same immutable catalog bytes four times. A mutation changes the key.
+const PARSE_CACHE_LIMIT = 8;
+const parseCache = new Map();
+const parseFactoryCached = (files) => {
+  const key = filesDigest(files);
+  if (parseCache.has(key)) return parseCache.get(key);
+  const parsed = parseFactory(files);
+  parseCache.delete(key);
+  parseCache.set(key, parsed);
+  while (parseCache.size > PARSE_CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value);
+  return parsed;
+};
+
+// Async preparation for the synchronous importView/confirmImport pair. It hashes exactly the large content those
+// functions will need (catalog, config, souls and the virtual import file), yielding through the host primitive.
+export async function prewarmImport(cfg, snapshot, ctx = {}, yielder) {
+  if (!isObj(snapshot) || !isObj(snapshot.files)) return false;
+  for (const k of Object.keys(snapshot.files).sort()) if (typeof snapshot.files[k] === "string") await sha256Async(snapshot.files[k], yielder);
+  await sha256Async(catalogInput(snapshot), yielder);
+  const parsed = parseFactoryCached(snapshot.files);
+  if (!parsed.ok) return false;
+  const factory = { origin: { url: typeof snapshot.url === "string" ? snapshot.url : "", commit: typeof snapshot.commit === "string" ? snapshot.commit : "" }, agents: parsed.agents, squads: parsed.squads, souls: parsed.souls };
+  await prewarmFactoryPlan(cfg, factory, ctx, yielder);
+  return true;
+}
+
 // cfg: the local herd. snapshot: { files: {path: text}, commit, url, fetchedAt, stale, error }. ctx: the local facts of herd-export plan.
 // picks: { "agent:<id>": { action: "skip" } }. The result is plain data (plus the hidden plan that confirmImport applies).
 export function importView(cfg, snapshot, ctx = {}, picks = {}) {
@@ -80,7 +151,7 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
   if (!COMMIT.test(commit)) return base({ ...meta, why: "The factory has no resolved commit; refresh it first", errors: ["No resolved commit"] });
   if (source === null) return base({ ...meta, why: "The factory address is not valid", errors: ["The factory address is not valid"] });
 
-  const parsed = parseFactory(snapshot.files);
+  const parsed = parseFactoryCached(snapshot.files);
   if (!parsed.ok) {
     const errors = parsed.errors.map((e) => `${e.path ? `${e.path}: ` : ""}${e.message ?? e.rule}`);
     return base({ ...meta, why: "The factory is not valid; nothing can be imported", errors });
@@ -168,7 +239,16 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
   else if (counts.held) why = "A row needs an acknowledgement that this view does not offer.";
   else if (writes === 0) why = "Nothing new to import.";
   const canImport = why === "";
-  const token = sha256(stableJson({ v: 1, commit, url, plan: plan.token, rows: sha256(stableJson(plan.rows)) }));
+  // Rows carry the full soul texts only so the person can read them. Small plans keep the exact legacy token bytes;
+  // a large plan must not hash that display text again. Its content is already bound by plan.token (file, herd, facts
+  // and choices), so the large-row component is a compact structural digest of the rows rather than their full text.
+  let rowsDigest;
+  if (stableJsonLength(plan.rows) <= 65536) rowsDigest = sha256(stableJson(plan.rows));
+  else {
+    const compactRows = plan.rows.map((r) => [r.key, r.kind, r.id, r.name, r.action, r.blocked ?? [], r.warnings ?? [], r.pendingAck ?? []]);
+    rowsDigest = sha256(stableJson(compactRows));
+  }
+  const token = sha256(stableJson({ v: 1, commit, url, plan: plan.token, rows: rowsDigest }));
 
   const view = {
     ok: true, errors: [], stale: snapshot.stale === true, rows, counts, buttonLabel: buttonLabel(writes), canImport, why, token, picks: chosen, commit, url, source,
@@ -257,11 +337,11 @@ export function barView(meta, counts, opts = {}) {
 export function sameConfirmedPlan(reviewed, fresh, created = []) {
   if (!isObj(reviewed) || !isObj(fresh) || !reviewed.plan || !fresh.plan || fresh.ok !== true || fresh.stale || fresh.counts.blocked) return false;
   if (created.length === 0 && reviewed.token !== fresh.token) return false;
-  const sig = (v, mine) => stableJson({
+  const sig = (v, mine) => ({
     commit: v.commit, url: v.url, picks: v.picks,
     rows: v.plan.rows.map((r) => [r.key, r.kind, r.kind === "soul" && r.action === "skip" && mine.includes(r.id) ? "add" : r.action, r.item ?? null, r.blocked ?? []]),
   });
-  return sig(reviewed, []) === sig(fresh, created);
+  return sameJson(sig(reviewed, []), sig(fresh, created));
 }
 
 // The local facts of the preview (soul texts, env files) against those read now. The souls this run wrote may appear; nothing else may change.
@@ -271,13 +351,17 @@ export function sameLocalFacts(a, b, written = []) {
   return a.envIds.size === b.envIds.size && [...a.envIds].every((x) => b.envIds.has(x));
 }
 
+const catalogShape = (res) => ({ state: res?.state ?? null, commit: res?.commit ?? null, fetchedAt: res?.fetchedAt ?? null, lastTry: res?.lastTry ?? null, error: res?.error ?? null, files: res?.files ?? null });
+export const sameCatalog = (a, b) => sameJson(catalogShape(a), catalogShape(b));
+
 // Full content identity of a catalog read: the metadata AND the files (a changed file at the same commit and time stamps is a change).
-export const catalogDigest = (res) => sha256(stableJson({ state: res?.state ?? null, commit: res?.commit ?? null, fetchedAt: res?.fetchedAt ?? null, lastTry: res?.lastTry ?? null, error: res?.error ?? null, files: res?.files ?? null }));
+export const catalogDigest = (res) => sha256(catalogInput(res));
 
 // Two reads of the local facts that must be equal (soul texts, env files). A read that failed is never equal.
 export function sameExactFacts(a, b) {
   const ok = (x) => isObj(x) && isObj(x.localSoulTexts) && x.envIds instanceof Set;
   if (!ok(a) || !ok(b)) return false;
-  const norm = (x) => stableJson({ texts: x.localSoulTexts, env: [...x.envIds].sort() });
-  return norm(a) === norm(b);
+  const ka = Object.keys(a.localSoulTexts), kb = Object.keys(b.localSoulTexts);
+  if (ka.length !== kb.length || !ka.every((k) => own(b.localSoulTexts, k) && a.localSoulTexts[k] === b.localSoulTexts[k])) return false;
+  return a.envIds.size === b.envIds.size && [...a.envIds].every((x) => b.envIds.has(x));
 }

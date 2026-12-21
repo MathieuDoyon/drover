@@ -36,12 +36,13 @@ test("the Agents tab lists the agents and offers '+ New agent'; the squads tab c
   nodeOf(o, "tab-squads").args.on_change[0](true, cx);
   assert.ok(draw(v).ids.includes("s-eng"));
 });
-test("kept: Add default herd, Export, Import, the Opens-in project chips, the Drover sidebar button", () => {
+test("kept: Export, Import, the Opens-in project chips, the Drover sidebar button; no default-herd button", () => {
   const o = draw(v);
-  for (const id of ["defaults", "export", "import", "in-space", "drover-sidebar"]) assert.ok(o.ids.includes(id), id);
+  for (const id of ["export", "import", "in-space", "drover-sidebar"]) assert.ok(o.ids.includes(id), id);
+  assert.ok(!o.ids.includes("defaults"));
 });
 test("no squads: the empty hint, still the add button", () => {
   H.state["drover.agents"] = { agents: [], squads: [] };
   const o = draw(v);
-  assert.ok(o.ids.includes("empty") && o.texts.includes("No squads yet. Press + New squad, or Add default herd."));
+  assert.ok(o.ids.includes("empty") && o.texts.includes("No squads yet. Press + New squad, or set a factory and review its import."));
 });

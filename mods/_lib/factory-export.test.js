@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { factoryTree } from "./factory-export.js";
 import { parseFactory } from "./factory.js";
-import { DEFAULT_AGENTS, DEFAULT_SQUADS } from "./runs.js";
 import { scanSecrets } from "./herd-export.js";
 import { runtimePrivateWords, wholeWord } from "../_test/private-words.js";
 
@@ -19,13 +18,6 @@ const factoryDir = path.join(root, "factory");
 const U = "/Users" + "/"; // home fixtures are built from parts: the repo-wide home-path scan reads this file too
 const GHP = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
 
-const readSouls = () => {
-  const souls = {};
-  for (const f of fs.readdirSync(soulsDir)) { const m = /^(.+)\.md$/.exec(f); if (m) souls[m[1]] = fs.readFileSync(path.join(soulsDir, f), "utf8"); }
-  return souls;
-};
-const defaults = () => ({ agents: structuredClone(DEFAULT_AGENTS), squads: structuredClone(DEFAULT_SQUADS) });
-const generate = (cfg = defaults(), opts = {}) => factoryTree(cfg, { souls: readSouls(), name: "Drover starter herd", description: "The built-in herd of Drover: its agents, squads and souls.", ...opts });
 const walk = (dir, base = dir, out = {}) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -33,6 +25,13 @@ const walk = (dir, base = dir, out = {}) => {
   }
   return out;
 };
+// The tracked factory/ tree is the one explicit starter source. Tests parse it back instead of importing defaults from runtime code.
+const sourceFiles = walk(factoryDir);
+const source = parseFactory(sourceFiles);
+if (!source.ok) throw new Error(`factory/ does not parse: ${JSON.stringify(source.errors)}`);
+const readSouls = () => structuredClone(source.souls);
+const defaults = () => ({ agents: structuredClone(source.agents), squads: structuredClone(source.squads) });
+const generate = (cfg = defaults(), opts = {}) => factoryTree(cfg, { souls: readSouls(), name: source.factory.name, description: source.factory.description, ...opts });
 
 test("the generator turns today's herd into a tree the F1 parser accepts: 13 agents, 5 squads, factory.md, _herd.md", () => {
   const r = generate();
@@ -48,21 +47,24 @@ test("the generator turns today's herd into a tree the F1 parser accepts: 13 age
   assert.deepEqual(parsed.ignored, []);
 });
 
-test("the parsed factory keeps today's meaning: commands, souls, leaders, members, soul texts", () => {
+test("the parsed factory keeps the tracked meaning: commands, souls, leaders, members, soul texts", () => {
   const parsed = parseFactory(generate().files);
-  const souls = readSouls();
-  for (const a of DEFAULT_AGENTS) {
+  for (const a of source.agents) {
     const got = parsed.agents.find((x) => x.id === a.id);
     assert.equal(got.name, a.name);
     assert.equal(got.command, a.command);
     assert.equal(got.soul, a.soul);
     assert.equal(got.version, a.version);
   }
-  for (const s of DEFAULT_SQUADS) {
+  for (const s of source.squads) {
     const got = parsed.squads.find((x) => x.id === s.id);
     assert.deepEqual({ ...got, description: undefined }, { ...s, description: undefined });
   }
-  for (const name of Object.keys(souls)) assert.equal(parsed.souls[name === "_herd" ? "_herd" : name], souls[name].replace(/\r\n/g, "\n"), name);
+  const scoping = source.squads.find((s) => s.id === "scoping");
+  assert.equal(scoping.leader, "pm");
+  assert.deepEqual(scoping.members.map((m) => m.agent), ["architect", "qa", "security", "writer", "scout"]);
+  assert.equal(source.agents.find((a) => a.id === "wrangler-2").command, "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium");
+  for (const name of Object.keys(source.souls)) assert.equal(parsed.souls[name], source.souls[name].replace(/\r\n/g, "\n"), name);
 });
 
 test("export, import and export again keep the same bytes", () => {
@@ -74,8 +76,14 @@ test("export, import and export again keep the same bytes", () => {
 });
 
 test("factory/ in this repo is exactly the generator output (no hand copy, no stale file)", () => {
-  assert.ok(fs.existsSync(factoryDir), "factory/ is missing: run drover-export.mjs --defaults --factory factory");
+  assert.ok(fs.existsSync(factoryDir), "factory/ is missing");
   assert.deepEqual(walk(factoryDir), generate().files);
+});
+
+test("the factory soul texts match the mod souls still shipped for upgraded herds", () => {
+  const disk = Object.fromEntries(fs.readdirSync(soulsDir).filter((f) => f.endsWith(".md")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(soulsDir, f), "utf8")]));
+  assert.deepEqual(Object.keys(source.souls).sort(), Object.keys(disk).sort());
+  for (const [name, text] of Object.entries(disk)) assert.equal(source.souls[name], text, name);
 });
 
 test("a secret in a command, a name or a soul text blocks the export and the message never shows it", () => {
@@ -96,14 +104,14 @@ test("a secret in a command, a name or a soul text blocks the export and the mes
 
 test("the exporter's home folder becomes ~; another home path blocks", () => {
   const cfg = defaults();
-  cfg.agents[0].command = `${U}alice/bin/claude --model x`;
+  cfg.agents.find((a) => a.id === "drover").command = `${U}alice/bin/claude --model x`;
   const souls = { ...readSouls(), drover: `# Soul: Drover (the coordinator)\n\nsee ${U}alice/notes/a.md\n` };
   const r = generate(cfg, { home: `${U}alice`, souls });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.match(r.files["agents/drover.md"], /command: "~\/bin\/claude --model x"/);
   assert.match(r.files["agents/drover.md"], /see ~\/notes\/a\.md/);
   assert.ok(!/alice/.test(JSON.stringify(r.files)));
-  cfg.agents[1].command = `${U}bob/bin/claude`;
+  cfg.agents.find((a) => a.id === "wrangler").command = `${U}bob/bin/claude`;
   assert.equal(generate(cfg, { home: `${U}alice` }).ok, false);
 });
 
@@ -120,14 +128,14 @@ test("a squad whose leader is not an agent, or a soul with no agent, is an error
 
 test("quoting: a command or role with quotes, backslashes and # survives a round trip", () => {
   const cfg = defaults();
-  cfg.agents[11].command = 'claude --append-system-prompt "say \\"hi\\" # now: ok"';
-  cfg.squads[4].members[0].role = 'Reviewer: "strict" \\ # one';
+  cfg.agents.find((a) => a.id === "claude").command = 'claude --append-system-prompt "say \\"hi\\" # now: ok"';
+  cfg.squads.find((s) => s.id === "dev-review").members[0].role = 'Reviewer: "strict" \\ # one';
   const r = generate(cfg);
   assert.equal(r.ok, true, JSON.stringify(r));
   const p = parseFactory(r.files);
   assert.equal(p.ok, true, JSON.stringify(p.errors));
-  assert.equal(p.agents.find((a) => a.id === "claude").command, cfg.agents[11].command);
-  assert.equal(p.squads.find((s) => s.id === "dev-review").members[0].role, cfg.squads[4].members[0].role);
+  assert.equal(p.agents.find((a) => a.id === "claude").command, cfg.agents.find((a) => a.id === "claude").command);
+  assert.equal(p.squads.find((s) => s.id === "dev-review").members[0].role, cfg.squads.find((s) => s.id === "dev-review").members[0].role);
 });
 
 test("no owner name, machine name, email, token, home path or env value in factory/", () => {
@@ -144,10 +152,11 @@ test("no owner name, machine name, email, token, home path or env value in facto
   assert.deepEqual(scanSecrets(text), []);
 });
 
-test("CLI: drover-export.mjs --defaults --factory <dir> writes the same tree; it refuses a folder that is not empty or ours", () => {
+test("CLI: drover-export.mjs --factory <dir> writes the saved herd as the same tree; it refuses a folder that is not empty or ours", () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
-  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--defaults", "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
+  fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
+  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
   try {
     const target = path.join(out, "factory");
     let r = run(target);
@@ -172,7 +181,8 @@ test("CLI: drover-export.mjs --defaults --factory <dir> writes the same tree; it
 test("CLI: a folder is replaced only when it is exactly an earlier export; anything else (extra files, links, a fake factory.md) is refused untouched", () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
-  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--defaults", "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
+  fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
+  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
   const refused = (dir, what) => { const r = run(dir); assert.equal(r.status, 1, `${what}: ${r.stdout}`); assert.match(r.stdout, /^error:/m, what); };
   try {
     const mk = (name) => { const d = path.join(out, name); assert.equal(run(d).status, 0); return d; };
@@ -214,6 +224,17 @@ test("CLI: a folder is replaced only when it is exactly an earlier export; anyth
     fs.mkdirSync(path.join(d, "agents", "sub"));
     refused(d, "a folder inside agents/");
     assert.deepEqual(fs.readdirSync(out).filter((n) => n.startsWith(".")), [], "no staging or backup folder is left behind");
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
+test("CLI: --defaults is gone, not a hidden substitute", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
+  const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
+  try {
+    const r = spawnSync(process.execPath, [bin, "--home", out, "--defaults", "--factory", path.join(out, "factory")], { encoding: "utf8" });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /^error: bad arguments/m);
+    assert.equal(fs.existsSync(path.join(out, "factory")), false);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 

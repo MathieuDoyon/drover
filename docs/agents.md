@@ -2,9 +2,11 @@
 
 In Drover the herd is your tasks, and each squad is a **drive**: one task, one trail, one leader. An agent is a command (`claude …`, `codex …`) with a soul (a Markdown file describing who it is and how it works).
 
-## The default herd
+## The starter factory
 
-Squads → **Add default herd** adds these (it never changes yours). ▶ on any agent or squad starts it with no task.
+Drover ships **no built-in herd** and imports nothing at install or start. On a profile that has never saved agents or squads and has no factory URL, the Squads screen shows a first-run panel prefilled with the public Drover factory address. **Check and review** checks the address, saves it only when a factory is found, and opens the import dry run. Nothing is imported or started until you review the plan and click **Import**. **Not now** writes nothing and hides the panel for that Squads view; because a cancellation is not saved, a still-fresh profile asks again the next time the screen is opened. A saved herd (even a deliberately empty one) is user data and is never replaced or prompted over.
+
+The starter factory contains these agents and squads. ▶ on any imported agent or squad starts it with no task.
 
 | Agent | Soul | Command | Job |
 | --- | --- | --- | --- |
@@ -27,13 +29,13 @@ The souls live in `mods/drover-agents/souls/`; `_herd.md` holds the rules shared
 | Scoping | PM + Architect, QA, Security, Writer, Scout | Scope a larger piece of work |
 | Dev + Reviewer | Claude + Codex reviewer | A quick dev and review pair |
 
-Edit or add agents and squads in the Squads screen. Profiles are versioned on save. Agent environment variables are masked: their values go to a private file, never into shared state.
+Edit or add agents and squads in the Squads screen. The factory bar shows the saved catalog, its stale state and whether an update is available; **Review import** opens the same dry run. Profiles are versioned on save. Agent environment variables are masked: their values go to a private file, never into shared state.
 
 ## Share a herd and move it to a new machine
 
 Squads → **Export…** and **Import…**, or `drover agents export` and `drover agents import`. A short walk-through: [Share a herd](guides/share-a-herd.md).
 
-`drover agents export --factory <dir>` writes the whole herd as a factory folder instead: `factory.md`, `agents/<id>.md` (the soul text is the body), `agents/_herd.md` and `squads/<id>.md`. It needs node, writes only to a new folder, an empty folder or a valid earlier export, one the importer parses with nothing left over (anything else, any link, prose or a half-edited file, is refused untouched; the new tree is swapped in whole), refuses an agent whose soul is owned by an agent that is not in the herd (a soul is carried as the body of the agent with that id), blocks on a secret or on a home path that is not yours, and turns your home folder into `~`. The `factory/` folder of this repository is generated from the built-in herd and the shipped souls: `node mods/drover-tasks/bin/drover-export.mjs --home <any dir> --defaults --souls mods/drover-agents/souls --factory factory` (a test fails when `factory/` differs from that output).
+`drover agents export --factory <dir>` writes the whole herd as a factory folder instead: `factory.md`, `agents/<id>.md` (the soul text is the body), `agents/_herd.md` and `squads/<id>.md`. It needs node, writes only to a new folder, an empty folder or a valid earlier export, one the importer parses with nothing left over (anything else, any link, prose or a half-edited file, is refused untouched; the new tree is swapped in whole), refuses an agent whose soul is owned by an agent that is not in the herd (a soul is carried as the body of the agent with that id), blocks on a secret or on a home path that is not yours, and turns your home folder into `~`. The `factory/` folder of this repository is the starter source. There is no `--defaults` or other hidden substitute: a factory export always comes from a saved herd (a test keeps the tracked tree byte-for-byte consistent with the strict generator round trip).
 
 **What is exported** (one file, `drover-herdr-agents-<date>.json`): for each agent its `id`, `name`, `soul` (a name), `command` (harness, model and effort) and `instructions`; for each squad its leader and members with roles. A squad brings its agents.
 
@@ -44,9 +46,11 @@ Squads → **Export…** and **Import…**, or `drover agents export` and `drove
 - Run history, tasks, projects, wakeups, notes.
 - Your home folder, where it can be rewritten: a standalone path in a command is written as `~`. Other home paths (for example inside `--config=/home/you/x.json`, or in instructions) can stay in the file with a warning. Read the JSON before you share it.
 
+A machine with no saved herd, a malformed saved herd or a deliberately empty herd has no hidden defaults: the CLI export fails instead of exporting a substitute.
+
 **Secrets block the export.** The scan looks at `command`, `instructions`, `name` and roles for token, key and private-key shapes (plus `--api-key`/`--token` flags, `AKIA…` and long `Bearer` values). A hit shows the agent, field and rule, never the value, and no file is made: edit the agent and export again. The scan is best effort, so read the text before you share it. Import runs the same scan on a friend's file and blocks only the rows that hit.
 
-**Soul limitation.** A soul travels as a name plus a hash, not its text. The soul files are the ones installed with the mod on each machine (`mods/drover-agents/souls/`). On import, a soul name you do not have becomes "no soul" (only the instructions apply, and you must tick the warning). A soul with the same name but different text keeps your file and shows a warning. So an export means same agents, same commands, same instructions, not the same soul text.
+**Soul limitation of the JSON file.** In a JSON export a soul travels as a name plus a hash, not its text. (A factory import is different: the soul text is in the factory files, is shown as untrusted text in the dry run, and is never overwritten once saved.) The soul files are the ones installed with the mod on each machine (`mods/drover-agents/souls/`). On import, a soul name you do not have becomes "no soul" (only the instructions apply, and you must tick the warning). A soul with the same name but different text keeps your file and shows a warning. So an export means same agents, same commands, same instructions, not the same soul text.
 
 **Import merges, it never replaces.** The preview lists `add`, `skip` (identical), `copy` (new id `<id>-2`) or `overwrite` per row, and nothing is written until Apply. A clash defaults to keep yours. An overwrite of an agent that has an environment needs a tick, and an id that already has an orphan environment file blocks the row. Added and copied agents start with no environment. An overwrite keeps the agent's existing environment, so the imported command and instructions run with it. The preview shows every command in full: an imported agent runs it on your machine, so read it first.
 

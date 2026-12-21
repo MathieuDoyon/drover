@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, addDefaults, DEFAULT_CONFIG, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES } from "./runs.js";
+import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES } from "./runs.js";
 
 const run = (id, started, ...terminals) => ({ id, started, terminals: terminals.map(([address, agent]) => ({ address, agent })) });
 
@@ -23,30 +23,6 @@ test("terminalName: the name of the run terminal with that address, else the add
   const runs = [{ id: "R1", terminals: [{ address: "t1", agent: "drover", name: "Drover" }] }];
   assert.equal(terminalName(runs, "t1"), "Drover");
   assert.equal(terminalName(runs, "t9"), "t9");
-});
-
-test("defaults: Scoping squad has pm leader and its members exist as agents", () => {
-  const sq = DEFAULT_CONFIG.squads.find((s) => s.id === "scoping");
-  assert.equal(sq.leader, "pm");
-  const ids = new Set(DEFAULT_CONFIG.agents.map((a) => a.id));
-  for (const id of ["pm", "architect", "qa", "security", "writer"]) assert.ok(ids.has(id), id);
-  assert.deepEqual(sq.members.map((m) => m.agent), ["architect", "qa", "security", "writer", "scout"]);
-  assert.ok(ids.has(sq.leader) && sq.members.every((m) => ids.has(m.agent)));
-});
-
-test("defaults: Wrangler 2 is a Codex Sol wrangler with the wrangler soul", () => {
-  const w2 = DEFAULT_CONFIG.agents.find((a) => a.id === "wrangler-2");
-  assert.equal(w2?.soul, "wrangler");
-  assert.equal(w2.command, "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium");
-});
-
-test("addDefaults: adds scoping to an old config, keeps user edits", () => {
-  const old = { agents: [{ id: "scout", name: "Mine", command: "x", version: 9 }], squads: [] };
-  const { config, added } = addDefaults(old);
-  assert.equal(config.agents.find((a) => a.id === "scout").name, "Mine");
-  assert.ok(config.agents.some((a) => a.id === "pm") && config.squads.some((s) => s.id === "scoping"));
-  assert.ok(added > 0);
-  assert.equal(addDefaults(config).added, 0);
 });
 
 import { isLiveDrover } from "./runs.js";

@@ -131,12 +131,21 @@ elif what == "task":
             seen.add("N-" + h); return "N-" + h
         for n in t["notes"]: print(f'- {t["id"]}#{nid(n)} · {datetime.datetime.fromtimestamp(n["at"] / 1000).strftime("%Y-%m-%d %H:%M")} · {n["by"]}{" · [" + n["kind"] + "]" if n.get("kind") else ""} · {n["text"]}')
 elif what == "squads":
-    cfg = d.get("drover.agents") or {}
-    for q in cfg.get("squads", []):
-        print(f'squad {q["id"]:<14} {q["name"]}: leader {q["leader"]}, members ' + (", ".join(m["agent"] for m in q.get("members", [])) or "none"))
-    for a in cfg.get("agents", []):
+    rawcfg = d.get("drover.agents")
+    cfg = rawcfg if isinstance(rawcfg, dict) else {}
+    squads = cfg.get("squads") if isinstance(cfg.get("squads"), list) else []
+    agents = cfg.get("agents") if isinstance(cfg.get("agents"), list) else []
+    shown = 0
+    for q in squads:
+        if not isinstance(q, dict) or not all(isinstance(q.get(k), str) and q.get(k) for k in ("id", "name", "leader")): continue
+        members = q.get("members") if isinstance(q.get("members"), list) else []
+        print(f'squad {q["id"]:<14} {q["name"]}: leader {q["leader"]}, members ' + (", ".join(m["agent"] for m in members if isinstance(m, dict) and isinstance(m.get("agent"), str)) or "none"))
+        shown += 1
+    for a in agents:
+        if not isinstance(a, dict) or not all(isinstance(a.get(k), str) and a.get(k) for k in ("id", "name", "command")): continue
         print(f'agent {a["id"]:<14} {a["name"]}: {a["command"]}')
-    if not cfg: print("default squads: cattle-drive, stray, scouting, dev-review (open the Squads screen once to save them)")
+        shown += 1
+    if not shown: print("no squads or agents yet (create one on the Squads screen, or review a factory import)")
 PY
 }
 # write_polls: poll count for `move` and `add` (one poll = 0.25 s; the default is 5 s = 20 polls). DROVER_WRITE_WAIT exists for tests: a whole number of

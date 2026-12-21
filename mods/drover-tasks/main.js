@@ -5,7 +5,7 @@ import { v_flex, h_flex, InputState, Input, Popover } from "gpui-base";
 import { agents, terminals, run, theme, shared, setShared } from "herdr";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
 import { GROUPS, projectOf, add, update, matches, menuChange, FILTER_FIELDS, toggleFilter, clearFilters, matchesFilter, filterValues, searchFilters, filterChips } from "./store.js";
-import { seedHerd, dismissNeed, load, loadRuns, loadProjects, loadConfig, spaceProject, sidebarSpace, save, edit, pick, openProof, openBoard, hasProjectDrover, openProjects, watchInbox, watchWakes, modSettings, needsWorld, startNeeds, retryRemote, remoteSend, remoteWriteState, takeRemoteOutcomes, watchMachines, machineView, startAsks } from "./io.js";
+import { dismissNeed, load, loadRuns, loadProjects, loadConfig, spaceProject, sidebarSpace, save, edit, pick, openProof, openBoard, hasProjectDrover, openProjects, watchInbox, watchWakes, modSettings, needsWorld, startNeeds, retryRemote, remoteSend, remoteWriteState, takeRemoteOutcomes, watchMachines, machineView, startAsks } from "./io.js";
 import { cardKey, bannerKey, visibleBanners } from "./needs.js";
 import { lineLabel } from "./runline.js";
 import { queryResetKey } from "./jump.js";
@@ -27,7 +27,6 @@ const DOT = (t) => ({ needs: t.blocked, review: t.done, working: t.working, todo
 export default class Tasks extends View {
   init(_props, cx) {
     this.query = "";
-    seedHerd();
     bind({ shared, modSettings });
     whenLoaded("drover-tasks", cx);
     // The CLI consumers (inbox and wakeup delivery) keep running while the screen is off (decision G2: off is screen only).

@@ -23,7 +23,7 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 | [`drover-newtask`](mods/newtask.md) | Work | A key that opens the Create task dialog from anywhere |
 | [`drover-jump`](mods/jump.md) | Work | A key (off until you turn it on) that opens a dialog to jump to any card, run or project |
 | [`drover-projects`](mods/projects.md) | Work | Projects: name, repos, folders and base branch that tasks and runs point at |
-| [`drover-agents`](mods/agents.md) | Agents | Agents (command + soul), squads (leader + members), the default herd and the Start picker |
+| [`drover-agents`](mods/agents.md) | Agents | Agents (command + soul), squads (leader + members), factory import and the Start picker |
 | [`drover-runs`](mods/runs.md) | Agents | Every run with its members' live status: Open room, Focus, Stop, Forget |
 | [`drover-wakeups`](mods/wakeups.md) | Agents | Scheduled messages to an agent or a task's agent |
 | [`drover-artifacts`](mods/artifacts.md) | Agents | The Markdown files agents wrote to the work folder, by project, read-only |

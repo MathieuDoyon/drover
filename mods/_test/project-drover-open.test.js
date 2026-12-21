@@ -7,10 +7,15 @@ register("./hooks.js", import.meta.url);
 const APP = { id: "P-1", name: "App", repos: [{ path: "/r/app", default: true }], folders: [], branch: "main" };
 const OTHER = { id: "P-2", name: "Other", repos: [{ path: "/r/other", default: true }], folders: [], branch: "main" };
 let host, calls, ran, n;
+// Launch tests name their runners explicitly; there is no default herd to lean on.
+const HERD = { agents: [
+  { id: "drover", name: "Drover", soul: "drover", command: "claude", instructions: "", version: 1 },
+  { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
+], squads: [] };
 const setup = ({ projects = [APP, OTHER], runs = [], terminals = [], failOpen = false, failFocus = false } = {}) => {
   calls = []; ran = []; n = 0;
   host = globalThis.__host = { appHome: "/app", home: "/home/u", props: {}, notified: [], terminals, spaces: [{ id: "sp-other", name: "Unrelated", tabs: [{ id: "tab-o" }] }],
-    focused: { space: "sp-other", cwd: "/somewhere" }, state: { "drover.projects": projects, "drover.runs": runs }, readTextFile: async () => null };
+    focused: { space: "sp-other", cwd: "/somewhere" }, state: { "drover.projects": projects, "drover.runs": runs, "drover.agents": HERD }, readTextFile: async () => null };
   host.run = async (cmd, args) => { ran.push([cmd, args]); if (failFocus) throw new Error("no such terminal"); };
   host.exec = async (cmd, args) => {
     if (cmd === "git") return { code: 0, stdout: "/r/app\n" };
