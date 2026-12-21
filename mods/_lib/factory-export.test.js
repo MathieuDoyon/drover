@@ -246,3 +246,28 @@ test("a soul whose owning agent is not in the herd is named in the refusal (soul
   assert.equal(r.ok, false);
   assert.deepEqual(r.errors, [{ path: "agents/ranch-hand.md", rule: "soul-owner-agent-missing" }]);
 });
+
+test("factoryTree: coordinator true round-trips through Markdown frontmatter", () => {
+  const cfg = defaults();
+  delete cfg.agents.find((a) => a.id === "drover").coordinator;
+  cfg.agents.find((a) => a.id === "wrangler").coordinator = true;
+  const r = generate(cfg);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(r.files["agents/wrangler.md"], /^coordinator: true$/m);
+  const parsed = parseFactory(r.files);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  assert.equal(parsed.agents.find((a) => a.id === "wrangler").coordinator, true);
+  assert.equal(parsed.agents.filter((a) => a.coordinator === true).length, 1);
+});
+
+test("the starter factory marks drover as its Main coordinator", () => {
+  assert.equal(source.agents.find((a) => a.id === "drover")?.coordinator, true);
+});
+
+test("factoryTree: a non-boolean coordinator marker is refused, never silently dropped", () => {
+  const cfg = defaults();
+  cfg.agents.find((a) => a.id === "drover").coordinator = "true";
+  const r = generate(cfg);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => e.rule === "coordinator"), JSON.stringify(r.errors));
+});

@@ -32,6 +32,7 @@ export function factoryTree(cfg, opts = {}) {
 
   for (const a of cfg.agents) {
     const path = `agents/${a.id}.md`;
+    if (a.coordinator !== undefined && typeof a.coordinator !== "boolean") bad(path, "coordinator");
     const own = a.soul === a.id && typeof souls[a.id] === "string";
     if (a.soul && a.soul === a.id && !own) bad(path, "soul-missing");
     if (a.soul && a.soul !== a.id && !(hasOwn(a.soul) && typeof souls[a.soul] === "string")) bad(path, "soul-owner-agent-missing");
@@ -39,7 +40,7 @@ export function factoryTree(cfg, opts = {}) {
     const role = a.role ? String(a.role) : roleOf(a, souls[a.soul]);
     const fm = [
       "---", `schema_version: ${SCHEMA_VERSION}`, `id: ${q(a.id)}`, `name: ${q(a.name)}`, `role: ${q(role)}`, `command: ${q(command)}`, `version: ${Number.isInteger(a.version) ? a.version : 1}`,
-      ...(a.soul && a.soul !== a.id ? [`soul: ${q(a.soul)}`] : []), "---",
+      ...(a.soul && a.soul !== a.id ? [`soul: ${q(a.soul)}`] : []), ...(a.coordinator === true ? ["coordinator: true"] : []), "---",
     ].join("\n");
     files[path] = `${fm}\n${own ? text(souls[a.id]) : ""}`;
   }

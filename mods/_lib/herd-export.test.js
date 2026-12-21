@@ -1181,3 +1181,41 @@ test("factory: an unserialized plan checked against a replacement source is stal
   assert.ok(apply(cfg0(), p, { ...factsOf(), factory: A }).applied);
   assert.ok(apply(cfg0(), p, factsOf()).applied); // no replacement supplied: the bound source is used
 });
+
+test("herd export/import/apply round-trips the Main coordinator marker", () => {
+  const src = cfg0();
+  src.agents[0].coordinator = true;
+  const f = exportHerd(src, expOpts()).file;
+  assert.equal(JSON.parse(f).agents.find((a) => a.id === "scout").coordinator, true);
+  const empty = { agents: [], squads: [] };
+  const p = plan(empty, f, ctxOf(), {});
+  assert.deepEqual(p.errors, []);
+  const out = apply(empty, p, ctxOf());
+  assert.equal(out.error, undefined, JSON.stringify(out));
+  assert.equal(out.config.agents.find((a) => a.id === "scout").coordinator, true);
+});
+
+test("herd export refuses corrupt multiple coordinators", () => {
+  const c = { agents: [agent("a", { coordinator: true }), agent("b", { coordinator: true })], squads: [] };
+  assert.match(exportHerd(c, expOpts()).error ?? "", /coordinator/i);
+});
+
+test("herd import: a non-boolean coordinator blocks that agent row, never the whole file", () => {
+  const p = bad(file([fa("good"), fa("badcoord", { coordinator: "true" })]));
+  assert.deepEqual(p.errors, []);
+  assert.equal(row(p, "agent:good").action, "add");
+  assert.equal(row(p, "agent:badcoord").action, "blocked");
+});
+
+test("herd apply refuses a final herd with two Main coordinators", () => {
+  const existing = { agents: [agent("boss", { coordinator: true })], squads: [] };
+  const p = plan(existing, file([fa("other", { coordinator: true })]), ctxOf(), {});
+  assert.deepEqual(p.errors, []);
+  const out = apply(existing, p, ctxOf());
+  assert.match(out.error ?? "", /coordinator/i);
+});
+
+test("herd export refuses a non-boolean coordinator marker instead of dropping it", () => {
+  const c = { agents: [agent("a", { coordinator: "true" })], squads: [] };
+  assert.match(exportHerd(c, expOpts()).error ?? "", /coordinator/i);
+});

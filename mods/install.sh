@@ -9,7 +9,7 @@
 # SAFE UPDATES (docs/install.md): an owner-changed managed file is never overwritten. A managed copy is replaced only when its bytes equal the incoming
 # copy, the stored baseline (what the last install wrote), or (guarded) the committed bytes of its own source; otherwise it is KEPT untouched, the
 # incoming copy lands beside it as <file>.new, and the run exits 1. Links are repointed or removed only when they still equal what install recorded;
-# a link whose mod folder is absent from the checkout is retired under the same rule.
+# a link whose mod folder has no main.js in the checkout is retired under the same rule.
 set -euo pipefail
 cd "$(dirname "$0")"
 home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -236,10 +236,11 @@ sync_managed() {
 # Refresh the generated copies first (byte-equal copies of _lib).
 # The list of shared files is _lib/copies.txt (the self-contained test reads it too).
 # This includes the T3 mods: their local state helpers are t3-state.js, not the managed store.js.
-[ ! -f drover-github/query.js ] || sync_managed drover-github/query.js drover-config/query.js drover-github/query.js # the dialog checks the default query with the GitHub parser
-[ ! -f drover-t3-menu/space-switch.js ] || sync_managed drover-t3-menu/space-switch.js drover-t3-tabs/space-switch.js drover-t3-menu/space-switch.js
+[ ! -f drover-github/query.js ] || [ ! -f drover-config/main.js ] || sync_managed drover-github/query.js drover-config/query.js drover-github/query.js # the dialog checks the default query with the GitHub parser
+[ ! -f drover-t3-menu/space-switch.js ] || [ ! -f drover-t3-tabs/main.js ] || sync_managed drover-t3-menu/space-switch.js drover-t3-tabs/space-switch.js drover-t3-menu/space-switch.js
 for mod in drover-*/; do
   mod="${mod%/}"
+  [ -f "$mod/main.js" ] || continue
   while IFS= read -r f; do [ -n "$f" ] && sync_managed "_lib/$f" "$mod/$f" "_lib/$f"; done < _lib/copies.txt
 done
 # Does a running Herdr hold older shared code than the disk now? Herdr is not known to re-import a changed _lib file on its in-place reload
@@ -288,7 +289,7 @@ ensure_link() { # <name> <path> <wanted target>; returns 1 when a link was kept
   fi
   ln -sfn "$want" "$path"; link_set "$name" "$want" || true; return 0
 }
-# Dropped mods never enter the drover-*/ loop, so their links are found by a union scan: valid mods/drover-* names in the record,
+# Dropped mods never pass the drover-*/ loops, so their links are found by a union scan: valid mods/drover-* names in the record,
 # plus drover-* symlinks already in the home (a legacy install may have no record). A record name is never trusted as a path.
 valid_mod_link_record() {
   case "$1" in mods/drover-*) ;; *) return 1 ;; esac
@@ -310,7 +311,7 @@ retire_dropped_link() { # <mod>: the same equal-to-record guard as the skip path
   if [ -L "$target" ]; then
     cur="$(readlink "$target")"
     if [ -n "$rec" ] && [ "$cur" = "$rec" ]; then
-      if link_set "mods/$mod"; then rm "$target"; echo "retired $mod: the mod folder is absent"; else link_forget_failed "$target"; fi
+      if link_set "mods/$mod"; then rm "$target"; echo "retired $mod: no main.js in the checkout"; else link_forget_failed "$target"; fi
     else
       echo "KEPT link $target -> $cur ($([ -n "$rec" ] && echo owner-changed || echo 'unknown baseline')): not removed"
       kept=1
@@ -323,13 +324,13 @@ retire_dropped_mods() {
   local name target dmod
   if [ -f "$lrec" ]; then
     while IFS=$'\t' read -r name target || [ -n "$name" ]; do
-      if valid_mod_link_record "$name" && [ ! -d "${name#mods/}" ]; then add_dropped_mod "${name#mods/}"; fi
+      if valid_mod_link_record "$name" && [ ! -f "${name#mods/}/main.js" ]; then add_dropped_mod "${name#mods/}"; fi
     done < "$lrec"
   fi
   for target in "$home"/mods/drover-*; do
     [ -L "$target" ] || continue
     dmod="${target##*/}"
-    if valid_mod_link_record "mods/$dmod" && [ ! -d "$dmod" ]; then add_dropped_mod "$dmod"; fi
+    if valid_mod_link_record "mods/$dmod" && [ ! -f "$dmod/main.js" ]; then add_dropped_mod "$dmod"; fi
   done
   if [ "${#dropped_mods[@]}" -gt 0 ]; then
     for dmod in "${dropped_mods[@]}"; do retire_dropped_link "$dmod"; done
@@ -361,6 +362,7 @@ chk_finish() {
 }
 for mod in drover-*/; do
   mod="${mod%/}"
+  [ -f "$mod/main.js" ] || continue
   target="$home/mods/$mod"
   case " ${DROVER_SKIP_MODS:-} " in *" $mod "*)
     if [ -L "$target" ]; then

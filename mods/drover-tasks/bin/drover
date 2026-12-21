@@ -42,7 +42,7 @@ usage: drover tasks [tag|column] [--project <id|name>]   list tasks (id, column,
        drover archive <T-…>                               archive a task (like the editor's Archive button)
        drover start <T-…|-> <squad|agent> [--worktree] [--project <id|name>]   open a squad (or 1 agent) on a task, or none (-);
                                                   its leader reports to you ($HC_TERMINAL_ID);
-                                                  --project (agent drover only) binds that Drover to a project (queue mode)
+                                                  --project (the Main coordinator agent only) binds it to a project (queue mode)
        drover resume <R-…|T-…> [--recover|--cancel]   reopen a gone squad (leader + members) with their sessions: a run id, or a card id (its newest run);
                                                   needs a card that is not Done or archived and an ended run. --cancel stops an attempt in flight;
                                                   after a crash the card stays claimed until you run --recover (kills what the attempt owns, adopts or releases)
@@ -343,7 +343,7 @@ doctor() {
   rm="$(cd -P "$(dirname "$me")/../.." && pwd)"   # the repo's mods/ folder
   # 1. mods-linked: every repo mod has a symlink in the home that resolves to it. DROVER_SKIP_MODS is install-time only: a missing link is a FAIL.
   for m in "$rm"/drover-*/; do
-    m="${m%/}"; [ -d "$m" ] || continue; name="${m##*/}"; total=$((total + 1)); t="$dhome/mods/$name"
+    m="${m%/}"; [ -f "$m/main.js" ] || continue; name="${m##*/}"; total=$((total + 1)); t="$dhome/mods/$name"
     if [ -L "$t" ]; then
       [ "$(cd -P "$t" 2>/dev/null && pwd)" = "$m" ] || { nbad=$((nbad + 1)); bad="$bad$name points elsewhere"$'\n'; }
     elif [ -e "$t" ]; then nbad=$((nbad + 1)); bad="$bad$name not a link"$'\n'
@@ -367,13 +367,13 @@ doctor() {
   else
     nbad=0; bad=""
     for m in "$rm"/drover-*/; do
-      m="${m%/}"; [ -d "$m" ] || continue; name="${m##*/}"
+      m="${m%/}"; [ -f "$m/main.js" ] || continue; name="${m##*/}"
       while IFS= read -r f; do
         [ -n "$f" ] || continue
         cmp -s "$rm/_lib/$f" "$m/$f" 2>/dev/null || { nbad=$((nbad + 1)); bad="$bad$name/$f"$'\n'; }
       done < "$rm/_lib/copies.txt"
     done
-    if [ -f "$rm/drover-github/query.js" ] && ! cmp -s "$rm/drover-github/query.js" "$rm/drover-config/query.js" 2>/dev/null; then nbad=$((nbad + 1)); bad="${bad}drover-config/query.js"$'\n'; fi
+    if [ -f "$rm/drover-github/query.js" ] && [ -f "$rm/drover-config/main.js" ] && ! cmp -s "$rm/drover-github/query.js" "$rm/drover-config/query.js" 2>/dev/null; then nbad=$((nbad + 1)); bad="${bad}drover-config/query.js"$'\n'; fi
     if [ "$nbad" -eq 0 ]; then doctor_emit ok lib-copies "every shared copy equals _lib"
     else doctor_emit FAIL lib-copies "differs: $nbad files, first ${bad%%$'\n'*}; run install.sh"; fi
   fi

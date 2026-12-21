@@ -9,7 +9,7 @@ beforeEach(() => {
     focused: { space: "s1", terminal: "tTodos" },
     spaces: [{ id: "s1", name: "herdr", tabs: [{ id: "tab1" }] }, { id: "s2", name: "gallery-all", tabs: [{ id: "tab2" }] }],
     panes: [{ terminal: "t1", tab: "tab1" }, { terminal: "t2", tab: "tab2" }],
-    state: { "drover.agents": { agents: [], squads: [] }, "drover.runs": [
+    state: { "drover.agents": { agents: [{ id: "drover", name: "Drover", command: "claude", instructions: "", version: 1 }], squads: [] }, "drover.runs": [
       { id: "R1", started: 1, terminals: [{ address: "t1", agent: "drover", name: "Drover" }] },
       { id: "R2", started: 9, terminals: [{ address: "t2", agent: "drover", name: "Drover" }] }] },
     readTextFile: async () => JSON.stringify({ settings: { default_report: true } }) };
@@ -47,4 +47,28 @@ test("picker: defaults to the same-space Drover, lists both, a pick applies to t
   globalThis.__rec = null;
   p.picked.drover = "t2";
   assert.equal(p.droverAt(), "t2");
+});
+
+test("picker: Report to uses the custom Main coordinator's display name", async () => {
+  host.props = { overlay: "o", pick: "T-1" };
+  host.state["drover.tasks"] = [{ id: "T-1", title: "t", desc: "", column: "todo", priority: "P2", tags: [], notes: [], created: 1 }];
+  host.state["drover.agents"] = { agents: [
+    { id: "boss", name: "Boss", command: "claude", instructions: "", version: 1, coordinator: true },
+    { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
+  ], squads: [] };
+  host.state["drover.runs"] = [{ id: "RB", started: 1, terminals: [{ address: "t1", agent: "boss", name: "Boss", coordinator: true }] }];
+  host.panes = [{ terminal: "t1", tab: "tab1" }];
+  const cx = { notify() {}, spawn: (fn) => Promise.resolve().then(() => fn(cx)), timer: { every() {} } };
+  const v = new Agents(); v.init({}, cx);
+  await until(() => C.ready("drover-agents"), "the picker's settings layer loaded");
+  globalThis.__rec = { ids: [], texts: [] };
+  v.dialog.render(cx);
+  assert.ok(globalThis.__rec.texts.some((x) => x.includes("Report to Boss")), JSON.stringify(globalThis.__rec.texts));
+  assert.equal(globalThis.__rec.texts.some((x) => x.includes("Report to Drover")), false);
+  // The enabled report row, not the disabled look-alike: the live coordinator terminal is found and shown with its address.
+  assert.ok(globalThis.__rec.texts.some((x) => x.includes("Report to Boss (t1)")), `enabled row carries the live terminal: ${JSON.stringify(globalThis.__rec.texts)}`);
+  assert.equal(globalThis.__rec.texts.some((x) => x.includes("is not running")), false, "no disabled branch while the coordinator is live");
+  const p = v.dialog;
+  assert.equal(p.droverAt(), "t1", "the frozen coordinator terminal is the report target");
+  globalThis.__rec = null;
 });

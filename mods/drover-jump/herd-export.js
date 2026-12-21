@@ -315,6 +315,8 @@ const digestOf = (c) => sha256(stableJson(c));
 
 export function exportHerd(cfg, opts = {}) {
   if (!validCfg(cfg)) return { error: "No agents to export" };
+  if (cfg.agents.some((a) => a?.coordinator !== undefined && typeof a.coordinator !== "boolean")) return { error: "Main coordinator markers must be true or false" };
+  if (cfg.agents.filter((a) => a?.coordinator === true).length > 1) return { error: "More than one agent is marked Main coordinator" };
   const all = opts.agents === undefined && opts.squads === undefined;
   const wantAgents = new Set(all ? cfg.agents.map((a) => a.id) : opts.agents ?? []);
   const wantSquads = new Set(all ? cfg.squads.map((s) => s.id) : opts.squads ?? []);
@@ -347,7 +349,7 @@ export function exportHerd(cfg, opts = {}) {
     const soulOk = typeof a.soul === "string" && SOUL.test(a.soul) && typeof hash === "string" && HASH.test(hash);
     if (a.soul && !soulOk) warnings.push({ id, field: "soul", rule: "soul-missing" });
     const needs = envNamesOf(a.envLog).length;
-    return { id, name: String(a.name ?? ""), ...(soulOk ? { soul: a.soul, soulHash: hash } : {}), command, instructions, ...(needs ? { needsEnv: needs } : {}) };
+    return { id, name: String(a.name ?? ""), ...(soulOk ? { soul: a.soul, soulHash: hash } : {}), command, instructions, ...(a.coordinator === true ? { coordinator: true } : {}), ...(needs ? { needsEnv: needs } : {}) };
   });
   const outSquads = squads.map((s) => {
     const id = String(s.id);
@@ -400,6 +402,7 @@ function readFileUncached(text, supported) {
       seen.add(x.id);
     }
   }
+  if (agents.filter((a) => isObj(a) && a.coordinator === true).length > 1) return { errors: ["More than one agent is marked Main coordinator"] };
   return { agents, squads };
 }
 
@@ -449,7 +452,12 @@ function cleanAgent(raw) {
   }
   const soulHash = typeof raw.soulHash === "string" && HASH.test(raw.soulHash) ? raw.soulHash : undefined;
   const needsEnv = Number.isInteger(raw.needsEnv) && raw.needsEnv > 0 && raw.needsEnv <= 100 ? raw.needsEnv : undefined;
-  return { item: { id: idOk ? raw.id : "", name, ...(soul ? { soul } : {}), ...(soulHash ? { soulHash } : {}), command, instructions, ...(needsEnv ? { needsEnv } : {}) }, problems };
+  let coordinator = false;
+  if (raw.coordinator !== undefined) {
+    if (typeof raw.coordinator !== "boolean") problems.push(problem("bad-field", "coordinator"));
+    else coordinator = raw.coordinator;
+  }
+  return { item: { id: idOk ? raw.id : "", name, ...(soul ? { soul } : {}), ...(soulHash ? { soulHash } : {}), command, instructions, ...(coordinator ? { coordinator: true } : {}), ...(needsEnv ? { needsEnv } : {}) }, problems };
 }
 
 function cleanSquad(raw) {
@@ -498,7 +506,7 @@ export function factoryFile(f) {
   const agents = (Array.isArray(f?.agents) ? f.agents : []).map((a) => {
     const soul = isObj(a) && typeof a.soul === "string" ? a.soul : undefined;
     const text = soul !== undefined && own(souls, soul) ? souls[soul] : undefined;
-    return { id: a?.id, name: a?.name, ...(soul !== undefined ? { soul } : {}), ...(typeof text === "string" ? { soulHash: soulHash(text, herd) } : {}), command: a?.command, instructions: "" };
+    return { id: a?.id, name: a?.name, ...(soul !== undefined ? { soul } : {}), ...(typeof text === "string" ? { soulHash: soulHash(text, herd) } : {}), command: a?.command, instructions: "", ...(a?.coordinator === true ? { coordinator: true } : {}) };
   });
   const squads = (Array.isArray(f?.squads) ? f.squads : []).map((s) => ({ id: s?.id, name: s?.name, leader: s?.leader, members: s?.members }));
   return JSON.stringify({ format: FORMAT, version: VERSION, exported: "1970-01-01T00:00:00.000Z", app: "factory", agents, squads });
@@ -686,12 +694,14 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
       }
     } else {
       // A factory has no Extra instructions: they are not compared, and a local one is never touched.
-      const same = existing.name === item.name && (existing.soul ?? undefined) === item.soul && existing.command === item.command && (inc || (existing.instructions ?? "") === item.instructions);
+      const same = existing.name === item.name && (existing.soul ?? undefined) === item.soul && existing.command === item.command && (existing.coordinator === true) === (item.coordinator === true) && (inc || (existing.instructions ?? "") === item.instructions);
       if (same) action = "skip";
       else {
         action = ["copy", "overwrite", "keep"].includes(c.action) ? c.action : "keep";
         if (existing.command !== item.command) warn("command-changed", "The command of an existing agent changes", "command");
         if (!inc && (existing.instructions ?? "") !== item.instructions) warn("instructions-changed", "The instructions of an existing agent change", "instructions");
+        if ((existing.coordinator === true) !== (item.coordinator === true))
+          warn("coordinator-changed", item.coordinator === true ? "The import marks this agent as Main coordinator" : "This agent loses its Main coordinator mark", "coordinator");
       }
     }
     if (action === "add" || action === "copy") {
@@ -727,11 +737,28 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
     const agentRow = {
       ...base, action, blocked: [], warnings, pendingAck, item: out,
       ...(newId ? { newId } : {}), ...(version ? { version, envNames, hasEnv } : {}),
-      ...(existing ? { existing: { name: existing.name, soul: existing.soul, command: existing.command, instructions: existing.instructions ?? "", version: existing.version } } : {}),
+      ...(existing ? { existing: { name: existing.name, soul: existing.soul, command: existing.command, instructions: existing.instructions ?? "", ...(existing.coordinator === true ? { coordinator: true } : {}), version: existing.version } } : {}),
     };
     rows.push(agentRow);
     agentRows.set(item.id, agentRow);
   });
+
+  // Coordinator designation visibility, computed against the plan's PROJECTED final marks so the warning never lies
+  // about the apply: only rows that write (add/copy/overwrite, not held for an acknowledgement) contribute, and an
+  // overwrite first removes the mark of the agent it replaces — so keep rows say nothing and a transfer (one row
+  // unmarking the old coordinator, another marking the new) is not called a second. Add/copy rows have no existing
+  // row to diff, so their own designation move gets a visibility warning when no second results.
+  const final = new Set(cfg.agents.filter((a) => a.coordinator === true).map((a) => a.id));
+  const writing = rows.filter((r) => r.kind === "agent" && r.item && WRITES.includes(r.action) && !(r.pendingAck ?? []).length);
+  for (const r of writing) {
+    if (r.action === "overwrite") final.delete(r.item.id);
+    if (r.item.coordinator === true) final.add(r.item.id);
+  }
+  for (const r of writing) {
+    if (r.item.coordinator !== true) continue;
+    if (final.size > 1) r.warnings.push({ code: "coordinator-second", text: "A second Main coordinator would be marked: the apply refuses the import while another agent is marked", field: "coordinator" });
+    else if (r.action === "add" || r.action === "copy") r.warnings.push({ code: "coordinator-adds", text: "This agent imports as the Main coordinator", field: "coordinator" });
+  }
 
   file.squads.forEach((raw, i) => {
     const { item, problems } = cleanSquad(raw);
@@ -799,6 +826,8 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
 function finalProblem(agents, squads, writtenAgents, writtenSquads) {
   const ids = new Set();
   for (const a of agents) { if (ids.has(a.id)) return `Two agents share the id ${shown(a.id)}`; ids.add(a.id); }
+  if (agents.some((a) => a.coordinator !== undefined && typeof a.coordinator !== "boolean")) return "Main coordinator markers must be true or false";
+  if (agents.filter((a) => a.coordinator === true).length > 1) return "More than one agent is marked Main coordinator";
   const sids = new Set();
   for (const s of squads) { if (sids.has(s.id)) return `Two squads share the id ${shown(s.id)}`; sids.add(s.id); }
   for (const id of [...writtenAgents, ...writtenSquads]) if (!ID.test(id)) return `Bad id ${shown(String(id).slice(0, 20))}`;
@@ -838,7 +867,7 @@ export function apply(cfg, p, ctx = {}) {
       if (problems.length || agentSecrets(it).length) return { error: `Agent ${shown(String(it.id).slice(0, 64))} is not valid` };
       if (it.soul && isObj(ctx.localSouls) && !(SOUL.test(it.soul) && own(ctx.localSouls, it.soul)) && !souls.some((x) => x.name === it.soul)) return { stale: true };
       const existing = agents.find((a) => a.id === it.id);
-      const base = { id: it.id, name: it.name, ...(it.soul ? { soul: it.soul } : {}), command: it.command, instructions: it.instructions, ...(it.origin ? { origin: it.origin } : {}) };
+      const base = { id: it.id, name: it.name, ...(it.soul ? { soul: it.soul } : {}), command: it.command, instructions: it.instructions, ...(it.coordinator === true ? { coordinator: true } : {}), ...(it.origin ? { origin: it.origin } : {}) };
       if (r.action === "overwrite") {
         if (!existing) return { error: `No agent ${shown(it.id)} to overwrite` };
         if (envIds.has(it.id) && p.choices[r.key]?.ackEnv !== true) return { error: `Agent ${shown(it.id)} has an environment: acknowledge the overwrite` };

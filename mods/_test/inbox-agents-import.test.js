@@ -73,6 +73,14 @@ test("dry run writes nothing and returns the plan text and a token", async () =>
   assert.equal(host.state[NONCES], undefined);
 });
 
+test("dry run shows the coordinator bit of a marked agent and the designation warning", async () => {
+  const d = await dry(file([fa("fresh", { coordinator: true })]));
+  assert.match(d, /add agent fresh/);
+  assert.match(d, /coordinator: true/, `the CLI preview carries the bit: ${d}`);
+  const over = await dry(file([fa("wrangler", { instructions: "other", coordinator: true })]));
+  assert.match(over, /warning:.*coordinator/i, `the CLI preview warns on the designation difference: ${over}`);
+});
+
 test("--confirm with the token applies in ONE setShared and the clash keeps mine", async () => {
   const f = file([fa("fresh"), fa("wrangler", { instructions: "other" })], [{ id: "crew", name: "crew", leader: "fresh", members: [] }]);
   const d = await dry(f);

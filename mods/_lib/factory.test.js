@@ -406,3 +406,15 @@ test("parse: __proto__ and constructor keys and ids are plain data", () => {
   assert.equal(Object.prototype.hasOwnProperty.call(p.souls, "__proto__"), false);
   assert.equal(p.agents.some((a) => a.id === "__proto__"), true);
 });
+
+test("parse: coordinator frontmatter is a boolean, optional, and unique across agents", () => {
+  const r = parseFactory(tree({ "agents/boss.md": agentMd("boss", { extra: ["coordinator: true"] }) }));
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.agents.find((a) => a.id === "boss").coordinator, true);
+  assert.equal("coordinator" in r.agents.find((a) => a.id === "wrangler"), false, "a missing coordinator key stays absent");
+  bad(tree({ "agents/boss.md": agentMd("boss", { extra: ["coordinator: yes"] }) }), /coordinator/i);
+  bad(tree({
+    "agents/boss.md": agentMd("boss", { extra: ["coordinator: true"] }),
+    "agents/boss-2.md": agentMd("boss-2", { extra: ["coordinator: true"] }),
+  }), /coordinator/i);
+});

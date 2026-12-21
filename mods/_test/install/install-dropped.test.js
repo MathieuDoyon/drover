@@ -1,4 +1,4 @@
-// Dropped-mod cleanup: a recorded or legacy home link whose mod folder is gone from the checkout is retired only under the link-record rules.
+// Dropped-mod cleanup: a recorded or legacy home link whose mod has no main.js in the checkout is retired only under the link-record rules.
 // Minimal fixture: two empty mods, no shared copies, a stub herdr-app. Everything is disposable.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -121,4 +121,61 @@ test("dropped mod cleanup validates a record name before constructing its home p
   const r = run(fx);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(readlinkSync(nested), fx.root, "a path built from a malformed record name was removed");
+});
+
+test("dropped leftover without main.js: an unknown-baseline legacy link is kept and reported", () => {
+  const fx = installed();
+  const leftover = join(fx.mods, "drover-retired");
+  mkdirSync(leftover);
+  writeFileSync(join(leftover, "jsconfig.json"), "{}\n");
+  rmSync(lrec(fx));
+  const r = run(fx);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /KEPT link .*drover-retired.*unknown baseline/);
+  assert.ok(lexists(lpath(fx)), "the unknown-baseline link was removed");
+});
+
+test("dropped leftover without main.js: an absent link only causes its stale record to be forgotten", () => {
+  const fx = installed();
+  const leftover = join(fx.mods, "drover-retired");
+  mkdirSync(leftover);
+  writeFileSync(join(leftover, "jsconfig.json"), "{}\n");
+  unlinkSync(lpath(fx));
+  const r = run(fx);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(lexists(lpath(fx)), false, "the leftover directory was linked as a live mod");
+  assert.doesNotMatch(recs(fx), /^mods\/drover-retired\t/m, "the stale record remains");
+});
+
+test("dropped mod leftover without main.js is retired and receives no managed copies", () => {
+  const fx = installed();
+  const leftover = join(fx.mods, "drover-retired");
+  writeFileSync(join(fx.mods, "_lib", "shared.js"), "shared\n");
+  writeFileSync(join(fx.mods, "_lib", "copies.txt"), "shared.js\n");
+  mkdirSync(leftover);
+  writeFileSync(join(leftover, "gpui-kit.d.ts"), "// untracked\n");
+  writeFileSync(join(leftover, "jsconfig.json"), "{}\n");
+  for (const [source, file, target] of [["drover-github", "query.js", "drover-config"], ["drover-t3-menu", "space-switch.js", "drover-t3-tabs"]]) {
+    mkdirSync(join(fx.mods, source));
+    writeFileSync(join(fx.mods, source, "main.js"), "live\n");
+    writeFileSync(join(fx.mods, source, file), "managed\n");
+    mkdirSync(join(fx.mods, target));
+    writeFileSync(join(fx.mods, target, "jsconfig.json"), "{}\n");
+  }
+  const shim = join(fx.root, "shim-check");
+  const checkLog = join(fx.root, "checks.log");
+  mkdirSync(shim);
+  writeFileSync(join(shim, "herdr-app"), `#!/bin/sh\nprintf '%s\\n' "$2" >> ${JSON.stringify(checkLog)}\n[ "$1" = check ] || exit 1\n[ -f "$2/main.js" ]\n`, { mode: 0o755 });
+  const r = run(fx, shim);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok   drover-present$/m, "the live mod was not checked");
+  const checks = readFileSync(checkLog, "utf8").split("\n").filter(Boolean).map((p) => p.split("/").pop()).sort();
+  assert.deepEqual(checks, ["drover-github", "drover-present", "drover-t3-menu"].sort(), "the checked mods are not exactly the live mods");
+  assert.equal(lexists(lpath(fx)), false, "the stale link remains");
+  assert.equal(lexists(join(leftover, "shared.js")), false, "a shared copy was written into the leftover directory");
+  assert.equal(lexists(join(fx.mods, "drover-config", "query.js")), false, "a managed copy was written into the drover-config leftover directory");
+  assert.equal(lexists(join(fx.mods, "drover-t3-tabs", "space-switch.js")), false, "a managed copy was written into the drover-t3-tabs leftover directory");
+  assert.equal(lexists(join(leftover, "gpui-kit.d.ts")), true, "the untracked leftover file was removed");
+  assert.equal(lexists(join(leftover, "jsconfig.json")), true, "the untracked leftover file was removed");
+  assert.doesNotMatch(recs(fx), /^mods\/drover-retired\t/m, "the stale record remains");
 });

@@ -105,6 +105,20 @@ test("the drover-config query.js copy edited: FAIL lib-copies", () => {
   assert.equal(status(doctor(f), "lib-copies"), "FAIL");
 });
 
+test("a dropped mod leftover without main.js is not a mod link or copy target", () => {
+  const f = fx();
+  const leftover = join(f.repo, "mods", "drover-config");
+  rmSync(leftover, { recursive: true, force: true });
+  mkdirSync(leftover);
+  writeFileSync(join(leftover, "gpui-kit.d.ts"), "// untracked\n");
+  writeFileSync(join(leftover, "jsconfig.json"), "{}\n");
+  unlinkSync(join(f.home, "mods", "drover-config"));
+  const r = doctor(f);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(status(r, "mods-linked"), "ok", line(r, "mods-linked"));
+  assert.equal(status(r, "lib-copies"), "ok", line(r, "lib-copies"));
+});
+
 const runtimeSouls = (f, files = { "_herd.md": "herd", "wrangler.md": "soul" }) => {
   const dir = join(f.root, ".config", "drover-herdr", "souls");
   mkdirSync(dir, { recursive: true });

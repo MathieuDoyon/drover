@@ -127,6 +127,19 @@ test("Import: Preview reads facts, shows the rows, and writes nothing; Apply mak
   assert.match(d.result, /no environment/);
 });
 
+test("Import: a coordinator-marked agent row renders its Main coordinator marker in the dialog", async () => {
+  const v = await open({ import: true });
+  const d = v.dialog;
+  typeInto(d.text, file([a("chief", { coordinator: true, version: undefined })]));
+  click(v, "preview");
+  await until(() => d.view?.ok, "previewed");
+  const r = render(v);
+  const row = find(r.root, "row-agent:chief");
+  assert.ok(row, "the row renders");
+  assert.ok(r.texts.some((t) => /Main coordinator/.test(t)), `the bit is visible in the GUI, not only the row model: ${JSON.stringify(r.texts.filter((t) => /coordinator/i.test(t)))}`);
+  assert.ok(r.texts.some((t) => /coordinator/i.test(t) && /⚠|imports as/i.test(t)), "the designation warning shows in the dialog");
+});
+
 test("Import: a path is read with the host reader; a bad path is an error, not a crash", async () => {
   files["/home/u/x.json"] = file([{ id: "fresh", name: "F", command: CMD, instructions: "" }]);
   const v = await open({ import: true });

@@ -2,9 +2,19 @@
 
 Your agents and squads (the herd) can move in two explicit ways: a factory URL (the first-run and Squads factory flow, with a dry run and soul texts) or one JSON file (below). Nothing is imported silently in either flow. The reference is in [Agents and the herd](../agents.md#share-a-herd-and-move-it-to-a-new-machine); this guide is the short walk-through.
 
+## Build and host a squad factory
+
+1. Create or import the agents and squads you want in **Squads**. Mark at most one agent as **Main coordinator** if the factory needs one.
+2. Run `drover agents export --factory <dir>`. The export writes `factory.md`, `agents/<id>.md` and `squads/<id>.md`, plus `agents/_herd.md` when shared soul rules exist; it refuses detected secrets, another person's home path, and a target folder it cannot replace safely. Factories carry soul texts, not per-agent Extra instructions. The export contains the whole saved herd, including soul texts, and its secret scan is best effort: read every generated file before publishing.
+3. Edit `factory.md` so its name and description describe your herd, then commit and push the reviewed folder to a github.com or gitlab.com repository, public or private. It can be the repository root or a subfolder.
+4. Copy the repository link or tree link. In Drover, paste it in the first-run prompt or in left nav → `Drover` → **Squads & factory** → **Factory URL**, then press **Check**.
+5. Open **Squads** → **Review import**, read the dry run, and import explicitly.
+
+A private repository uses your existing Git credential helper; never put a token in the URL. The exact layout and coordinator semantics are in [Agents and the herd](../agents.md#build-and-host-your-own-squad-factory).
+
 ## Factory import on a fresh machine
 
-1. Open **Squads**. On a profile that has never saved a herd and has no factory URL, the first-run panel is prefilled with the public Drover factory address.
+1. Open **Squads**. On a profile that has never saved a herd and has no factory URL, the first-run panel is prefilled with the public starter factory suggestion. Paste your own factory URL instead if you have one.
 2. Click **Check and review**. The check saves the address only after it finds a factory, then opens the dry run. Offline or an invalid link writes nothing and opens nothing.
 3. Read the plan, including every command and untrusted soul text, then click **Import** only if you want those local copies. Cancel writes nothing. Refreshing the factory later never changes the copies you imported.
 

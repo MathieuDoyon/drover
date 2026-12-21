@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES } from "./runs.js";
+import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, resumedTerminal, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES } from "./runs.js";
 
 const run = (id, started, ...terminals) => ({ id, started, terminals: terminals.map(([address, agent]) => ({ address, agent })) });
 
@@ -621,6 +621,17 @@ test("terminalRecord: session, kind and an absolute cwd are kept; unknown ones a
   assert.deepEqual(terminalRecord("t1", agent, 5), terminalRecord("t1", agent, 5, undefined, {}));
 });
 
+
+test("terminalRecord/resumedTerminal: launch-time coordinator identity is frozen and carried", () => {
+  const boss = { id: "boss", name: "Boss", role: "Boss", command: "claude" };
+  const drover = { id: "drover", name: "Drover", role: "Drover", command: "claude" };
+  assert.equal(terminalRecord("tb", boss, 5, undefined, { coordinator: true }).coordinator, true);
+  assert.equal(terminalRecord("td", drover, 5, undefined, { coordinator: false }).coordinator, false, "a squad-use drover must not fall back to legacy coordinator identity");
+  assert.equal(terminalRecord("tw", { id: "w", name: "W", role: "W", command: "claude" }, 5, undefined, { coordinator: false }).coordinator, false, "every launch record freezes the boolean explicitly");
+  const again = resumedTerminal("tb2", terminalRecord("tb", boss, 5, undefined, { coordinator: true }), { model: "m", started: 9 });
+  assert.equal(again.coordinator, true);
+});
+
 test("lineageOf / squadRows: session, kind and cwd; a legacy record has none and renders as before", () => {
   const run = lineRun({ terminals: [T("t2", { kind: "codex", session: UUID2, cwd: "/r" }), T("t3", { role: "leader", kind: "claude", session: UUID }), T("t4")] });
   const rows = squadRows(lineageOf(run, [], new Map(), new Set(["t2", "t3", "t4"]), 0));
@@ -674,6 +685,16 @@ test("rebindDrover: moves the Drover's terminal, reportTo of its squads and wake
   assert.deepEqual(r.wakes.map((w) => w.target), ["t1yt", "T-X"]);
   assert.equal(rebindDrover(runs, wakes, "t0", "t1").runs, runs);
 });
+
+
+test("rebindDrover: a frozen custom coordinator is moved even when the current designation changed", () => {
+  const runs = [{ id: "R-b", started: 1, terminals: [{ address: "tb", agent: "boss", name: "Boss", coordinator: true, session: SID }] }];
+  const wakes = [{ id: "W", target: "tb" }];
+  const r = rebindDrover(runs, wakes, "tb", "tb2", { id: "other", name: "Other" });
+  assert.equal(r.runs[0].terminals[0].address, "tb2");
+  assert.equal(r.runs[0].terminals[0].coordinator, true);
+  assert.equal(r.wakes[0].target, "tb2");
+});
 test("staleDrovers: Drover terminals with a session id whose address is gone, newest run first", () => {
   const runs = [
     { id: "a", started: 1, terminals: [{ address: "t1", agent: "drover", session: SID }] },
@@ -681,4 +702,28 @@ test("staleDrovers: Drover terminals with a session id whose address is gone, ne
     { id: "c", started: 5, terminals: [{ address: "t4", agent: "drover" }, { address: "t5", agent: "drover", session: SID }] },
   ];
   assert.deepEqual(staleDrovers(runs, new Set(["t5"])), [{ address: "t2", session: SID }, { address: "t1", session: SID }]);
+});
+
+test("saveAgent: turning on Main coordinator moves the marker in the same save; turning it off marks nobody", () => {
+  const cfg = { agents: [
+    { id: "a", name: "A", command: "x", instructions: "", version: 1, coordinator: true },
+    { id: "b", name: "B", command: "x", instructions: "", version: 1 },
+  ], squads: [] };
+  const r = saveAgent(cfg, { id: "b", name: "B", command: "x", instructions: "", coordinator: true });
+  assert.equal(r.error, undefined);
+  assert.equal(r.agent.coordinator, true);
+  assert.deepEqual(r.config.agents.map((a) => [a.id, a.coordinator === true]), [["a", false], ["b", true]]);
+  const off = saveAgent(r.config, { id: "b", name: "B", command: "x", instructions: "", coordinator: false });
+  assert.equal(off.config.agents.some((a) => a.coordinator === true), false);
+});
+
+test("saveAgent: a corrupt multi-coordinator herd is refused unless this save chooses the one coordinator", () => {
+  const cfg = { agents: [
+    { id: "a", name: "A", command: "x", instructions: "", version: 1, coordinator: true },
+    { id: "b", name: "B", command: "x", instructions: "", version: 1, coordinator: true },
+  ], squads: [] };
+  assert.match(saveAgent(cfg, { id: "a", name: "A", command: "x", coordinator: false }).error ?? "", /coordinator/i);
+  const fixed = saveAgent(cfg, { id: "a", name: "A", command: "x", coordinator: true });
+  assert.equal(fixed.error, undefined);
+  assert.deepEqual(fixed.config.agents.map((a) => a.coordinator === true), [true, false]);
 });

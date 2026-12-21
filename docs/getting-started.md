@@ -4,11 +4,23 @@ After [installing](install.md), switch to the layout: `herdr-app do layout.switc
 
 ## First run
 
-1. Open **Squads** (left nav → `Squads`, the bottom item above Drover). On a fresh profile the first-run panel is prefilled with the public starter factory address. Click **Check and review**, read the dry run, then click **Import** only if you want those agents and squads. Nothing imports by itself; **Not now** writes nothing.
+1. Open **Squads** (left nav → `Squads`, the bottom item above Drover). Drover ships **zero built-in agents, squads, or souls**. On a fresh profile the first-run panel asks for a factory URL and is prefilled with the public starter factory suggestion. Paste your own factory URL or keep the suggestion, click **Check and review**, read the dry run, then click **Import** only if you want those agents and squads. Nothing imports by itself; **Not now** writes nothing.
 2. Open **Projects** (left nav → `Projects`) and click **New**: a name, one or more git repositories (the first is the default), and the base branch (default `main`).
 3. Open the **Board** (left nav → `Work`).
 
 ## How to
+
+### Build and host your own squad factory
+
+You can **build and host your own squad factory** instead of using the public starter catalog:
+
+1. Create or import the agents and squads you want in **Squads**.
+2. Export them as a factory folder: `drover agents export --factory <dir>`.
+3. Edit `factory.md` so its name and description describe your herd. A factory carries soul texts, not per-agent Extra instructions. The export contains the whole saved herd, including soul texts, and its secret scan is best effort: read every generated file before publishing.
+4. Commit and push the reviewed folder to a github.com or gitlab.com repository, public or private. It can be the repository root or a subfolder.
+5. Point Drover at its URL in the first-run prompt, or later in left nav → `Drover` → **Squads & factory** → **Factory URL** → **Check**. Then open **Squads** → **Review import** and import only after reading the dry run.
+
+Private repositories use your existing Git credential helper; never put a token in the URL. The folder layout, URL forms and update rules are in [Agents and the herd](agents.md#build-and-host-your-own-squad-factory); a shorter walk-through is in [Share a herd](guides/share-a-herd.md#build-and-host-a-squad-factory).
 
 ### Create a task
 

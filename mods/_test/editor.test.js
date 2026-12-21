@@ -540,11 +540,71 @@ test("toggle mode keeps both drafts", () => {
 });
 
 test("agent mode: a last pick of drover is not the default; claude is", async () => {
+  host.state["drover.agents"] = { agents: [{ id: "drover", name: "Drover", command: "claude" }, { id: "claude", name: "Claude", command: "claude" }], squads: [] };
   host.state["drover.agents.last"] = { runner: { kind: "agent", id: "drover" } };
   const e = openAgent();
   const l = e.launch = fakeLaunch(); l.open();
   await save(e); await flush();
   assert.deepEqual(l.calls[0][1], agent);
+});
+
+// The coordinator never runs a one-shot create and is never a start choice in the editor: the exclusion follows the
+// resolved Main coordinator, not the literal id drover. Both directions, both seams (default runner, send options).
+const COORD_HERD = { agents: [
+  { id: "drover", name: "Drover", command: "claude" },
+  { id: "boss", name: "Boss", command: "claude", coordinator: true },
+  { id: "claude", name: "Claude", command: "claude" },
+], squads: [] };
+const FALLBACK_HERD = { agents: [
+  { id: "drover", name: "Drover", command: "claude" },
+  { id: "boss", name: "Boss", command: "claude" },
+  { id: "claude", name: "Claude", command: "claude" },
+], squads: [] };
+
+test("editor: with a custom coordinator, it is not offered and not the default; plain drover is offered and can be the default", async () => {
+  host.state["drover.agents"] = COORD_HERD;
+  const e = open();
+  const keys = e.sendOptions({ muted: "" }).map((o) => o.key);
+  assert.equal(keys.includes("agent-boss"), false, `the coordinator is never a start choice: ${keys}`);
+  assert.ok(keys.includes("agent-drover"), `plain drover is an ordinary agent now: ${keys}`);
+  assert.ok(keys.includes("agent-claude"));
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "boss" } };
+  assert.equal(open().runner, "drover", "a last pick of the coordinator falls back to the first non-coordinator agent");
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "drover" } };
+  assert.equal(open().runner, "drover", "plain drover can be the one-shot default");
+});
+
+test("editor: when claude itself is the coordinator, the one-shot default is never claude but a non-coordinator agent", () => {
+  host.state["drover.agents"] = { agents: [
+    { id: "drover", name: "Drover", command: "claude" },
+    { id: "claude", name: "Claude", command: "claude", coordinator: true },
+    { id: "boss", name: "Boss", command: "claude" },
+  ], squads: [] };
+  assert.equal(open().runner !== "claude", true, "no last pick: the literal claude fallback must not be the coordinator");
+  assert.equal(open().runner, "drover", "the fallback is the first non-coordinator agent");
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "claude" } };
+  assert.equal(open().runner, "drover", "a last pick of the coordinator falls back to a non-coordinator agent");
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "boss" } };
+  assert.equal(open().runner, "boss", "a non-coordinator last pick still wins");
+});
+
+test("editor: an empty herd falls back sanely (no crash, a string id)", () => {
+  host.state["drover.agents"] = { agents: [], squads: [] };
+  const r = open().runner;
+  assert.equal(typeof r, "string");
+  assert.ok(r.length > 0);
+});
+
+test("editor: with the drover fallback coordinator, drover is not offered nor the default; a custom agent is both", () => {
+  host.state["drover.agents"] = FALLBACK_HERD;
+  const e = open();
+  const keys = e.sendOptions({ muted: "" }).map((o) => o.key);
+  assert.equal(keys.includes("agent-drover"), false, `the fallback coordinator is never a start choice: ${keys}`);
+  assert.ok(keys.includes("agent-boss"), `an unmarked custom agent is offered: ${keys}`);
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "drover" } };
+  assert.equal(open().runner, "boss", "a last pick of drover falls back to the first non-coordinator agent");
+  host.state["drover.agents.last"] = { runner: { kind: "agent", id: "boss" } };
+  assert.equal(open().runner, "boss", "an unmarked custom agent can be the one-shot default");
 });
 
 test("agent mode: Create during a held paste launches with the image link and keeps the file", async () => {

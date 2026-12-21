@@ -4,6 +4,7 @@
 import { parseSourceUrl } from "./sources.js";
 import { isOrgSlug, ORG_SLUG_RE } from "./lessons.js";
 import { parseReview } from "./evidence.js";
+import { resolveCoordinator } from "./coordinator.js";
 
 export const KEY = "drover.tasks";
 export const COLUMNS = [
@@ -705,8 +706,11 @@ export function runnerChoices(cfg) {
     ...cfg.agents.map((a) => ({ kind: "agent", id: a.id, name: a.name, detail: a.command })),
   ];
 }
-// The coordinator identity (drover) never runs a one-shot create: it would pass for the coordinator.
-export const agentChoices = (cfg) => runnerChoices(cfg).filter((c) => c.kind === "agent" && c.id !== "drover");
+// The resolved coordinator never runs a one-shot create: it would pass for the coordinator.
+export const agentChoices = (cfg) => {
+  const coordinator = resolveCoordinator(cfg).id;
+  return runnerChoices(cfg).filter((c) => c.kind === "agent" && c.id !== coordinator);
+};
 export const canCreateAgent = (prompt) => String(prompt ?? "").trim().length > 0;
 export const startHint = (name) => `${name} will start working right after creation.`;
 

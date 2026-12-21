@@ -2,6 +2,8 @@
 import { repoOf, update, CLAIMING, columnName, clearClaimToken } from "./store.js";
 import { cfg } from "./config.js";
 import { lessonPaths, titles as lessonTitles, titleLine, utf8Length, LAYER_FILES } from "./lessons.js";
+import { coordinatorRef, resolveCoordinator } from "./coordinator.js";
+export { resolveCoordinator } from "./coordinator.js";
 
 export const AGENTS_KEY = "drover.agents";
 export const BIND_KEY = "drover.binding"; // project id -> start time of a bind in flight
@@ -110,13 +112,23 @@ export function saveAgent(cfg, fields) {
   const name = String(fields.name ?? "").trim();
   if (!name) return { error: "Name is required" };
   if (!argv(fields.command).length) return { error: "Command is required" };
+  if (fields.coordinator !== undefined && typeof fields.coordinator !== "boolean") return { error: "Main coordinator must be true or false" };
   const cur = cfg.agents.find((a) => a.id === fields.id);
   const id = cur?.id ?? (slug(name) || "agent");
   if (!cur && cfg.agents.some((a) => a.id === id)) return { error: `An agent named ${id} exists` };
+  const marked = cfg.agents.filter((a) => a.coordinator === true);
+  if (marked.length > 1 && fields.coordinator !== true) return { error: "More than one agent is marked Main coordinator; choose one before saving" };
   const line = envLogLine(fields.envEvent);
   const envLog = [...envLogLines(cur?.envLog), ...(line ? [line] : [])].slice(-ENV_LOG_MAX);
-  const agent = { id, name, ...(cur?.soul ? { soul: cur.soul } : {}), command: String(fields.command).trim(), instructions: String(fields.instructions ?? "").trim(), ...(envLog.length ? { envLog } : {}), ...(cur?.origin ? { origin: cur.origin } : {}), version: (cur?.version ?? 0) + 1 };
-  return { config: { ...cfg, agents: cur ? cfg.agents.map((a) => (a.id === id ? agent : a)) : [...cfg.agents, agent] }, agent };
+  const coordinator = fields.coordinator ?? cur?.coordinator === true;
+  const agent = { id, name, ...(cur?.soul ? { soul: cur.soul } : {}), command: String(fields.command).trim(), instructions: String(fields.instructions ?? "").trim(), ...(coordinator ? { coordinator: true } : {}), ...(envLog.length ? { envLog } : {}), ...(cur?.origin ? { origin: cur.origin } : {}), version: (cur?.version ?? 0) + 1 };
+  const strip = (a) => {
+    if (a.coordinator !== true) return a;
+    const { coordinator: _drop, ...rest } = a;
+    return rest;
+  };
+  const agents = cur ? cfg.agents.map((a) => (a.id === id ? agent : fields.coordinator === true ? strip(a) : a)) : [...cfg.agents.map((a) => (fields.coordinator === true ? strip(a) : a)), agent];
+  return { config: { ...cfg, agents }, agent };
 }
 
 export function saveSquad(cfg, fields) {
@@ -260,7 +272,7 @@ export function leaderPrompt(task, leader, members, ctx) {
       members.map((m) => `- ${m.address} ${m.name}: ${m.role}`).join("\n") +
       "\nGive them work with `hc send <address> \"<text>\"`, wait with `hc wait <address>`, read results with `hc read <address>`."
     : "";
-  const report = ctx.reportTo ? `\n\nDrover (your coordinator) is ${ctx.reportTo}. Report each STATUS to it: hc send ${ctx.reportTo} "STATUS: …".` : "";
+  const report = ctx.reportTo ? `\n\nThe Main coordinator is ${ctx.reportTo}. Report each STATUS to it: hc send ${ctx.reportTo} "STATUS: …".` : "";
   const done = task ? `\n\nWhen your result is ready for review, run: ${ctx.drover} move ${task.id} review`
     : ctx.project ? (ctx.project.queue === true
       ? `\n\nYou are bound to project ${ctx.project.name} (${ctx.project.id}): queue mode. Follow the soul section Queue mode now.`
@@ -467,7 +479,7 @@ export function resumePrompt(kind, info) {
 // sourceSession = the id that was resumed; session = the effective id (Codex may write a new rollout: io.js patches it, scoped).
 export const resumedTerminal = (address, old, f) =>
   ({ address, agent: old.agent, name: old.name, role: old.role, model: f.model ?? null, started: f.started,
-    ...(old.env?.length ? { env: [...old.env] } : {}), session: old.session, kind: old.kind, sourceSession: old.session,
+    ...(old.env?.length ? { env: [...old.env] } : {}), ...(typeof old.coordinator === "boolean" ? { coordinator: old.coordinator } : {}), session: old.session, kind: old.kind, sourceSession: old.session,
     ...(typeof f.cwd === "string" && f.cwd.startsWith("/") ? { cwd: f.cwd } : {}), ...(f.parked ? { parked: true } : {}) });
 
 // The new run: built field by field, never spread from the old run (ended, reaped, space and terminals would leak into it).
@@ -484,6 +496,7 @@ export const linkResumed = (runs, run) => [run, ...runs.map((r) => (r.id === run
 export const terminalRecord = (address, agent, now, envNames, extra = {}) =>
   ({ address, agent: agent.id, name: agent.name, role: agent.role, model: modelOf(agent.command), started: now,
     ...(envNames?.length ? { env: [...envNames] } : {}),
+    ...(typeof extra.coordinator === "boolean" ? { coordinator: extra.coordinator } : {}),
     ...(UUID.test(String(extra.session)) ? { session: extra.session, ...(extra.kind ? { kind: extra.kind } : {}) } : {}),
     ...(typeof extra.cwd === "string" && extra.cwd.startsWith("/") ? { cwd: extra.cwd } : {}) });
 
@@ -594,36 +607,40 @@ export function currentRun(focus, runs) {
 // Wakeups aimed at a run: its task or one of its members.
 export const wakesOf = (run, wakes) => wakes.filter((w) => w.target === run.task || run.terminals.some((m) => m.address === w.target));
 
-// The Drover terminal the picker can report to: from the newest run that has a "drover" agent
-// terminal still on screen. runs: shared drover.runs; onScreen: addresses of the shown panes. Null if none.
-export function droverTerminal(runs, onScreen) {
+// Coordinator identity is frozen on the terminal record at launch. A terminal keeps being (or not being) the coordinator
+// after the herd's designation changes; records written before the field existed fall back to the legacy drover id.
+export const coordinatorTerminal = (m) => m?.coordinator === true || (m?.coordinator === undefined && m?.agent === "drover");
+
+// The coordinator terminal the picker can report to: from the newest run that has one still on screen.
+// runs: shared drover.runs; onScreen: addresses of the shown panes. Null if none.
+export function droverTerminal(runs, onScreen, coordinator) {
   const shown = new Set(onScreen);
   const live = runs
-    .map((r) => ({ r, t: r.terminals?.find((m) => m.agent === "drover" && shown.has(m.address)) }))
+    .map((r) => ({ r, t: r.terminals?.find((m) => coordinatorTerminal(m) && shown.has(m.address)) }))
     .filter((x) => x.t);
   return live.reduce((best, x) => (!best || (x.r.started ?? 0) > (best.r.started ?? 0) ? x : best), null)?.t.address ?? null;
 }
 
 // A resumed Drover gets a new terminal address (#157). Drover terminals recorded with a session id whose address is not alive,
 // newest run first: the sweep looks each session up by its revive.session label. Pure.
-export function staleDrovers(runs, alive) {
+export function staleDrovers(runs, alive, coordinator) {
   const out = [];
   for (const r of [...runs].sort((a, b) => (b.started ?? 0) - (a.started ?? 0)))
-    for (const m of r.terminals ?? []) if (m.agent === "drover" && UUID.test(String(m.session)) && !alive.has(m.address)) out.push({ address: m.address, session: m.session });
+    for (const m of r.terminals ?? []) if (coordinatorTerminal(m) && UUID.test(String(m.session)) && !alive.has(m.address)) out.push({ address: m.address, session: m.session });
   return out;
 }
 
 // Moves a Drover from its old address to its new one: its own terminal record (a false "ended" stamp goes), the reportTo of every
 // run, and every wakeup target. Returns the same arrays when nothing mentions `from`. Pure.
-export function rebindDrover(runs, wakes, from, to) {
+export function rebindDrover(runs, wakes, from, to, coordinator) {
   if (!from || !to || from === to) return { runs, wakes };
-  const own = (r) => (r.terminals ?? []).some((m) => m.agent === "drover" && m.address === from);
+  const own = (r) => (r.terminals ?? []).some((m) => coordinatorTerminal(m) && m.address === from);
   const nr = runs.map((r) => {
     if (!own(r) && r.reportTo !== from) return r;
     let out = r.reportTo === from ? { ...r, reportTo: to } : r;
     if (own(r)) {
       const terminals = out.terminals.map((m) => {
-        if (m.agent !== "drover" || m.address !== from) return m;
+        if (!coordinatorTerminal(m) || m.address !== from) return m;
         const { ended, ...rest } = m;
         return { ...rest, address: to };
       });
@@ -638,14 +655,14 @@ export function rebindDrover(runs, wakes, from, to) {
 
 // Every Drover terminal on screen, newest run first (one entry for each address).
 // spaceOf(address) -> { id, name } | null: the space the terminal is shown in.
-export function droverChoices(runs, onScreen, spaceOf = () => null) {
-  const shown = new Set(onScreen), seen = new Set(), out = [];
+export function droverChoices(runs, onScreen, spaceOf = () => null, coordinator) {
+  const coord = coordinatorRef(coordinator), shown = new Set(onScreen), seen = new Set(), out = [];
   for (const r of [...runs].sort((a, b) => (b.started ?? 0) - (a.started ?? 0))) {
     for (const m of r.terminals ?? []) {
-      if (m.agent !== "drover" || !shown.has(m.address) || seen.has(m.address)) continue;
+      if (!coordinatorTerminal(m) || !shown.has(m.address) || seen.has(m.address)) continue;
       seen.add(m.address);
       const sp = spaceOf(m.address);
-      out.push({ address: m.address, name: m.name ?? "Drover", space: sp?.id ?? null, spaceName: sp?.name ?? null });
+      out.push({ address: m.address, name: m.name ?? coord.name, space: sp?.id ?? null, spaceName: sp?.name ?? null });
     }
   }
   return out;
@@ -661,6 +678,13 @@ export const droverLabel = (c) => [c.name, c.spaceName, c.address].filter(Boolea
 export const terminalName = (runs, address) =>
   runs.flatMap((r) => r.terminals ?? []).find((m) => m.address === address)?.name ?? address;
 
+// Display name of a coordinator terminal: its recorded launch-time name first, the legacy Drover label for old records,
+// else the current resolver fallback supplied by the caller. Never the address while the agent identity is known.
+export const coordinatorName = (runs, address, fallback = "Main coordinator") => {
+  const m = runs.flatMap((r) => r.terminals ?? []).find((x) => x.address === address);
+  return m?.name ?? (m?.agent === "drover" ? "Drover" : m ? fallback : terminalName(runs, address));
+};
+
 // Queue mode. A Drover bound to a project (run.project on its own run) takes Ready cards.
 export const MAX_RUNS = 2; // default parallel squad runs for each project (drover-runs.max_parallel)
 export const maxRuns = () => cfg("drover-runs", "max_parallel");
@@ -673,21 +697,21 @@ export function pruneRuns(runs, cap) {
 }
 
 // The live Drover terminal bound to a project: newest run with agent "drover" and that project. alive: Set of addresses.
-export function droverOf(runs, projectId, alive) {
+export function droverOf(runs, projectId, alive, coordinator) {
   if (!projectId) return null;
   const live = runs
-    .map((r) => ({ r, t: r.terminals?.find((m) => m.agent === "drover" && alive.has(m.address)) }))
+    .map((r) => ({ r, t: r.terminals?.find((m) => coordinatorTerminal(m) && alive.has(m.address)) }))
     .filter((x) => x.t && x.r.project === projectId);
   return live.reduce((best, x) => (!best || (x.r.started ?? 0) > (best.r.started ?? 0) ? x : best), null)?.t.address ?? null;
 }
 
 // Is this address a live terminal of agent "drover" (any run)? alive: Set of addresses.
-export const isLiveDrover = (runs, address, alive) =>
-  !!address && alive.has(address) && runs.some((r) => r.terminals?.some((m) => m.agent === "drover" && m.address === address));
+export const isLiveDrover = (runs, address, alive, coordinator) =>
+  !!address && alive.has(address) && runs.some((r) => r.terminals?.some((m) => coordinatorTerminal(m) && m.address === address));
 
-// The project a Drover terminal is bound to, else null (unbound = manual drives).
-export const projectOfDrover = (runs, address) =>
-  runs.find((r) => r.project && r.terminals?.some((m) => m.agent === "drover" && m.address === address))?.project ?? null;
+// The project a coordinator terminal is bound to, else null (unbound = manual drives).
+export const projectOfDrover = (runs, address, coordinator) =>
+  runs.find((r) => r.project && r.terminals?.some((m) => coordinatorTerminal(m) && m.address === address))?.project ?? null;
 
 // The parallel-slot numbers of every project, from ONE pass over runs and tasks (cards indexed once). Pure; kills and writes nothing.
 // A squad run holds a slot while it is not ended, unless its card is in Review or Blocked: then the run is "waiting" (it stays alive, it just
@@ -735,18 +759,19 @@ export function startGuard(c, cmd) {
   const t = cmd.task ? c.tasks.find((x) => x.id === cmd.task) : null;
   // Bind: cmd.project is a resolved project id. Only the drover agent binds; one live Drover for each project.
   const pname = (id) => c.projects.find((p) => p.id === id)?.name ?? id;
-  if (cmd.project && cmd.runner !== "drover") return { error: "--project is only for the drover agent" };
+  const coord = coordinatorRef(c.coordinator);
+  if (cmd.project && cmd.runner !== coord.id) return { error: `--project is only for ${coord.name}` };
   if (cmd.project && t && t.project !== cmd.project) return { error: t.project ? `${t.id} belongs to project ${pname(t.project)}` : `${t.id} has no project` };
-  const bound = cmd.runner === "drover" ? (t ? t.project : cmd.project) : null;
+  const bound = coord.id && cmd.runner === coord.id ? (t ? t.project : cmd.project) : null;
   if (bound) {
-    const other = droverOf(c.runs, bound, c.alive);
-    if (other) return { error: `project ${pname(bound)} already has Drover ${other}` };
+    const other = droverOf(c.runs, bound, c.alive, coord);
+    if (other) return { error: `project ${pname(bound)} already has ${coordinatorName(c.runs, other, coord.name)} ${other}` };
     if (c.binding?.[bound] > Date.now() - BIND_TTL) return { error: `project ${pname(bound)} is already being bound` };
   }
   if (!t) return { ok: true };
   if (t.agent === CLAIMING) return { error: `${t.id} is already starting` };
   if (t.agent && c.alive.has(t.agent)) return { error: `${t.id} already has agent ${t.agent}` };
-  const project = projectOfDrover(c.runs, cmd.from);
+  const project = projectOfDrover(c.runs, cmd.from, coord);
   if (!project) return { ok: true };
   if (t.archived) return { error: `${t.id} is archived` };
   if (t.column !== "todo") return { error: `${t.id} is not Ready (it is in ${columnName(t.column)})` };

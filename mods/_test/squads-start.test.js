@@ -91,3 +91,11 @@ test("drover without a project: unbound, as before", async () => {
   assert.equal(host.state["drover.runs"][0].project, null);
   assert.equal(tabs()[0].includes("--folder"), false);
 });
+
+test("the coordinator profile used as a squad leader is not stamped as a project/report coordinator", async () => {
+  host.state["drover.agents"] = { ...CFG, squads: [{ id: "s1", name: "Crew", version: 1, leader: "drover", members: [] }] };
+  const r = await startFromSquads("squad", "s1", null);
+  assert.equal(r.error, undefined);
+  const terminal = host.state["drover.runs"][0].terminals.find((t) => t.agent === "drover");
+  assert.equal(terminal.coordinator, false, "only a standalone coordinator-agent launch freezes coordinator identity");
+});

@@ -104,6 +104,72 @@ test("previewImport: rows carry the full command and instructions, defaults are 
   assert.equal(p.canApply, true, "the add writes");
 });
 
+test("previewImport: rows carry the coordinator bit and a designation difference warns, in both directions", () => {
+  // Incoming marks an existing unmarked agent: the row shows the bit and warns that overwrite transfers the designation.
+  let p = previewImport(cfg0(), file([fa("scout", { command: "claude --model other", coordinator: true })]), ctxOf(), {});
+  let scout = p.rows.find((r) => r.id === "scout");
+  assert.equal(scout.coordinator, true, "the row carries the incoming coordinator bit");
+  assert.ok(scout.warnings.some((w) => /coordinator/i.test(w)), `gaining the designation warns: ${JSON.stringify(scout.warnings)}`);
+  // Incoming unmarked over an existing marked agent: losing the designation warns too.
+  const c = cfg0(); c.agents[0].coordinator = true;
+  p = previewImport(c, file([fa("scout", { command: "claude --model other" })]), ctxOf(), {});
+  scout = p.rows.find((r) => r.id === "scout");
+  assert.equal(scout.coordinator, false, "the row carries the incoming absence honestly");
+  assert.ok(scout.warnings.some((w) => /coordinator/i.test(w)), `losing the designation warns: ${JSON.stringify(scout.warnings)}`);
+  // Same designation: no coordinator warning noise.
+  p = previewImport(c, file([fa("scout", { command: "claude --model other", coordinator: true })]), ctxOf(), {});
+  scout = p.rows.find((r) => r.id === "scout");
+  assert.equal(scout.warnings.some((w) => /coordinator/i.test(w)), false, "no difference, no warning");
+});
+
+test("previewImport: a second coordinator is flagged at plan time, and add/copy of a marked agent is always visible", () => {
+  // ADD2COORD: the herd already has an explicit coordinator; adding a marked agent would make two.
+  const c = cfg0(); c.agents[0].coordinator = true;
+  let p = previewImport(c, file([fa("chief", { coordinator: true })]), ctxOf(), {});
+  let chief = p.rows.find((r) => r.id === "chief");
+  assert.ok(chief.warnings.some((w) => /coordinator/i.test(w) && /second|refus/i.test(w)), `plan-time two-coordinator warning: ${JSON.stringify(chief.warnings)}`);
+  // FB-ADD: a fallback-only herd (nothing explicitly marked): the designation transfer is visible.
+  p = previewImport(cfg0(), file([fa("chief", { coordinator: true })]), ctxOf(), {});
+  chief = p.rows.find((r) => r.id === "chief");
+  assert.ok(chief.warnings.some((w) => /coordinator/i.test(w)), `the designation move is visible on an add: ${JSON.stringify(chief.warnings)}`);
+  assert.equal(chief.warnings.some((w) => /second|refus/i.test(w)), false, "no false two-coordinator alarm in a fallback herd");
+  // COPY-GAIN: copying a marked file over an unmarked existing agent is visible too.
+  p = previewImport(cfg0(), file([fa("scout", { command: "claude --model other", coordinator: true })]), ctxOf(), { "agent:scout": { action: "copy" } });
+  const scout = p.rows.find((r) => r.id === "scout");
+  assert.equal(scout.action, "copy");
+  assert.ok(scout.warnings.some((w) => /coordinator/i.test(w)), `the designation move is visible on a copy: ${JSON.stringify(scout.warnings)}`);
+  // An unmarked add carries no coordinator noise.
+  p = previewImport(cfg0(), file([fa("plain")]), ctxOf(), {});
+  assert.equal(p.rows.find((r) => r.id === "plain").warnings.some((w) => /coordinator/i.test(w)), false);
+});
+
+test("previewImport: coordinator-second follows the projected final marks, not the current herd (no lies on keep or transfer)", () => {
+  // KEEP-DEFAULT: a differing marked row defaults to keep, which writes nothing — no refusal happens, no refusal may be warned.
+  const c = cfg0(); c.agents[0].coordinator = true; // scout is the marked coordinator
+  let p = previewImport(c, file([fa("wrangler", { command: "claude --model other", coordinator: true })]), ctxOf(), {});
+  const kept = p.rows.find((r) => r.id === "wrangler");
+  assert.equal(kept.action, "keep", "the default for a differing row writes nothing");
+  assert.equal(kept.warnings.some((w) => /second|refus/i.test(w)), false, `a non-writing row never claims refusal: ${JSON.stringify(kept.warnings)}`);
+  // TRANSFER: one row unmarks the old coordinator, another marks the new one — final state exactly one, apply succeeds.
+  p = previewImport(c, file([
+    fa("scout", { command: "claude --model other" }), // unmarks scout on overwrite
+    fa("chief", { coordinator: true }),
+  ]), ctxOf(), { "agent:scout": { action: "overwrite" } });
+  const chief = p.rows.find((r) => r.id === "chief");
+  assert.equal(chief.warnings.some((w) => /second|refus/i.test(w)), false, `a clean transfer is not a second coordinator: ${JSON.stringify(chief.warnings)}`);
+  assert.ok(chief.warnings.some((w) => /coordinator/i.test(w)), "the transfer stays visible");
+  // True positive OVERWRITE-2COORD: overwriting an unmarked agent with a marked file while another herd agent is marked.
+  p = previewImport(c, file([fa("wrangler", { command: "claude --model other", coordinator: true })]), ctxOf(), { "agent:wrangler": { action: "overwrite" } });
+  const over = p.rows.find((r) => r.id === "wrangler");
+  assert.equal(over.action, "overwrite");
+  assert.ok(over.warnings.some((w) => /second|refus/i.test(w)), `overwrite into a second mark warns: ${JSON.stringify(over.warnings)}`);
+  // True positive COPY-2COORD: copy writes a new marked id while the herd has a mark.
+  p = previewImport(c, file([fa("wrangler", { command: "claude --model other", coordinator: true })]), ctxOf(), { "agent:wrangler": { action: "copy" } });
+  const copy = p.rows.find((r) => r.id === "wrangler");
+  assert.equal(copy.action, "copy");
+  assert.ok(copy.warnings.some((w) => /second|refus/i.test(w)), `copy into a second mark warns: ${JSON.stringify(copy.warnings)}`);
+});
+
 test("previewImport: canApply is true when a row writes and false when none does", () => {
   assert.equal(previewImport(cfg0(), file([fa("fresh")]), ctxOf(), {}).canApply, true);
   assert.equal(previewImport(cfg0(), file([fa("qa", { name: "QA" })]), ctxOf(), {}).canApply, false);

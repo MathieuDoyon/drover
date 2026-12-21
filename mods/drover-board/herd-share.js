@@ -153,7 +153,7 @@ function viewRow(cfg, r, choices) {
   const it = r.item;
   const exists = cfg[kind === "agent" ? "agents" : "squads"].some((x) => x.id === it.id);
   const identical = exists && r.action === "skip";
-  const detail = kind === "agent" ? { command: it.command, instructions: it.instructions, soul: it.soul ?? null } : { leader: it.leader, members: it.members.map((m) => ({ agent: m.agent, role: m.role })) };
+  const detail = kind === "agent" ? { command: it.command, instructions: it.instructions, soul: it.soul ?? null, coordinator: it.coordinator === true } : { leader: it.leader, members: it.members.map((m) => ({ agent: m.agent, role: m.role })) };
   const c = choices[r.key] ?? {};
   const acks = [];
   if (kind === "agent" && WRITES.includes(r.action)) {

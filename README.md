@@ -77,7 +77,11 @@ Every mod and the layout also has a `RECIPE.md` (a brief to rebuild it).
 
 ## The herd
 
-The starter factory ships as data in this repository, not as a hidden built-in. A fresh profile can review and import it from the Squads first-run prompt; nothing is imported automatically.
+Drover ships **zero built-in agents, squads, or souls**. The starter factory in this repository is importable data, not a hidden default: a fresh profile can review and import it from the Squads first-run prompt, and nothing is imported automatically.
+
+You are not tied to that catalog. You can **build and host your own squad factory** — custom agents, squads and souls in a github.com or gitlab.com repository, public or private — and point Drover at it from the first-run prompt or left nav → **Drover** → **Squads & factory**. The public starter factory is the `factory/` folder of this repository and is prefilled as the first-run suggestion.
+
+The starter factory contains these agents:
 
 | Agent | Job |
 | --- | --- |
@@ -107,11 +111,11 @@ herdr-app do layout.switch '{"name":"drover"}'
 
 ### First run
 
-Open **Squads**, review the prefilled starter factory dry run and import it if wanted (or create agents yourself), then **Projects** → **New** (name, repo, base branch), then the **Board**. Details in [Getting started](docs/getting-started.md).
+Open **Squads**, paste your own factory URL or review the prefilled starter factory dry run and import it if wanted (or create agents yourself), then **Projects** → **New** (name, repo, base branch), then the **Board**. Details in [Getting started](docs/getting-started.md).
 
 ## Configure
 
-Everything is in **Drover Config** (left nav → Drover): the work folder (`project` or `repo`), a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
+Everything is in **Drover Config** (left nav → Drover): the work folder (`project` or `repo`), your squad **Factory URL**, a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
 
 ## Docs
 

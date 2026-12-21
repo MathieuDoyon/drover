@@ -40,7 +40,7 @@ An 860x620 dialog. Left: the list of mods plus `General` and `Shortcuts`. Right:
 | `drover-wakeups` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-agents` | `default_squad` | text | pattern /^[A-Za-z0-9][A-Za-z0-9._-]*$/, may be empty | `""` | live | Squad the start dialog selects when nothing was used before |
 | `drover-agents` | `default_worktree` | boolean | on/off | `false` | live | Start the dialog with Own git worktree ticked |
-| `drover-agents` | `default_report` | boolean | on/off | `false` | live | Start the dialog with Report to Drover ticked (it needs a running Drover) |
+| `drover-agents` | `default_report` | boolean | on/off | `false` | live | Start the dialog with Report to Main coordinator ticked (it needs a running coordinator) |
 | `drover-board` | `visible_columns` | list | subset of backlog, todo, doing, review, blocked, done, at least 1 | `backlog, todo, doing, review, blocked, done` | live | Columns the board and its list view show, from: backlog, todo, doing, review, blocked, done |
 | `drover-board` | `default_sort` | enum | manual \\| priority \\| newest | `manual` | live | How each column sorts its cards |
 | `drover-github` | `query` | text | text | `is:issue state:open` | live | Search used when no filter was committed, and by Reset filter |

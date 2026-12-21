@@ -118,6 +118,7 @@ function scalar(raw) {
   }
   if (/: |:$/.test(v)) fail("syntax", "a value has a colon (mapping values are not allowed here); quote it");
   if (/ #/.test(v)) fail("comment", "a comment after a value; quote the value");
+  if (v === "true" || v === "false") return { t: "bool", v: v === "true" };
   return INT.test(v) ? { t: "int", v: Number(v) } : { t: "str", v };
 }
 
@@ -220,11 +221,17 @@ const int = (map, key, min) => {
   return f.v;
 };
 const optStr = (map, key, max) => (map.has(key) ? str(map, key, max) : undefined);
+const optBool = (map, key) => {
+  if (!map.has(key)) return undefined;
+  const f = map.get(key);
+  if (f.t !== "bool") fail("field", `${key} must be true or false`);
+  return f.v;
+};
 const schema = (map) => { const f = need(map, "schema_version"); if (f.t !== "int" || f.v !== SCHEMA_VERSION) fail("schema", `schema_version must be ${SCHEMA_VERSION}`); };
 const ident = (v, what) => { if (!ID.test(v)) fail("field", `${what} is not a valid id (letters, digits, _ and -, 1 to 64)`); return v; };
 const KNOWN = {
   factory: new Set(["schema_version", "name", "description"]),
-  agent: new Set(["schema_version", "id", "name", "role", "command", "version", "soul"]),
+  agent: new Set(["schema_version", "id", "name", "role", "command", "version", "soul", "coordinator"]),
   squad: new Set(["schema_version", "id", "name", "leader", "members", "version"]),
 };
 
@@ -302,6 +309,8 @@ export function parseFactory(files) {
     const id = ident(str(map, "id", 64), "id");
     if (id !== name) fail("id", "id does not equal the file name");
     const agent = { id, name: str(map, "name", LIMITS.name), role: str(map, "role", LIMITS.role), command: str(map, "command", LIMITS.command), version: int(map, "version", 1), instructions: "" };
+    const coordinator = optBool(map, "coordinator");
+    if (coordinator === true) agent.coordinator = true;
     if (/[\n]/.test(agent.role)) fail("field", "role must be one line");
     const reuse = optStr(map, "soul", 64);
     if (reuse !== undefined) { ident(reuse, "soul"); if (body.trim() !== "") fail("soul", "an agent with soul set must have an empty body"); }
@@ -347,6 +356,8 @@ export function parseFactory(files) {
       if (seen.has(lc)) err(`${kind}s/${id}.md`, "case", `${kind} ids that differ only by case: ${shown(seen.get(lc))} and ${shown(id)}`); else seen.set(lc, id);
     }
   }
+  const marked = [...raw.values()].filter((r) => r.agent.coordinator === true);
+  if (marked.length > 1) for (const r of marked.slice(1)) err(r.path, "coordinator", `more than one agent has coordinator: true (${shown(marked[0].agent.id)} and ${shown(r.agent.id)})`);
   const souls = {};
   for (const { agent, own, reuse, path } of raw.values()) {
     if (reuse !== undefined) {

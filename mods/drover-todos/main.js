@@ -8,7 +8,7 @@ import { COLUMNS, PRIORITY_LABEL, STATUS_ICON, filterProjects, nextIndex, add, u
 import { WAKE_KEY, addWake, setEnabled, isOpen, until, summary } from "./wake.js";
 import { linkedRun, pastRuns, taskRuns, wakeLabel, runSummary, taskWakes, contextRows, carryContext, noteAuthor } from "./taskrun.js";
 import { section, toggle } from "./ui.js";
-import { openCommand, liveStatuses } from "./runs.js";
+import { openCommand, liveStatuses, resolveCoordinator } from "./runs.js";
 import { routeSend, liveAgent, subIssues, foldNotes, ago, initialOf, mix, noteRef, subtaskPrefill } from "./notesend.js";
 import { age } from "./sources.js";
 import { bind, cfg, isEnabled, whenLoaded, load as loadCfg, ready as cfgReady } from "./config.js";
@@ -63,7 +63,8 @@ export class Editor {
     this.large = p.large === true;
     this.mode = "manual"; // create only: "manual" | "agent" (both drafts stay on toggle)
     const last = shared("drover.agents.last")?.runner;
-    this.runner = last?.kind === "agent" && last.id !== "drover" ? last.id : "claude"; // agent mode: who creates the cards
+    const cfgNow = loadConfig();
+    this.runner = last?.kind === "agent" && last.id !== resolveCoordinator(cfgNow).id ? last.id : agentChoices(cfgNow)[0]?.id ?? "claude"; // agent mode: who creates the cards (never the coordinator; the literal claude is the empty-herd corner only)
     this.assignee = normAssignee((this.task ?? this.fixedRemote)?.assignee); // { kind, id }: saved on the card; Create also starts it with it
     this.seenAssignee = this.assignee ? `${this.assignee.kind}:${this.assignee.id}` : ""; // the stored assignee this editor last saw
     this.launch = launch; // injectable for tests
@@ -823,7 +824,7 @@ export class Editor {
     const mk = (key, text, choice, glyph) => ({ key, glyph, color: t.muted, text, current: is(choice), on: (cx) => this.pickSend(key, cx), choice });
     const none = mk("none", this.liveTarget() ? "Don't send" : "Don't start", "none", "–");
     if (this.liveTarget()) return [mk("live", `Send to ${this.liveName()}`, { kind: "live" }, "●"), none];
-    const all = runnerChoices(loadConfig()).filter((c) => !(c.kind === "agent" && c.id === "drover"))
+    const all = runnerChoices(loadConfig()).filter((c) => !(c.kind === "agent" && c.id === resolveCoordinator(loadConfig()).id))
       .map((c) => mk(`${c.kind}-${c.id}`, c.name, { kind: c.kind, id: c.id }, c.kind === "squad" ? "◈" : "●"));
     const first = this.assignee ? all.filter((o) => o.choice.kind === this.assignee.kind && o.choice.id === this.assignee.id) : [];
     return [...first, ...all.filter((o) => !first.includes(o)), none];

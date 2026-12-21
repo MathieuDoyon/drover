@@ -261,6 +261,12 @@ test("drover soul: retro never reads or quotes agent transcripts", () => {
   assert.match(retro(), /never read or quote agent transcripts/i);
 });
 
+test("drover soul: retro never edits agents, souls or squads", () => {
+  const r = retro();
+  assert.ok(r.includes("Agents, souls and squads are never edited by it."), "the ban covers custom herds too");
+  assert.ok(!r.includes("Default agents, souls and squads"), "no defaults-only carve-out");
+});
+
 test("drover soul: retro offers the five choices, with --expect only on edit/rm/confirm, labels and advisory wording", () => {
   const r = retro();
   for (const s of ["add", "edit", "remove", "confirm", "skip", "--expect", "before/after", "new", "duplicate", "refines", "contradicts", "advisory", "org", "project", "agent"]) assert.ok(r.includes(s), s);
@@ -354,6 +360,12 @@ test("test.yml cancels superseded runs of the same workflow and ref (T-MWQM5QQGM
   const y = readFileSync(new URL("../../.github/workflows/test.yml", import.meta.url), "utf8");
   const top = y.split(/^jobs:/m)[0];
   assert.match(top, /^concurrency:\s*\n\s+group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\s*\n\s+cancel-in-progress: true\s*$/m);
+});
+
+test("drover soul: checkpointing is event-driven, not tied to one context threshold", () => {
+  const section = soul("drover").split("## Context and cost")[1] ?? "";
+  for (const s of ["every important state transition", "wave start", "PR open", "merge", "owner decision", "before you wait or go idle", "auto-compact at any threshold", "45%, 60%, 80%", "After a compaction or a restart, read the plan file first."]) assert.ok(section.includes(s), s);
+  assert.equal(section.includes("Before your context is 60% full"), false);
 });
 
 test("drover soul: READY_FOR_PR row, step 3 and queue item 6 point to the whole chain; conv links the soul", () => {

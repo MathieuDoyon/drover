@@ -209,7 +209,7 @@ test("bind: a bound Drover run gives nextFor slots; startGuard checks the bind",
   assert.equal(projectOfDrover([drv("t81", null)], "t81"), null);
   const g = (cmd, runs = [], alive = new Set()) => startGuard(ctx([], runs, { alive }), { task: "", runner: "drover", from: "t1", ...cmd });
   assert.equal(g({ project: A.id }).ok, true);
-  assert.match(g({ project: A.id, runner: "wrangler" }).error, /only for the drover agent/);
+  assert.match(g({ project: A.id, runner: "wrangler" }).error, /--project is only for Drover/);
   assert.match(g({ project: A.id }, bound, new Set(["t81"])).error, /project A already has Drover t81/);
   assert.equal(g({ project: A.id }, bound, new Set()).ok, true); // dead Drover: manual re-bind
   assert.equal(g({ project: B.id }, bound, new Set(["t81"])).ok, true); // other project

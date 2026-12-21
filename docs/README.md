@@ -7,7 +7,7 @@ Start with the [README](../README.md) for what Drover is. Then:
 | [Install](install.md) | Setting up a new computer (requirements, install, check, update, remove) |
 | [Getting started](getting-started.md) | First run and the everyday how-tos: work folder, Jira/GitHub on and off, shortcuts, create a task, start a drive |
 | [The drover layout](layout.md) | What the window looks like and how to switch to it |
-| [Agents and the herd](agents.md) | Default agents, souls, squads, the `drover` command-line tool, the work folder |
+| [Agents and the herd](agents.md) | Custom factories, agents, souls, squads, the Main coordinator, the `drover` command-line tool, the work folder |
 | [Configuration](configuration.md) | Every setting in Drover Config |
 | [Development](development.md) | Layout of the repo, tests, recipes, renaming |
 

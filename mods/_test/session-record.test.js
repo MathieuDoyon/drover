@@ -133,7 +133,7 @@ test("Codex: grep reads paths only (-l), covers yesterday, today and tomorrow, a
   const now = Date.now();
   for (const off of [-1, 0, 1]) assert.ok(host.greps[0].args.some((a) => a.endsWith(day(new Date(now + off * 86400000)))), `day ${off}`);
   assert.equal(JSON.stringify([savedRuns(), host.notified, host.labels]).includes(SECRET), false);
-  for (const t of savedRuns()[0].terminals) assert.deepEqual(Object.keys(t).filter((k) => !["address", "agent", "name", "role", "model", "started", "parked", "session", "kind", "cwd"].includes(k)), []);
+  for (const t of savedRuns()[0].terminals) assert.deepEqual(Object.keys(t).filter((k) => !["address", "agent", "name", "role", "model", "started", "parked", "session", "kind", "cwd", "coordinator"].includes(k)), []);
 });
 
 test("concurrent launches in one folder: each terminal gets its own id, no cross-assignment, no lost update", async () => {

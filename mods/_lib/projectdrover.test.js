@@ -61,3 +61,30 @@ test("concurrent windows: the second Drover is refused by the guard, for a live 
   assert.equal(BIND_KEY, "drover.binding");
   assert.equal(startGuard(c({ runs: [drv("t1", A.id)], alive: new Set(["t1"]) }), { runner: "drover", project: B.id }).ok, true);
 });
+
+test("custom coordinator: labels use its name and live terminals of its agent id resolve", () => {
+  const coordinator = { id: "boss", name: "Boss", explicit: true };
+  const bossRun = { id: "RB", task: null, project: A.id, started: 1, terminals: [{ address: "tb", agent: "boss", name: "Boss", coordinator: true }] };
+  const none = projectDroverState({ project: A, runs: [], alive: new Set(), live: new Map(), launching: false, coordinator });
+  assert.deepEqual([none.state, none.label, none.disabled], ["none", "Open Boss", false]);
+  const live = projectDroverState({ project: A, runs: [bossRun], alive: new Set(["tb"]), live: new Map(), launching: false, coordinator });
+  assert.deepEqual([live.state, live.label, live.address], ["live", "Go to Boss", "tb"]);
+});
+
+test("no configured coordinator: disabled with a clear reason before any launch", () => {
+  const coordinator = { id: null, name: "coordinator", reason: "No Main coordinator agent is configured. Mark one in Agents." };
+  const s = projectDroverState({ project: A, runs: [], alive: new Set(), live: new Map(), launching: false, coordinator });
+  assert.equal(s.state, "nocoordinator");
+  assert.equal(s.disabled, true);
+  assert.match(s.reason, /No Main coordinator/);
+  assert.match(s.label, /^Open /);
+});
+
+test("after designation switches: Go uses the live terminal's recorded name, Open uses the current resolver", () => {
+  const oldRun = { id: "R-old", project: A.id, started: 1, terminals: [{ address: "td", agent: "drover", name: "Drover", coordinator: true }] };
+  const boss = { id: "boss", name: "Boss", explicit: true };
+  const live = projectDroverState({ project: A, runs: [oldRun], alive: new Set(["td"]), live: new Map(), coordinator: boss });
+  assert.equal(live.label, "Go to Drover");
+  const none = projectDroverState({ project: A, runs: [], alive: new Set(), live: new Map(), coordinator: boss });
+  assert.equal(none.label, "Open Boss");
+});

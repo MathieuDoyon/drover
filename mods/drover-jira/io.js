@@ -28,6 +28,7 @@ import { createLock, lockKey } from "./accept.js";
 import { linkedRun } from "./taskrun.js";
 import { classifyChecks, reviewOf, proofPathOf, buildEvidence, ghCall, ghProblem, repoOfUrl, ENV_BIN } from "./evidence.js";
 import { projectDroverState, anyProjectDrover } from "./projectdrover.js";
+import { resolveCoordinator } from "./coordinator.js";
 import { queueSwitch } from "./projectpage.js";
 import { actionFor } from "./nav.js";
 import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
@@ -118,6 +119,8 @@ export const saveBoardFilters = (filters) => setShared(FILTERS_KEY, savedFilters
 export const loadWakes = () => (Array.isArray(shared(WAKE_KEY)) ? shared(WAKE_KEY) : []);
 // A missing or malformed herd reads as empty. Nothing here writes one: a fresh profile stays empty until the person makes or imports agents.
 export const loadConfig = () => config(shared(AGENTS_KEY));
+// The Main coordinator of the current saved herd. Every identity check below uses this one answer; it is never the literal id "drover".
+export const coordinatorNow = () => resolveCoordinator(loadConfig());
 
 // How a start is set up when the person did not choose in the start dialog. One precedence everywhere (Squads Picker, the task
 // editor's Create/Send with an assignee): what was used last (drover.agents.last) > the Drover Config default. No id is invented:
@@ -147,7 +150,7 @@ export function droverList() {
     const s = tab ? sp.find((x) => x.tabs.some((t) => t.id === tab)) : null;
     return s ? { id: s.id, name: s.name } : null;
   };
-  return droverChoices(loadRuns(), all.map((p) => p.terminal), spaceOf);
+  return droverChoices(loadRuns(), all.map((p) => p.terminal), spaceOf, coordinatorNow());
 }
 // The project of the Drover shown in the focused (sidebar's) space, newest first; null when that space has none or it is unbound.
 // The space the sidebar shows in: the window's focused space (null when the host reports none).
@@ -155,7 +158,7 @@ export const sidebarSpace = () => focused()?.space ?? null;
 export function spaceProject() {
   const sp = sidebarSpace();
   const d = sp ? droverList().find((c) => c.space === sp) : null;
-  return d ? projectOfDrover(loadRuns(), d.address) : null;
+  return d ? projectOfDrover(loadRuns(), d.address, coordinatorNow()) : null;
 }
 // The laptop's reader of a remote project's board: hc runs `file read --on <machine>`; the 10 s timeout is the wrapper's job (no setTimeout in a mod).
 export const remoteRun = (args) => hc(args); // hc takes argv only: the 10 s deadline is enforced by remote.js (tick), not here
@@ -622,6 +625,7 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     if (owned) throw new Error(owned);
     const p = plan(loadConfig(), runner);
     if (p.error) throw new Error(p.error);
+    const coordinator = coordinatorNow();
     if (worktree && !task) throw new Error("A worktree needs a task.");
     const boss = reportTo ? panes().find((x) => x.terminal === reportTo) : null;
     if (reportTo && !boss) throw new Error(`Coordinator ${reportTo} is not on screen.`);
@@ -662,14 +666,15 @@ export async function launch(task, runner, { worktree, reportTo, project, create
       // The last awaits are done. atLaunch (sync, optional) runs once, right before the FIRST process is created: it may refuse (a string) or record an attempt.
       if (atLaunch && !hooked) { hooked = true; const refusal = atLaunch(); if (refusal) throw new Error(refusal); }
       // A task-less project Drover (no coordinator) gets its own space named after the project; every other launch keeps its placement.
-      const ownSpace = runner?.kind === "agent" && runner.id === "drover" && !create && !task && runProj && !boss && !terminals.length;
+      const ownSpace = runner?.kind === "agent" && runner.id === coordinator.id && !create && !task && runProj && !boss && !terminals.length;
       const out = wt && !terminals.length
         ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args])
         : ownSpace
         ? await herdr(["space.new", "--name", runProj.name.slice(0, 40), ...(folder ? ["--folder", folder] : []), "--tab", name, ...bgArgs(focus), ...args])
         : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...bgArgs(focus), ...args]);
       if (out.space) space = out.space;
-      terminals.push(terminalRecord(out.terminal, agent, Date.now(), undefined, { session, kind, cwd }));
+      const standaloneCoordinator = runner?.kind === "agent" && runner.id === coordinator.id && agent.id === runner.id;
+      terminals.push(terminalRecord(out.terminal, agent, Date.now(), undefined, { session, kind, cwd, coordinator: standaloneCoordinator }));
       if (session) await labelSession(out.terminal, session);
       if (token) pending.push({ address: out.terminal, token });
       return out.terminal;
@@ -1255,10 +1260,11 @@ export async function startFromSquads(kind, id, projectId) {
     folder = here();
     notify({ title: `${project.name} has no repo path`, body: `Opened in the current folder. Set the repo path in Projects.`, level: "info" });
   }
-  const bind = project && kind === "agent" && id === "drover" ? project.id : null;
+  const coordinator = coordinatorNow();
+  const bind = project && kind === "agent" && id === coordinator.id ? project.id : null;
   if (!bind) return launch(null, { kind, id }, { folder, focus: true });
-  const guard = startGuard({ tasks: load(), runs: loadRuns(), projects: loadProjects(), binding: shared(BIND_KEY) ?? {}, ...liveState() }, { runner: id, project: bind });
-  if (guard.error) { notify({ title: "Drover not started", body: guard.error, level: "error" }); return { error: guard.error }; }
+  const guard = startGuard({ tasks: load(), runs: loadRuns(), projects: loadProjects(), binding: shared(BIND_KEY) ?? {}, coordinator, ...liveState() }, { runner: id, project: bind });
+  if (guard.error) { notify({ title: `${coordinator.name} not started`, body: guard.error, level: "error" }); return { error: guard.error }; }
   const setBinding = (v) => setShared(BIND_KEY, { ...(shared(BIND_KEY) ?? {}), [bind]: v });
   setBinding(Date.now()); // before the first await, like startFromAgent
   try { return await launch(null, { kind, id }, { project: bind, folder, focus: true }); } finally { setBinding(undefined); }
@@ -1269,12 +1275,13 @@ export async function startFromSquads(kind, id, projectId) {
 const opening = new Set(); // project ids with an open in flight on this window (a second window is held by the bind guard)
 export function projectDroverNow(project) {
   const { live, alive } = liveState();
-  return projectDroverState({ project, runs: loadRuns(), alive, live, launching: !!project && (opening.has(project.id) || (shared(BIND_KEY) ?? {})[project.id] > Date.now() - 120000) });
+  return projectDroverState({ project, runs: loadRuns(), alive, live, launching: !!project && (opening.has(project.id) || (shared(BIND_KEY) ?? {})[project.id] > Date.now() - 120000), coordinator: coordinatorNow() });
 }
 // The click. State is read again here (the cache the button was drawn from may be old): a live Drover is focused, never doubled; none is started.
 // Errors are notified here and returned; the screen draws no dot of its own.
 export async function openProjectDrover(projectId) {
-  const fail = (error) => { notify({ title: "Drover not opened", body: error, level: "error" }); return { error }; };
+  const coordinator = coordinatorNow();
+  const fail = (error) => { notify({ title: `${coordinator.name} not opened`, body: error, level: "error" }); return { error }; };
   const project = loadProjects().find((p) => p.id === projectId);
   if (opening.has(projectId)) return { busy: true };
   const s = projectDroverNow(project);
@@ -1285,12 +1292,12 @@ export async function openProjectDrover(projectId) {
   }
   if (s.disabled) return fail(s.reason);
   opening.add(projectId);
-  try { return await startFromSquads("agent", "drover", projectId); } // notifies its own refusals and launch errors
+  try { return await startFromSquads("agent", coordinator.id, projectId); } // notifies its own refusals and launch errors
   finally { opening.delete(projectId); }
 }
 
 // Tasks and Board empty state: true when some project has a live Drover (memory reads only; safe in render).
-export const hasProjectDrover = () => anyProjectDrover(loadRuns(), liveState().alive);
+export const hasProjectDrover = () => anyProjectDrover(loadRuns(), liveState().alive, coordinatorNow());
 // The empty-state link: open the Projects screen the way the left nav does (an open tab is selected, else a new tab).
 export function openProjects() {
   const act = actionFor("projects", { spaces: spaces(), panes: panes(), enabled: () => true });
@@ -1629,6 +1636,9 @@ const WARN = {
   "unknown-harness": "the program is not claude, codex or pi: it will run on this machine when the agent starts",
   "command-changed": "the command of an existing agent changes",
   "instructions-changed": "the instructions of an existing agent change",
+  "coordinator-changed": "the Main coordinator designation of an existing agent changes",
+  "coordinator-adds": "this agent imports as the Main coordinator",
+  "coordinator-second": "a second Main coordinator would be marked: the apply refuses the import",
   "name-clash": "another agent has the same name",
 };
 const rowId = (r) => r.id || `#${r.key.split("#")[1] ?? "?"}`;
@@ -1644,6 +1654,7 @@ function planText(p) {
     if (r.kind === "agent") {
       lines.push(`  command: ${r.item.command}`, `  instructions: ${JSON.stringify(r.item.instructions)}`);
       if (r.item.soul) lines.push(`  soul: ${r.item.soul}`);
+      if (r.item.coordinator === true) lines.push("  coordinator: true");
     } else {
       lines.push(`  leader: ${r.item.leader}; members: ${r.item.members.map((m) => `${m.agent} (${JSON.stringify(m.role)})`).join(", ") || "none"}`);
     }
@@ -1790,7 +1801,7 @@ async function drain() {
       reply = r.error ? `error: ${r.error}` : `ok: ${r.task.id} added to ${columnName(r.task.column)}`;
     } else {
       if (cmd?.op === "note" || cmd?.op === "link") cmd = { ...cmd, by: terminalName(loadRuns(), String(cmd.by ?? "")) || "you" }; // an address becomes the agent's name
-      if (cmd?.op === "move") cmd = { ...cmd, fromDrover: isLiveDrover(loadRuns(), String(cmd.from ?? ""), liveState().alive) }; // always set here: a request file cannot claim it
+      if (cmd?.op === "move") cmd = { ...cmd, fromDrover: isLiveDrover(loadRuns(), String(cmd.from ?? ""), liveState().alive, coordinatorNow()) }; // always set here: a request file cannot claim it
       if (cmd?.op === "link") cmd = { ...cmd, jiraSite: jira }; // always set here: a request file cannot claim it
       // `edit` may carry a project (protocol 3): it is resolved and ownership-checked exactly like op `project` (source below, destination here).
       const withProject = cmd?.op === "project" || (cmd?.op === "edit" && cmd.project !== undefined);
@@ -1876,7 +1887,7 @@ async function rebindResumed(alive) {
   const now = Date.now();
   // Least recently looked-up first (never looked up = first, newest run first among those): dead history never starves an older resumed Drover.
   const seen = (d) => rebindLooked.get(d.address) ?? 0;
-  const todo = staleDrovers(loadRuns(), alive).filter((d) => seen(d) + REBIND_RETRY_MS <= now).sort((a, b) => seen(a) - seen(b)).slice(0, REBIND_MAX);
+  const todo = staleDrovers(loadRuns(), alive, coordinatorNow()).filter((d) => seen(d) + REBIND_RETRY_MS <= now).sort((a, b) => seen(a) - seen(b)).slice(0, REBIND_MAX);
   for (const d of todo) {
     rebindLooked.set(d.address, now);
     try {
@@ -1886,7 +1897,7 @@ async function rebindResumed(alive) {
       const owned = new Set(loadRuns().flatMap((x) => (x.terminals ?? []).map((m) => m.address)));
       const fresh = found.filter((a) => !owned.has(a));
       if (fresh.length !== 1) continue;
-      const runs = loadRuns(), wakes = loadWakes(), out = rebindDrover(runs, wakes, d.address, fresh[0]);
+      const runs = loadRuns(), wakes = loadWakes(), out = rebindDrover(runs, wakes, d.address, fresh[0], coordinatorNow());
       if (out.runs !== runs) setShared(RUNS_KEY, out.runs);
       if (out.wakes !== wakes) setShared(WAKE_KEY, out.wakes);
     } catch { /* best effort: the next tick retries */ }
@@ -1928,7 +1939,7 @@ async function queueOp(cmd) {
 // The bound Drover's own Queue wakeup is the switch: on enables it, off disables it. An older Drover (started when queue off meant no wakeup)
 // has none to enable: it is told to create one, never a second.
 export async function setProjectQueue(projectId, on) {
-  const r = queueSwitch({ projects: loadProjects(), wakes: loadWakes(), runs: loadRuns(), alive: liveState().alive }, projectId, on);
+  const r = queueSwitch({ projects: loadProjects(), wakes: loadWakes(), runs: loadRuns(), alive: liveState().alive, coordinator: coordinatorNow() }, projectId, on);
   if (r.error) return { error: r.error };
   setShared(PROJECTS_KEY, r.projects);
   if (r.drover) setShared(WAKE_KEY, r.wakes);
@@ -1941,7 +1952,7 @@ export const projectsPageNow = () => ({ runs: loadRuns(), tasks: load().filter((
 
 // `drover next`: the free slots of the caller's project and the Ready cards to start. Starts nothing.
 function nextFor(from) {
-  const runs = loadRuns(), project = projectOfDrover(runs, String(from ?? ""));
+  const runs = loadRuns(), project = projectOfDrover(runs, String(from ?? ""), coordinatorNow());
   if (!project) return "error: you are not bound to a project (queue mode needs a Drover started with a project)";
   const { live, alive } = liveState();
   const rec = reconcile(load(), runs, alive, Date.now(), project, new Set(Object.values(resumes()).map((a) => a.card)));
@@ -1967,15 +1978,16 @@ export async function startFromAgent(cmd, { atLaunch } = {}) { // atLaunch: a fu
   const bind = { ...cmd, project: pk.id };
   const owned = ownerError(loadProjects(), task ? task.project : pk.id);
   if (owned) return `error: ${owned}`;
-  const guard = startGuard({ tasks: load(), runs: loadRuns(), projects: loadProjects(), binding: shared(BIND_KEY) ?? {}, ...liveState() }, bind);
+  const coordinator = coordinatorNow();
+  const guard = startGuard({ tasks: load(), runs: loadRuns(), projects: loadProjects(), binding: shared(BIND_KEY) ?? {}, coordinator, ...liveState() }, bind);
   if (guard.error) return `error: ${guard.error}`;
   // No await between the guard and the claim: a 2nd start of the same card sees "claiming" and stops.
-  const queueProject = projectOfDrover(loadRuns(), String(cmd.from ?? ""));
+  const queueProject = projectOfDrover(loadRuns(), String(cmd.from ?? ""), coordinator);
   const c = task ? claim(load(), task.id, queueProject ?? undefined, undefined, liveState().alive) : null;
   if (c?.error) return `error: ${c.error}`;
   if (c) setShared(KEY, c.tasks);
   // Reserve the project before the first await (shared, so other open mods see it); clear it when the launch ends.
-  const reserved = cmd.runner === "drover" ? (task ? task.project : bind.project) : null;
+  const reserved = cmd.runner === coordinator.id ? (task ? task.project : bind.project) : null;
   const setBinding = (v) => setShared(BIND_KEY, { ...(shared(BIND_KEY) ?? {}), [reserved]: v });
   if (reserved) setBinding(Date.now());
   const r = await launch(c?.task ?? task, { kind, id: cmd.runner }, { worktree: Boolean(cmd.worktree), reportTo: cmd.from || null, project: bind.project, gate, atLaunch });

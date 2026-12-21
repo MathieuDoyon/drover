@@ -1,8 +1,16 @@
 # Configuration
 
-Open **Drover Config**: left nav → `Drover`. Left: the mods; right: one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
+Open **Drover Config**: left nav → `Drover`. Left: the mods, **Squads & factory** and **Shortcuts**. Most mod pages have one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
 
 Settings marked *reopen* apply the next time the screen opens; every other setting applies live.
+
+## Squads & factory
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Factory URL | empty | The HTTPS GitHub or GitLab repository/tree URL of your squad factory. Empty means nothing is fetched and nothing is built in. Press **Check** to read the remote; the URL is saved only after a factory is found. Private repositories use your existing Git credential helper, never a token in the URL. See [Agents and the herd](agents.md#build-and-host-your-own-squad-factory) |
+
+The first-run suggestion is the public starter factory. You can replace it with your own factory at any time; checking or refreshing a factory never imports or overwrites your saved herd by itself.
 
 ## General
 
@@ -18,7 +26,7 @@ Each mod also has an `enabled` switch (default on; off hides the screen only). `
 | --- | --- | --- | --- | --- |
 | Agents | `default_squad` | empty | a squad id | Squad the Start picker selects first; empty means it asks |
 | Agents | `default_worktree` | off | | Start with Own git worktree ticked |
-| Agents | `default_report` | off | | Start with Report to Drover ticked |
+| Agents | `default_report` | off | | Start with Report to Main coordinator ticked |
 | Board | `visible_columns` | all 6 | at least one | Columns shown (screen only) |
 | Board | `default_sort` | `manual` | `manual`, `priority`, `newest` | Column sort |
 | GitHub | `query` | `is:issue state:open` | | Default search |

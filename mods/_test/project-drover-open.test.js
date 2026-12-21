@@ -12,10 +12,10 @@ const HERD = { agents: [
   { id: "drover", name: "Drover", soul: "drover", command: "claude", instructions: "", version: 1 },
   { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
 ], squads: [] };
-const setup = ({ projects = [APP, OTHER], runs = [], terminals = [], failOpen = false, failFocus = false } = {}) => {
+const setup = ({ projects = [APP, OTHER], runs = [], terminals = [], failOpen = false, failFocus = false, herd = HERD } = {}) => {
   calls = []; ran = []; n = 0;
   host = globalThis.__host = { appHome: "/app", home: "/home/u", props: {}, notified: [], terminals, spaces: [{ id: "sp-other", name: "Unrelated", tabs: [{ id: "tab-o" }] }],
-    focused: { space: "sp-other", cwd: "/somewhere" }, state: { "drover.projects": projects, "drover.runs": runs, "drover.agents": HERD }, readTextFile: async () => null };
+    focused: { space: "sp-other", cwd: "/somewhere" }, state: { "drover.projects": projects, "drover.runs": runs, "drover.agents": herd }, readTextFile: async () => null };
   host.run = async (cmd, args) => { ran.push([cmd, args]); if (failFocus) throw new Error("no such terminal"); };
   host.exec = async (cmd, args) => {
     if (cmd === "git") return { code: 0, stdout: "/r/app\n" };
@@ -147,4 +147,34 @@ test("a non-drover agent bound to a project: tab.new", async () => {
 test("a bound project Drover: space.new named after the project", async () => {
   const [op, rest] = await firstOpen({ kind: "agent", id: "drover" }, {});
   assert.equal(op, "space.new"); assert.equal(arg(rest, "--name"), "App");
+});
+
+// T-MXXLAJ9E244: Open starts the resolved coordinator, never the literal id "drover".
+const CUSTOM_HERD = { agents: [
+  { id: "boss", name: "Boss", command: "claude", instructions: "", version: 1, coordinator: true },
+  { id: "claude", name: "Claude", command: "claude", instructions: "", version: 1 },
+], squads: [] };
+test("custom Main coordinator: project open starts boss exactly once and binds it to the project", async () => {
+  setup({ herd: CUSTOM_HERD });
+  const r = await openProjectDrover("P-1");
+  assert.equal(r.error, undefined);
+  assert.equal(opens().length, 1);
+  const run = host.state["drover.runs"][0];
+  assert.equal(run.project, "P-1");
+  assert.deepEqual(run.terminals.map((t) => t.agent), ["boss"]);
+  assert.equal(arg(opens()[0][1], "--name"), "App");
+});
+test("custom Main coordinator: its live terminal is the one Go focuses", async () => {
+  const bossRun = { id: "RB", task: null, project: "P-1", started: 1, terminals: [{ address: "tb", agent: "boss", name: "Boss", coordinator: true }] };
+  setup({ herd: CUSTOM_HERD, runs: [bossRun], terminals: [{ address: "tb" }] });
+  const r = await openProjectDrover("P-1");
+  assert.equal(r.error, undefined);
+  assert.deepEqual(ran, [["agent.focus", { terminal: "tb" }]]);
+  assert.deepEqual(opens(), []);
+});
+test("no configured coordinator: project open is refused with the reason and starts nothing", async () => {
+  setup({ herd: { agents: [{ id: "helper", name: "Helper", command: "claude", instructions: "", version: 1 }], squads: [] } });
+  const r = await openProjectDrover("P-1");
+  assert.match(r.error, /No Main coordinator/i);
+  assert.deepEqual(opens(), []);
 });

@@ -3,6 +3,7 @@ io.js
 sources.js
 sourcelist.js
 runs.js
+coordinator.js
 wake.js
 taskrun.js
 notesend.js

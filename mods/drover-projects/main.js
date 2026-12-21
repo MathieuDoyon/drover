@@ -4,6 +4,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
 import { theme, setShared, props, closeOverlay, openOverlay, exec, notify, shared, readTextFile, home } from "herdr";
 import { PROJECTS_KEY, addProject, updateProject, removeProject } from "./store.js";
+import { resolveCoordinator } from "./runs.js";
 import { loadPolicy, load, loadProjects, loadConfig, modSettings, remote, setRemoteWrites, projectDroverNow, openProjectDrover, setProjectQueue, projectsPageNow } from "./io.js";
 import { projectRows, showRows, headerText, QUEUE_NOTE, SHOW_ACTIVE, SHOW_ALL } from "./projectpage.js";
 import { writesToggle } from "./remote-write-ui.js";
@@ -286,7 +287,7 @@ export default class Projects extends View {
     const ACTIONS = 250;
     const row = (r, i) => {
       const p = projects.find((x) => x.id === r.id);
-      const d = this.drover.get(r.id) ?? { state: "none", dot: "none", label: "Open Drover", disabled: false };
+      const d = this.drover.get(r.id) ?? { state: "none", dot: "none", label: `Open ${resolveCoordinator(loadConfig()).name}`, disabled: false };
       return h_flex().id(`p-${r.id}`).h(48).items_center().text_size(13).when(i < rows.length - 1, (el) => el.border_b_1().border_color(t.border)).hover((s) => s.bg(t.hover))
         .child(h_flex().flex_1().min_w(0).items_center()
           .child(cell(W.name, h_flex().gap(8).items_center()).child(div().id(`dot-${r.id}`).w(8).h(8).flex_none().rounded_full().bg(dot(d.dot))).child(div().truncate().font_medium().child(r.name)))

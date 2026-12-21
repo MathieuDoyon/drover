@@ -28,7 +28,7 @@ Precedence when two disagree: the herd rules (`_herd.md`) and the card, then age
 4. For each item you see the exact text, the scope and file, and the label. You choose **add**, **edit**, **remove**, **confirm** or **skip**, and you pick the scope (org, project or agent). Edit and remove show a before/after diff.
 5. Nothing is written until you choose for that item. Skip, or no answer, writes nothing. Edit, remove and confirm carry the entry's token (`--expect`); if the entry changed meanwhile, the writer answers `stale: re-review` and Drover shows it again. Add takes no token.
 
-Drover records only ids and counts in the plan file. Default agents, souls and squads are never edited by the retro.
+Drover records only ids and counts in the plan file. Agents, souls and squads themselves are never edited by the retro.
 
 ## What a scan cannot do
 

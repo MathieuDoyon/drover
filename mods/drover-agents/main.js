@@ -4,7 +4,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea, Popover, Toggle } from "gpui-base";
 import { props, closeOverlay, openOverlay, theme, shared, setShared, notify, exec, appHome, home, hc, focused, readTextFile } from "herdr";
 import { lessonPaths } from "./lessons.js";
-import { AGENTS_KEY, START_IN_KEY, saveAgent, saveSquad, removeFrom, defaultDrover, droverLabel, envProblem } from "./runs.js";
+import { AGENTS_KEY, START_IN_KEY, saveAgent, saveSquad, removeFrom, defaultDrover, droverLabel, envProblem, resolveCoordinator } from "./runs.js";
 import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
 import { gated, sidebarButton } from "./ui.js";
 import { buildSquadsPage, EMPTY_TEXT } from "./squadspage.js";
@@ -46,7 +46,12 @@ const ui = (t) => ({
 // A row has { key, name: InputState (new rows), nameText, saved, replacing, value: InputState (new or replacing) }.
 class AgentEditor {
   constructor() {
-    this.agent = loadConfig().agents.find((a) => a.id === props().agent) ?? null;
+    const cfg = loadConfig();
+    this.agent = cfg.agents.find((a) => a.id === props().agent) ?? null;
+    const resolved = resolveCoordinator(cfg);
+    this.coordinator = this.agent?.coordinator === true;
+    this.inheritedCoordinator = Boolean(this.agent && !this.coordinator && resolved.fallback && resolved.id === this.agent.id);
+    this.fallbackLocked = Boolean(this.agent?.id === "drover" && !cfg.agents.some((a) => a.id !== this.agent.id && a.coordinator === true));
     const a = this.agent ?? { name: "", command: "claude", instructions: "" };
     this.name = InputState.new({ placeholder: "Opus dev", value: a.name });
     this.command = InputState.new({ placeholder: "claude --model claude-opus-5-5", value: a.command });
@@ -106,7 +111,7 @@ class AgentEditor {
     const problem = rows ? envProblem(names) : null;
     if (problem) { this.error = problem; return cx.notify(); }
     const event = rows ? { at: new Date().toISOString(), action: rows.length ? "set" : "clear", names } : undefined;
-    const result = saveAgent(loadConfig(), { id: a?.id, name: this.name.value(), command: this.command.value(), instructions: this.instructions.value(), envEvent: event });
+    const result = saveAgent(loadConfig(), { id: a?.id, name: this.name.value(), command: this.command.value(), instructions: this.instructions.value(), coordinator: this.coordinator, envEvent: event });
     if (result.error) { this.error = result.error; return cx.notify(); }
     if (!rows) return commit(result, cx, this);
     this.busy = true; this.error = null; cx.notify();
@@ -133,6 +138,15 @@ class AgentEditor {
       if (e) { this.error = `Could not remove the environment file: ${e}`; return cx.notify(); }
       commit(result, cx, this);
     });
+  }
+  coordinatorSection(t) {
+    const on = this.coordinator || this.inheritedCoordinator;
+    return h_flex().id("main-coordinator").min_h(28).mt(8).px(1).gap(8).items_center().cursor_pointer()
+      .on_click((_e, cx) => { if (!this.fallbackLocked) this.coordinator = !this.coordinator; cx.notify(); })
+      .child(div().text_size(12.5).text_color(t.foreground).child(`${on ? "☑" : "☐"} Main coordinator`))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.fallbackLocked
+        ? `${this.inheritedCoordinator ? "inherited as" : "also"} the legacy drover fallback; mark another agent to move it`
+        : "the agent Projects opens and cards report to"));
   }
   envSection(t, u) {
     const row = (r) => h_flex().id(`env-${r.key}`).gap(6).items_center()
@@ -164,6 +178,7 @@ class AgentEditor {
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(`souls/${a.soul}.md + souls/_herd.md`))
           .child(div().flex_none().text_size(11.5).text_color(t.muted).child("Open ↗"))] : []),
       u.label(a?.soul ? "Extra instructions (sent after the soul)" : "Instructions"), u.field(Textarea.new(this.instructions)).py(6),
+      this.coordinatorSection(t),
       this.envSection(t, u),
       h_flex().pt(12).gap(8).items_center()
         .child(u.button("open-lessons", "Open lessons", false, () => this.openLessons()).opacity(this.lessonsReady() ? 1 : 0.5))
@@ -364,6 +379,7 @@ class ImportDialog {
     const picks = r.options.length ? h_flex().gap(6).flex_wrap().children(r.options.map((o) => u.chip(`${r.key}-${o.action}`, o.label, r.action === o.action, (_e, cx) => this.setPick(r.key, { action: o.action }, cx)))) : div();
     const detail = r.action === "blocked" ? [] : r.kind === "agent"
       ? [div().text_size(11).text_color(t.dim).child("Command"), textBox(t, `${r.key}-cmd`, r.command, 80, ...this.more(`${r.key}-cmd`)),
+        ...(r.coordinator ? [div().text_size(11).text_color(t.dim).child("★ Main coordinator")] : []),
         ...(r.soul ? [div().text_size(11).text_color(t.dim).child(`Soul: ${r.soul}`)] : []),
         div().text_size(11).text_color(t.dim).child("Instructions"), textBox(t, `${r.key}-ins`, r.instructions || "(none)", 140, ...this.more(`${r.key}-ins`))]
       : [div().text_size(11.5).text_color(t.muted).child(`Leader ${r.leader} · members ${r.members.map((m) => `${m.agent}${m.role ? ` (${m.role})` : ""}`).join(", ") || "none"}`)];
@@ -437,10 +453,12 @@ class Picker {
         .child(div().text_size(13).child(x.name)).child(div().flex_1().truncate().text_size(11).text_color(t.dim).child(detail));
     };
     const choices = droverList(), drover = this.droverAt(choices);
+    const coordinator = resolveCoordinator(cfg);
+    const targetName = choices.find((c) => c.address === drover)?.name ?? coordinator.name;
     const reportChip = (label) => u.chip("report", `${this.report ? "☑" : "☐"} Report to ${label}`, this.report, (_e, cx) => { this.report = !this.report; cx.notify(); });
-    // 2+ Drovers on screen: a Combobox-style list (name · space · address) picks the one this launch reports to.
-    const reportRow = () => choices.length < 2 ? reportChip(`Drover (${drover})`) : h_flex().gap(6).items_center()
-      .child(reportChip("Drover"))
+    // 2+ coordinators on screen: a Combobox-style list (name · space · address) picks the one this launch reports to.
+    const reportRow = () => choices.length < 2 ? reportChip(`${targetName} (${drover})`) : h_flex().gap(6).items_center()
+      .child(reportChip(targetName))
       .child(Popover.new("pop-drover").anchor("top_left").open(this.menu).on_open_change((v, cx) => { this.menu = v; cx.notify(); })
         .trigger(h_flex().id("trig-drover").h(26).px(9).items_center().rounded(6).cursor_pointer().text_size(12).border_1().border_color(this.menu ? t.accent : t.input)
           .text_color(t.foreground).child(div().max_w(260).truncate().child(`${droverLabel(choices.find((c) => c.address === drover))} ▾`)))
@@ -463,7 +481,7 @@ class Picker {
         .child(u.chip("wt", this.worktree ? "☑ Own git worktree + space" : "☐ Own git worktree + space", this.worktree, (_e, cx) => { this.worktree = !this.worktree; cx.notify(); }))
         .child(drover
           ? reportRow()
-          : div().h(26).px(9).flex().items_center().text_size(12).text_color(t.dim).child("☐ Report to Drover: Drover is not running")),
+          : div().h(26).px(9).flex().items_center().text_size(12).text_color(t.dim).child(`☐ Report to ${coordinator.name}: ${coordinator.name} is not running`)),
       h_flex().flex_none().pt(10).gap(8).items_center()
         .child(this.error || !this.runner ? div().text_size(12).text_color(this.error ? t.blocked : t.muted).child(this.error ?? "Choose an agent or squad.") : div())
         .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close)).child(u.button("go", this.busy ? "Starting…" : "Start", true, start))).h_full();
