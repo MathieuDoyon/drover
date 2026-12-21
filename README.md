@@ -47,7 +47,7 @@ The Board after the drive: the card moved to Review.
 
 ## The mods
 
-22 mods, installed together or one at a time. Each links to its page.
+21 mods, installed together or one at a time. Each links to its page.
 
 | Mod | Group | What it does |
 | --- | --- | --- |
@@ -62,7 +62,6 @@ The Board after the drive: the card moved to Review.
 | [`drover-wakeups`](docs/mods/wakeups.md) | Agents | Scheduled messages to an agent or a task's agent |
 | [`drover-artifacts`](docs/mods/artifacts.md) | Agents | The Markdown files agents wrote to the work folder, by project, read-only |
 | [`drover-room`](docs/mods/room.md) | Agents | Right panel for the run you are in: issue, PRs, wakeups, squad |
-| [`drover-reader`](docs/mods/reader.md) | Agents | Live read-only transcript of a Claude Code or Codex terminal |
 | [`drover-github`](docs/mods/github.md) | Sources | Read-only list of open issues and PRs in the orgs you add (`gh`) |
 | [`drover-jira`](docs/mods/jira.md) | Sources | Read-only list of Jira work, filtered with inline tokens built into JQL |
 | [`drover-tabs`](docs/mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Tasks toggle |
@@ -102,9 +101,9 @@ cd ~/Developer/drover/mods && ./install.sh
 herdr-app do layout.switch '{"name":"drover"}'
 ```
 
-`install.sh` runs no tests, links the 22 `drover-*` mods and the `drover` layout into `~/.config/herdr-app`, and never replaces a real folder. Expect 22 lines `ok   drover-…`. Full runbook: [docs/install.md](docs/install.md).
+`install.sh` runs no tests, links the 21 `drover-*` mods and the `drover` layout into `~/.config/herdr-app`, and never replaces a real folder. Expect 21 lines `ok   drover-…`. Full runbook: [docs/install.md](docs/install.md).
 
-**Installing a single mod from herdr.dev?** Each mod folder is import-self-contained, but some mods need a companion to be useful (for example New task needs Todos, and the Board needs Todos and Squads). Its recipe checks which other Drover mods you have and suggests installing all of them; what each needs is on its [mod page](docs/README.md#the-mods). Check yourself: `ls ~/.config/herdr-app/mods | grep '^drover-'` (you want 22, plus `layouts/drover.json`).
+**Installing a single mod from herdr.dev?** Each mod folder is import-self-contained, but some mods need a companion to be useful (for example New task needs Todos, and the Board needs Todos and Squads). Its recipe checks which other Drover mods you have and suggests installing all of them; what each needs is on its [mod page](docs/README.md#the-mods). Check yourself: `ls ~/.config/herdr-app/mods | grep '^drover-'` (you want 21, plus `layouts/drover.json`).
 
 ### First run
 

@@ -7,7 +7,7 @@
 //
 // | field                          | consumer (wired by)                      | default test (mods/_test/config.test.js)        |
 // |--------------------------------|------------------------------------------|-------------------------------------------------|
-// | <mod>.enabled (11 mods)        | isEnabled() in each screen (card 4/5)    | _test/config-gate.test.js: every folder has one, or is exempt (config, tabs, newtask) |
+// | <mod>.enabled (10 mods)        | isEnabled() in each screen (card 4/5)    | _test/config-gate.test.js: every folder has one, or is exempt (config, tabs, newtask) |
 // | drover-github.query            | github main.js, filter.js (card 3)       | = toArgs(DEFAULT_QUERY) (query.js)              |
 // | drover-github.scopes           | github main.js (card 3)                  | = [] (no scopes until the person adds them)     |
 // | drover-github.limit            | github main.js cfg() (card 3)            | clamp 1-1000, default 100                       |
@@ -33,7 +33,6 @@
 // | drover-agents.default_report   | agents main.js Picker (card 6)           | false (picker checkbox starts off)              |
 // | drover-board.visible_columns   | board main.js columns() (card 6)         | all 6 ids of store.js COLUMNS; unknown ids and an empty list are rejected |
 // | drover-board.default_sort      | board main.js sort per column (card 6)   | manual (a column's own Sort menu choice wins)   |
-// | drover-reader.max_text         | reader main.js (card 5)                  | = 4000                                          |
 // | drover-nav.full_pages / hide_agent_list | nav main.js tick() and clicks (FP1, T-MXTPTF3F5XK) | true / true (_test/config.test.js, _test/nav-pages.test.js) |
 // | drover-nav.t3_tabs            | tabs main.js render() (T-MXTFCOSXCVA)   | false: off = today's capsule tabs, live (_test/config.test.js, _test/tabs-t3.test.js) |
 // | drover-nav.agent_sidebar | drover-t3-inbox + sidebarSettle() (T-MXTFCP5TN5O, _lib/agentside.js) | false: off = today's sidebar, live (_test/config.test.js, _lib/agentside.test.js, _test/agent-sidebar.test.js) |
@@ -68,7 +67,7 @@ export const HOLD_PATTERNS = Object.freeze({
 const MOD = (name) => `drover-${name}`;
 // Folders that can be switched off. drover-config, drover-tabs and drover-nav are never disableable (config hosts the dialog, tabs the tab bar, nav the rail that opens everything else).
 const COLUMN_IDS = COLUMNS.map(([id]) => id);
-const TOGGLEABLE = ["agents", "board", "github", "jira", "projects", "reader", "room", "runs", "tasks", "todos", "wakeups"];
+const TOGGLEABLE = ["agents", "board", "github", "jira", "projects", "room", "runs", "tasks", "todos", "wakeups"];
 
 const enabled = (name) => ({
   mod: MOD(name), key: "enabled", title: "Enabled", type: "boolean", default: true, live: true,
@@ -158,8 +157,6 @@ export const SCHEMA = [
     description: "Most past runs listed under a task." },
   { mod: "drover-todos", key: "wake_cap", title: "Wakeups shown", type: "int", default: 20, min: 1, max: 200, live: true,
     description: "Most open wakeups, and most ended wakeups, listed under a task." },
-  { mod: "drover-reader", key: "max_text", title: "Longest entry (characters)", type: "int", default: 4000, min: 200, max: 100000, live: true,
-    description: "Longer transcript entries are cut here and end with an ellipsis." },
 ];
 
 const MAX_LEN = 2000;

@@ -17,7 +17,7 @@
 +------------------------------------------------------------------+
 ```
 
-- **Left nav** (`drover-nav`, 76px): `Work` (the Board), `Runs`, `Sources` (Jira | GitHub), `Projects`, `Wakeups`, and at the bottom `Squads` (Agents), `Settings` and the clock. Todos and Reader open from Cmd+K.
+- **Left nav** (`drover-nav`, 76px): `Work` (the Board), `Runs`, `Sources` (Jira | GitHub), `Projects`, `Wakeups`, and at the bottom `Squads` (Agents), `Settings` and the clock. Todos opens from Cmd+K.
 - **Tab bar** (`drover-tabs`): capsule tabs with agent status, `+`, and `Tasks`. **T3-style tabs** live-switches the Agents page to [slim tabs](mods/t3-tabs.md) and a project / agent breadcrumb.
 - **Right column** (`drover`, 300px): the page switch (`drover-switch`: `Room + Tasks` | `Needs you N`) on top; the Room (the run you are in) above Tasks (what needs you); and the `Needs you` page (`drover-needs`, hidden until you pick it, then Room and Tasks hide). The `Tasks` capsule, or `cmd-alt-b`, shows and hides it.
 - **Left sidebar**: Herdr's own spaces and agents lists (`ctrl-shift-b` toggles it; below 160px it becomes a rail). **Agent sidebar** live-swaps them for [`drover-t3-inbox`](mods/t3-inbox.md).

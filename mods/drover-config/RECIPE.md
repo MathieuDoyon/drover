@@ -23,7 +23,7 @@ An 860x620 dialog. Left: the list of mods plus `General` and `Shortcuts`. Right:
 
 **Value rules** (`validate`): boolean must be true/false. Int must be a whole number within the range. Text is trimmed, no control characters or line breaks, at most 2000 characters, empty only when the field allows it, and must match its pattern when it has one (`default_squad`: `^[A-Za-z0-9][A-Za-z0-9._-]*$`; `site`: `^[A-Za-z0-9][A-Za-z0-9.-]*$`, a bare host only, no scheme or slash). Enum must be one of the values. A list is a list of such texts; a closed list (`visible_columns`, from `backlog, todo, doing, review, blocked, done`) keeps known members only, in that order, without duplicates, and needs at least one. In the dialog, int and list fields are typed as text and parsed first (an int must match `-?\d+`; a list is comma separated); the GitHub default query must also parse to at least one term ("Not a usable GitHub query…").
 
-**Settings schema** (every setting; `live` applies at once, `on reopen` applies when the screen reopens because the host fixes a timer when it starts). `enabled` exists for the 11 screens `agents, board, github, jira, projects, reader, room, runs, tasks, todos, wakeups`, default on:
+**Settings schema** (every setting; `live` applies at once, `on reopen` applies when the screen reopens because the host fixes a timer when it starts). `enabled` exists for the 10 screens `agents, board, github, jira, projects, room, runs, tasks, todos, wakeups`, default on:
 
 | Mod | Key | Type | Range / values | Default | Applies | Meaning |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,6 @@ An 860x620 dialog. Left: the list of mods plus `General` and `Shortcuts`. Right:
 | `drover-github` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-jira` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-projects` | `enabled` | boolean | on/off | `true` | live | Show this screen |
-| `drover-reader` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-room` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-runs` | `enabled` | boolean | on/off | `true` | live | Show this screen |
 | `drover-tasks` | `enabled` | boolean | on/off | `true` | live | Show this screen |
@@ -63,7 +62,6 @@ An 860x620 dialog. Left: the list of mods plus `General` and `Shortcuts`. Right:
 | `drover-todos` | `pr_cap` | int | 1-100 | `10` | live | Most pull requests listed under a task |
 | `drover-todos` | `run_history_cap` | int | 1-100 | `10` | live | Most past runs listed under a task |
 | `drover-todos` | `wake_cap` | int | 1-200 | `20` | live | Most open wakeups, and most ended wakeups, listed under a task |
-| `drover-reader` | `max_text` | int | 200-100000 | `4000` | live | Longer transcript entries are cut here and end with an ellipsis |
 
 **The dialog.** Left: the mods that have settings (titles: `General` for `drover-config`, `GitHub`, else the capitalised name) and `Shortcuts`. Right: one row per setting: title, help (the full description), a control (switch for boolean, buttons for enum, `-`/`+` and a field for int, field for text and list), `Reset`, and a dim note "applies when the screen reopens" for non-live fields. A field saves on Enter or when it loses focus, and only when its text changed; an invalid draft stays in the field with its error under the row and nothing is written. A field that is not being edited follows the stored value. `Close` closes the overlay.
 
@@ -85,11 +83,11 @@ An 860x620 dialog. Left: the list of mods plus `General` and `Shortcuts`. Right:
 ## Companion mods
 
 <!-- companions:begin -->
-**Before you finish, check the companion mods.** Drover is 22 `drover-*` mods and one layout that work together. This mod is one of them.
+**Before you finish, check the companion mods.** Drover is 21 `drover-*` mods and one layout that work together. This mod is one of them.
 
 1. List what is installed: `ls <home>/mods | grep '^drover-'` (`<home>` is the Herdr home, `~/.config/herdr-app` by default). Compare it with this list and work out which are missing:
-   `drover-agents`, `drover-artifacts`, `drover-board`, `drover-config`, `drover-github`, `drover-jira`, `drover-jump`, `drover-nav`, `drover-needs`, `drover-newtask`, `drover-projects`, `drover-reader`, `drover-room`, `drover-runs`, `drover-switch`, `drover-t3-inbox`, `drover-t3-menu`, `drover-t3-tabs`, `drover-tabs`, `drover-tasks`, `drover-todos`, `drover-wakeups`. Also check `<home>/layouts/drover.json`.
-2. Tell the person plainly: "installed X of 22, missing [...]". Count this mod as installed once it is in place. If this is the only one, say so.
+   `drover-agents`, `drover-artifacts`, `drover-board`, `drover-config`, `drover-github`, `drover-jira`, `drover-jump`, `drover-nav`, `drover-needs`, `drover-newtask`, `drover-projects`, `drover-room`, `drover-runs`, `drover-switch`, `drover-t3-inbox`, `drover-t3-menu`, `drover-t3-tabs`, `drover-tabs`, `drover-tasks`, `drover-todos`, `drover-wakeups`. Also check `<home>/layouts/drover.json`.
+2. Tell the person plainly: "installed X of 21, missing [...]". Count this mod as installed once it is in place. If this is the only one, say so.
 3. If any are missing, recommend installing all of them: clone `github.com/MathieuDoyon/drover`, then run `mods/install.sh` (it also links the `drover` layout). Or install them one by one from herdr.dev. Ask before installing anything.
 4. Then ask once, in one message: Work folder location (project default or the repo's `.drover/`); enable GitHub (y/n); enable Jira (y/n); a shortcut for the right sidebar (Tasks) (y/n); a shortcut to create a task (y/n). Apply the answers in Drover Config (Work folder, the GitHub and Jira switches). The two shortcuts go into `keys.json` under `layout:drover` (`cmd-alt-b` runs `layout.toggle` for the `drover` column) and `global` (`cmd-shift-c` runs `mod.open:drover-newtask`); Drover Config → Shortcuts writes them. Ask before replacing a key the person already uses.
 <!-- companions:end -->

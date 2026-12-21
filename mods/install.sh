@@ -8,7 +8,8 @@
 # from a linked git worktree is refused unless --from-worktree is given (the "look first" flow: the mods then point at that worktree).
 # SAFE UPDATES (docs/install.md): an owner-changed managed file is never overwritten. A managed copy is replaced only when its bytes equal the incoming
 # copy, the stored baseline (what the last install wrote), or (guarded) the committed bytes of its own source; otherwise it is KEPT untouched, the
-# incoming copy lands beside it as <file>.new, and the run exits 1. Links are repointed or removed only when they still equal what install recorded.
+# incoming copy lands beside it as <file>.new, and the run exits 1. Links are repointed or removed only when they still equal what install recorded;
+# a link whose mod folder is absent from the checkout is retired under the same rule.
 set -euo pipefail
 cd "$(dirname "$0")"
 home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
@@ -287,6 +288,53 @@ ensure_link() { # <name> <path> <wanted target>; returns 1 when a link was kept
   fi
   ln -sfn "$want" "$path"; link_set "$name" "$want" || true; return 0
 }
+# Dropped mods never enter the drover-*/ loop, so their links are found by a union scan: valid mods/drover-* names in the record,
+# plus drover-* symlinks already in the home (a legacy install may have no record). A record name is never trusted as a path.
+valid_mod_link_record() {
+  case "$1" in mods/drover-*) ;; *) return 1 ;; esac
+  case "${1#mods/}" in */*) return 1 ;; esac
+  return 0
+}
+# bash 3.2 under set -u reads an empty array expansion as unbound, so each iteration below is count-guarded.
+dropped_mods=()
+add_dropped_mod() {
+  local x
+  if [ "${#dropped_mods[@]}" -gt 0 ]; then
+    for x in "${dropped_mods[@]}"; do [ "$x" != "$1" ] || return 0; done
+  fi
+  dropped_mods+=("$1")
+}
+retire_dropped_link() { # <mod>: the same equal-to-record guard as the skip path; never a real object or an owner link
+  local mod=$1 target="$home/mods/$1" cur rec
+  rec="$(link_rec "mods/$mod")"
+  if [ -L "$target" ]; then
+    cur="$(readlink "$target")"
+    if [ -n "$rec" ] && [ "$cur" = "$rec" ]; then
+      if link_set "mods/$mod"; then rm "$target"; echo "retired $mod: the mod folder is absent"; else link_forget_failed "$target"; fi
+    else
+      echo "KEPT link $target -> $cur ($([ -n "$rec" ] && echo owner-changed || echo 'unknown baseline')): not removed"
+      kept=1
+    fi
+  elif [ -n "$rec" ]; then
+    link_set "mods/$mod" || true # absent or a real object: only the now-useless record is forgotten, never the object
+  fi
+}
+retire_dropped_mods() {
+  local name target dmod
+  if [ -f "$lrec" ]; then
+    while IFS=$'\t' read -r name target || [ -n "$name" ]; do
+      if valid_mod_link_record "$name" && [ ! -d "${name#mods/}" ]; then add_dropped_mod "${name#mods/}"; fi
+    done < "$lrec"
+  fi
+  for target in "$home"/mods/drover-*; do
+    [ -L "$target" ] || continue
+    dmod="${target##*/}"
+    if valid_mod_link_record "mods/$dmod" && [ ! -d "$dmod" ]; then add_dropped_mod "$dmod"; fi
+  done
+  if [ "${#dropped_mods[@]}" -gt 0 ]; then
+    for dmod in "${dropped_mods[@]}"; do retire_dropped_link "$dmod"; done
+  fi
+}
 # chk_start <mod> <target>: start one check in the background (output kept in a file of this run's scratch folder); every 4th start waits for the batch.
 chk_start() {
   if [ -z "$ck" ]; then rtmp_init && mkdir "$rtmp/chk" 2>/dev/null && ck="$rtmp/chk" || { echo "FAIL $1: no scratch folder for the check output" >&2; exit 1; }; fi
@@ -325,6 +373,7 @@ for mod in drover-*/; do
   ensure_link "mods/$mod" "$target" "$PWD/$mod" || true
   chk_start "$mod" "$target"
 done
+retire_dropped_mods
 chk_finish
 # The drover layout (Agents header with capsule/T3 tabs, plus the Drover column). Switch: herdr-app do layout.switch '{"name":"drover"}'
 target="$home/layouts/drover.json"

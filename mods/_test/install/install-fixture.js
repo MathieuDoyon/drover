@@ -17,7 +17,10 @@ const git = (cwd, ...a) => { const r = sh(cwd, "git", ["-c", "user.email=t@t", "
 const BIN = mkdtempSync(join(tmpdir(), "install-test-bin-"));
 writeFileSync(join(BIN, "herdr-app"), "#!/bin/sh\n[ -n \"$FAKE_CHECK_FAIL\" ] && exit 1\nexit 0\n", { mode: 0o755 });
 const made = [BIN];
-after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); }); // worktree metadata lives inside the root, so one rm cleans all
+const cleanupMade = () => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); }; // worktree metadata lives inside the root, so one rm cleans all
+after(cleanupMade);
+process.on("exit", cleanupMade);
+for (const sig of ["SIGINT", "SIGTERM"]) process.once(sig, () => { try { cleanupMade(); } finally { process.kill(process.pid, sig); } });
 // a repo whose mods/ is a copy of this one, plus an empty Herdr home
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "install-test-")));

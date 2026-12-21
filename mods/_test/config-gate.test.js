@@ -403,7 +403,7 @@ test("tasks off -> on -> off -> on", async () => {
   assert.match(await show(view, cx), /Tasks/);
 });
 
-// ---- Squads: Agents, Runs, Wakeups, Projects, Reader ----
+// ---- Squads: Agents, Runs, Wakeups, Projects ----
 const shows = async (view, cx) => ({ view, cx, text: await show(view, cx) });
 // G2: off is screen only. The drover CLI queue (inbox commands, wakeup delivery) is served by Tasks, Board, Wakeups and Room
 // whether or not their screen is on.
@@ -516,45 +516,7 @@ test("projects off: stub text, nothing else runs; on again lists projects", asyn
   quiet([1000]); // the Drover-button refresh timer; its work is gated by isEnabled
 });
 
-// Reader: a terminal with a session label makes a load an exec (find).
-const readerHost = { props: { terminal: "t1" }, terminals: [{ address: "t1", labels: { "revive.session": "S1" }, agent: "claude-code" }], agents: [{ address: "t1", app: "claude" }] };
-const finds = () => log.exec.filter((c) => c.startsWith("find "));
-
-test("reader off: stub text, no timer, no find, no transcript read; on starts reading, off stops, on again reads", async () => {
-  const { view, cx } = await mount("drover-reader", off("drover-reader"), readerHost);
-  assert.match(await show(view, cx), new RegExp(STUB));
-  await tickAll(cx); await idle();
-  quiet();
-  setConfig({});
-  assert.doesNotMatch(await show(view, cx), new RegExp(STUB));
-  assert.equal(finds().length, 1, "turning it on locates the transcript");
-  assert.equal(dataReads().length, 1, "and reads it");
-  assert.deepEqual(log.timers.map((t) => t.ms), [5000]);
-  setConfig(off("drover-reader")[CFG]);
-  assert.match(await show(view, cx), new RegExp(STUB));
-  await tickAll(cx); await idle();
-  assert.equal(dataReads().length, 1, "a tick while off reads nothing");
-  setConfig({});
-  await show(view, cx);
-  assert.equal(dataReads().length, 2, "back on: reads again (the located path is cached)");
-  assert.equal(log.timers.length, 1, "the timer is started once");
-});
-
-test("reader: a read in flight when it is switched off is dropped (state not updated)", async () => {
-  const gate = deferred();
-  const { view, cx } = await mountNow("drover-reader", {}, { ...readerHost, exec: async (cmd, args) => { log.exec.push([cmd, ...args].join(" ")); await gate.promise; return { code: 0, stdout: "", stderr: "" }; } });
-  await until(() => finds().length === 1, "the find is in flight (held)");
-  setConfig(off("drover-reader")[CFG]);
-  textNow(view, cx);
-  gate.resolve();
-  await idle();
-  assert.deepEqual(view.state, { loading: true }, "the late answer was dropped");
-});
-
 // ---- review-1 regressions ----
-// A transcript line the Reader parses into one entry with this text.
-const claudeLine = (text) => JSON.stringify({ type: "user", message: { content: text } }) + "\n";
-
 test("github: a multi-scope load switched off after its first gh call starts no further gh call", async () => {
   const gate = deferred();
   let first = true;
@@ -584,36 +546,6 @@ test("room: a context load switched off after its first gh call starts no furthe
   assert.equal(globalThis.__host.state["drover.room"], undefined);
 });
 
-test("reader: a find that finishes after it was switched off does not start the transcript read", async () => {
-  const gate = deferred();
-  const { view, cx } = await mountNow("drover-reader", {}, { ...readerHost, exec: async (cmd, args) => { log.exec.push([cmd, ...args].join(" ")); await gate.promise; return { code: 0, stdout: "/fake/session.jsonl\n", stderr: "" }; } });
-  await until(() => finds().length === 1, "the find is in flight (held)");
-  setConfig(off("drover-reader")[CFG]);
-  textNow(view, cx);
-  gate.resolve();
-  await idle();
-  assert.deepEqual(log.read.filter((p) => !/mod\.json$/.test(p)), [], "no transcript read while off");
-});
-
-test("reader: an old read from before a disable cannot overwrite the read started by the re-enable", async () => {
-  const gates = [deferred(), deferred()];
-  let n = 0;
-  const { view, cx } = await mountNow("drover-reader", {}, { ...readerHost,
-    exec: async (cmd, args) => { log.exec.push([cmd, ...args].join(" ")); return { code: 0, stdout: "/fake/session.jsonl\n", stderr: "" }; },
-    readTextFile: async (p) => { if (/mod\.json$/.test(p)) return null; log.read.push(p); const i = n++; await gates[i].promise; return claudeLine(i === 0 ? "OLD" : "NEW"); } });
-  await until(() => log.read.length === 1, "the first read is held");
-  setConfig(off("drover-reader")[CFG]);
-  textNow(view, cx);
-  setConfig({});
-  textNow(view, cx);
-  await until(() => log.read.length === 2, "the re-enable started a second read (held)");
-  gates[1].resolve();
-  await until(() => view.state.entries?.[0]?.text === "NEW", "the new read landed");
-  gates[0].resolve();
-  await idle();
-  assert.equal(view.state.entries?.[0]?.text, "NEW", "the late old read is dropped");
-});
-
 test("jira: a JQL typed while the first-enable settings load is pending is kept", async () => {
   const gate = deferred();
   const dis = { "drover-jira": { site: "acme.atlassian.net", enabled: false } };
@@ -629,7 +561,7 @@ test("jira: a JQL typed while the first-enable settings load is pending is kept"
 // Inherited enabled (mod.json settings) with no shared override: every gate loads its own settings first.
 const SCREENS_CFG = [
   ["drover-github", [], {}], ["drover-jira", [], {}], ["drover-room", [15000], roomHost], ["drover-board", [30000], {}], ["drover-todos", [], {}], ["drover-tasks", [30000, 15000, 1000, 1000, 1000, 1000], {}],
-  ["drover-agents", [], {}], ["drover-runs", [1000], {}], ["drover-wakeups", [30000, 15000], {}], ["drover-projects", [1000], {}], ["drover-reader", [], readerHost],
+  ["drover-agents", [], {}], ["drover-runs", [1000], {}], ["drover-wakeups", [30000, 15000], {}], ["drover-projects", [1000], {}],
 ];
 const inheritedHost = (mod, settings) => ({ readTextFile: async (p) => { log.read.push(p); return new RegExp(`mods/${mod}/mod\\.json$`).test(p) ? JSON.stringify({ settings }) : null; } });
 

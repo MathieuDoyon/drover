@@ -45,7 +45,6 @@ Each mod also has an `enabled` switch (default on; off hides the screen only). `
 | Todos | `pr_cap` | 10 | 1-100 | PRs listed under a task |
 | Todos | `run_history_cap` | 10 | 1-100 | Past runs listed under a task |
 | Todos | `wake_cap` | 20 | 1-200 | Wakeups listed under a task |
-| Reader | `max_text` | 4000 | 200-100000 | Longest transcript entry |
 
 ## Shortcuts
 

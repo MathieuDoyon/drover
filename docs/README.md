@@ -28,7 +28,6 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 | [`drover-wakeups`](mods/wakeups.md) | Agents | Scheduled messages to an agent or a task's agent |
 | [`drover-artifacts`](mods/artifacts.md) | Agents | The Markdown files agents wrote to the work folder, by project, read-only |
 | [`drover-room`](mods/room.md) | Agents | Right panel for the run you are in: issue, PRs, wakeups, squad |
-| [`drover-reader`](mods/reader.md) | Agents | Live read-only transcript of a Claude Code or Codex terminal |
 | [`drover-github`](mods/github.md) | Sources | Read-only list of open issues and PRs in the orgs you add (`gh`) |
 | [`drover-jira`](mods/jira.md) | Sources | Read-only list of Jira work from a saved JQL |
 | [`drover-tabs`](mods/tabs.md) | Shell | Tab bar of the `drover` layout: capsule tabs, agent status, the Tasks toggle |

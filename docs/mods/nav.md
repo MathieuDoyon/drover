@@ -4,7 +4,7 @@
 
 ## Open it
 
-Always shown at the left edge of the `drover` layout. Todos and Reader are not items: open them from Cmd+K.
+Always shown at the left edge of the `drover` layout. Todos is not an item: open it from Cmd+K.
 
 ## What you see
 

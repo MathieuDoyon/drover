@@ -4,7 +4,6 @@ sources.js
 sourcelist.js
 runs.js
 wake.js
-transcript.js
 taskrun.js
 notesend.js
 ui.js

@@ -445,7 +445,7 @@ async function parkConfirmed(address) {
 // ---- Session ids (resume needs them). Only ids and file paths are handled here: grep runs with -l, so no transcript text is ever read.
 // Claude gets a Drover-made --session-id. Codex has no such flag: its launch prompt carries a per-terminal marker and the rollout file that holds it names the session.
 export const sessionSettle = { tries: 20, ms: 1500 }; // Codex writes its rollout a moment after start: bounded retries
-// The label is what Reader reads. A missing hc or a failed label never fails a launch, and nothing is logged (no ids in logs).
+// The label lets Drover resume and rebind find the session. A missing hc or a failed label never fails a launch, and nothing is logged (no ids in logs).
 async function labelSession(address, id) {
   try { await hc(["label", address, `revive.session=${id}`]); } catch { /* best effort */ }
 }
@@ -1088,7 +1088,7 @@ export async function resumeSquad(ref, { quiet = false, focus = false } = {}) {
       const name = `${task.id} ${t.role === "leader" ? t.name : short(t.role)}`.slice(0, 40);
       const r = use(await resumeTerminal(run, t, { cwd: folderOf(t), prompt, token: a.token, name, ...(space ? { space } : { spaceName: `${task.id} ${task.title}`.slice(0, 40) }), check: stop, onOpen, intent, beat, gated: true, focus }));
       if (r.space) space = r.space;
-      if (t.kind === "claude" && t.session) await labelSession(r.address, t.session); // Reader reads this label; Codex is labeled by discovery below
+      if (t.kind === "claude" && t.session) await labelSession(r.address, t.session); // Drover resume/rebind reads this label; Codex is labeled by discovery below
       if (marker) pending.push({ address: r.address, token: marker, source: t.session });
       const rec = resumedTerminal(r.address, t, { model: r.model, started: Date.now(), cwd: folderOf(t) });
       if (r.source === "frozen") changes.push(`${t.name} could not start with its current settings, so it runs its saved command`);

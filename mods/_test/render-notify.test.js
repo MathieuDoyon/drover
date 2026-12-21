@@ -8,7 +8,6 @@ register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], home: "/h", exec: async () => ({ code: 0, stdout: "[]", stderr: "" }), readTextFile: async () => null };
 const { default: Jira } = await import(new URL("../drover-jira/main.js", import.meta.url).href);
 const { default: GitHub } = await import(new URL("../drover-github/main.js", import.meta.url).href);
-const { default: Reader } = await import(new URL("../drover-reader/main.js", import.meta.url).href);
 const { default: Room } = await import(new URL("../drover-room/main.js", import.meta.url).href);
 const { default: Agents } = await import(new URL("../drover-agents/main.js", import.meta.url).href);
 const { InputState } = await import(new URL("./stubs/gpui-base.js", import.meta.url).href);
@@ -84,11 +83,6 @@ test("GitHub: off then on, render never notifies, and the search reloads", async
   assert.ok(before >= 1, "first search");
   await offThenOn(r);
   assert.ok(r.execs.filter((e) => e.cmd === "gh").length > before, "the search reloaded after the re-enable");
-});
-
-test("Reader: off then on, render never notifies (no agent to read)", async () => {
-  const r = rig(Reader, "drover-reader", { state: { "drover.config": { "drover-reader": {} } } });
-  await offThenOn(r);
 });
 
 test("Room: off then on, render never notifies", async () => {

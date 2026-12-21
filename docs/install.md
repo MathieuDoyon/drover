@@ -31,7 +31,7 @@ Clone this repository (the command is in the [README](../README.md#install)) and
 cd mods && ./install.sh
 ```
 
-It runs no tests (CI and [development](development.md#tests) do). It copies the shared library into each mod, links the 22 `drover-*` mods and the `drover` layout into the Herdr home, and checks each mod with `herdr-app check`. Expected output: 22 lines `ok   drover-…`, then `ok   layout drover`. On `FAIL <mod>` it prints the `herdr-app check` errors and stops.
+It runs no tests (CI and [development](development.md#tests) do). It copies the shared library into each mod, links the 21 `drover-*` mods and the `drover` layout into the Herdr home, and checks each mod with `herdr-app check`. Expected output: 21 lines `ok   drover-…`, then `ok   layout drover`. On `FAIL <mod>` it prints the `herdr-app check` errors and stops.
 
 Variables:
 
@@ -41,7 +41,7 @@ Variables:
 ## 5. Check
 
 ```sh
-ls -l ~/.config/herdr-app/mods | grep -c 'drover-.* -> '   # 22
+ls -l ~/.config/herdr-app/mods | grep -c 'drover-.* -> '   # 21
 herdr-app status                                           # no errors
 herdr-app do layout.switch '{"name":"drover"}'             # back: '{"name":"main"}'
 ```
@@ -53,7 +53,7 @@ Each mod folder is import-self-contained (it carries its own copy of the shared 
 To check by hand:
 
 ```sh
-ls ~/.config/herdr-app/mods | grep '^drover-'   # you want 22 lines
+ls ~/.config/herdr-app/mods | grep '^drover-'   # you want 21 lines
 ls ~/.config/herdr-app/layouts/drover.json      # the layout
 ```
 
@@ -95,7 +95,7 @@ To take the new version, compare, merge or delete your edit, then run `install.s
 
 The `.new` follows no record and does not follow the source. If it is absent, install creates it. If it already equals the incoming copy, nothing is written. If it exists and differs (an older copy from an earlier run, or yours), or it is a symlink, install never touches it: the run says it is "older than the incoming copy, or yours", names the source that holds the current incoming copy (for example `mods/_lib/store.js`), and exits 1 without writing the lib stamp. So if `_lib` changes again before you resolve a kept file, the `.new` is out of date and the run says so until you delete it. Once the file beside it is settled again, a `.new` equal to the incoming copy is moved (not deleted) into `mods/.install-backups/<stamp>/`; any other `.new` is reported and left.
 
-Links work the same way. The installer records each link it makes. It repoints or removes a link only while it still points where it recorded (so `--from-worktree` and `DROVER_SKIP_MODS` still work on links the installer made). A link it has no record of is kept on a skip run; a normal run records a link that already points where install would point it. A link you repointed yourself, or one it has no record of, is kept, printed as `KEPT link …`, and the run exits 1. Remove that link by hand to let the installer make it again.
+Links work the same way. The installer records each link it makes. It repoints or removes a link only while it still points where it recorded (so `--from-worktree` and `DROVER_SKIP_MODS` still work on links the installer made). A link it has no record of is kept on a skip run; a normal run records a link that already points where install would point it. A link you repointed yourself, or one it has no record of, is kept, printed as `KEPT link …`, and the run exits 1. Remove that link by hand to let the installer make it again, or to finish the cleanup when its mod is gone. When a mod folder is absent from the checkout, the installer scans both its link records and the `drover-*` symlinks in the home. A symlink that still exactly matches its record is removed and the record forgotten; if the home path is absent or is not a symlink, only the now-useless record is forgotten; any real object is left untouched. A repointed or unrecorded link is never removed: it is reported as `KEPT link …` and the run exits 1.
 
 Right after a copy is replaced, the old file is moved (not copied) to `mods/.install-backups/<UTC stamp>-<pid>/<mod>/<file>`, so a late write through a handle that was still open lands in that file, not in nothing. It is extra safety, never the rule; the folder is ignored by git and is yours to delete. If the move fails, the old file stays beside the new one as `.drover-aside.*`, the run says so and exits 1. If you edit a file in the few moments while it is being replaced, your version is kept as `<file>.owner-<stamp>` and the run prints `KEPT-OWNER`.
 

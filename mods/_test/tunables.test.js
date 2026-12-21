@@ -1,4 +1,4 @@
-// Drover Config card 5: tunables (Room, Runs, Wakeups, Todos, Reader) read through cfg(). Each default equals the old constant,
+// Drover Config card 5: tunables (Room, Runs, Wakeups, Todos) read through cfg(). Each default equals the old constant,
 // invalid values fall back, ended runs are pruned (never an unended one), and the CLI wake op follows the configured minimum.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -36,7 +36,6 @@ const TABLE = [
   ["drover-todos", "pr_cap", 10, 1, 100, true],
   ["drover-todos", "run_history_cap", 10, 1, 100, true],
   ["drover-todos", "wake_cap", 20, 1, 200, true],
-  ["drover-reader", "max_text", 4000, 200, 100000, true],
 ];
 
 test("each tunable: default equals the old constant, range clamps to the default, live flag is honest", () => {
@@ -122,7 +121,7 @@ test("the CLI wake op (inbox) enforces the configured minimum, the same value as
 });
 
 // ---- source checks: the sites read cfg(), no private copy of the number is left ----
-test("sites read cfg(): Room live refresh, caps, Todos, Reader, Wakeups tick", () => {
+test("sites read cfg(): Room live refresh, caps, Todos, Wakeups tick", () => {
   const room = src("drover-room/main.js");
   assert.doesNotMatch(room, /EVERY_MIN|intSetting|this\.everyMin/, "Room reads refresh_minutes live, not once at init");
   assert.match(room, /cfg\("drover-room", "refresh_minutes"\)/);
@@ -131,8 +130,6 @@ test("sites read cfg(): Room live refresh, caps, Todos, Reader, Wakeups tick", (
   const todos = src("drover-todos/main.js");
   for (const k of ["context_refresh_seconds", "pr_cap", "run_history_cap", "wake_cap"]) assert.match(todos, new RegExp(`cfg\\("drover-todos", "${k}"\\)`), k);
   assert.doesNotMatch(todos, /every\?\.\(60000/);
-  assert.match(src("drover-reader/main.js"), /cfg\("drover-reader", "max_text"\)/);
-  assert.doesNotMatch(src("drover-reader/main.js"), /const MAX_TEXT/);
   assert.match(src("drover-wakeups/main.js"), /cfg\("drover-wakeups", "ui_tick_seconds"\)/);
 });
 

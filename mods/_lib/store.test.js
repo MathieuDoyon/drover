@@ -230,7 +230,6 @@ test("run status: blocked wins, gone is explicit", () => {
 });
 
 import * as W from "./wake.js";
-import * as T from "./transcript.js";
 
 test("wakeups: times, validation, never into a blocked agent", () => {
   const now = new Date(2026, 10, 11, 10, 0).getTime();
@@ -248,26 +247,6 @@ test("wakeups: times, validation, never into a blocked agent", () => {
   assert.equal(W.decide(wake, undefined, now).action, "fail");
   assert.equal(W.decide(wake, "idle", now + 3 * 3600000).action, "expire");
   assert.equal(W.decide({ ...wake, due: now + 1 }, "idle", now).action, "wait");
-});
-
-test("transcripts: claude and codex, skip noise, compact tools", () => {
-  const claude = [
-    { type: "user", message: { content: "fix the bug" } },
-    { type: "user", message: { content: "<command-name>/model</command-name>" } },
-    { type: "assistant", message: { content: [{ type: "thinking", thinking: "x" }, { type: "text", text: "On it." }, { type: "tool_use", name: "Bash", input: { command: "npm test\nmore" } }] } },
-    { type: "user", message: { content: [{ type: "tool_result", content: "ok" }] } },
-    { type: "assistant", isSidechain: true, message: { content: [{ type: "text", text: "sub" }] } },
-  ].map((x) => JSON.stringify(x)).join("\n") + "\n{broken";
-  assert.deepEqual(T.claudeEntries(claude).entries, [
-    { role: "user", text: "fix the bug" }, { role: "assistant", text: "On it." }, { role: "tool", text: "Bash: npm test" }]);
-  const codex = [
-    { type: "response_item", payload: { type: "message", role: "user", content: [{ text: "# AGENTS.md instructions" }] } },
-    { type: "response_item", payload: { type: "message", role: "developer", content: [{ text: "sys" }] } },
-    { type: "response_item", payload: { type: "message", role: "user", content: [{ text: "review it" }] } },
-    { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: "{\"cmd\":\"git diff\"}" } },
-    { type: "response_item", payload: { type: "message", role: "assistant", content: [{ text: "LGTM" }] } },
-  ].map((x) => JSON.stringify(x)).join("\n");
-  assert.deepEqual(T.codexEntries(codex).entries.map((e) => e.text), ["review it", "exec_command: git diff", "LGTM"]);
 });
 
 test("wakeups: pause, source; current run and its wakeups", () => {

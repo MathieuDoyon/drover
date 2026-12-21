@@ -15,7 +15,7 @@ A 76px column on the `chrome` background, first in the window, with the traffic 
 - An item is disabled when a screen it needs is off in Drover Config, or while that screen's settings still load. `Sources` needs both of its screens; `Work`, `Runs` and `Squads` need their one screen (`drover-board`, `drover-runs`, `drover-agents`).
 - The clock repaints every 30 s. A focus change or a clock tick never runs a command, starts an agent or answers an ask. There is no Needs cache and no 1 s timer here.
 - Enabled items are keyboard tab stops in visual order; Enter or Space runs the same path as a click. A disabled item is not focusable.
-- Todos and Reader are not items: they open from Cmd+K.
+- Todos is not an item: it opens from Cmd+K.
 
 ## Built from
 
@@ -34,11 +34,11 @@ A 76px column on the `chrome` background, first in the window, with the traffic 
 ## Companion mods
 
 <!-- companions:begin -->
-**Before you finish, check the companion mods.** Drover is 22 `drover-*` mods and one layout that work together. This mod is one of them.
+**Before you finish, check the companion mods.** Drover is 21 `drover-*` mods and one layout that work together. This mod is one of them.
 
 1. List what is installed: `ls <home>/mods | grep '^drover-'` (`<home>` is the Herdr home, `~/.config/herdr-app` by default). Compare it with this list and work out which are missing:
-   `drover-agents`, `drover-artifacts`, `drover-board`, `drover-config`, `drover-github`, `drover-jira`, `drover-jump`, `drover-nav`, `drover-needs`, `drover-newtask`, `drover-projects`, `drover-reader`, `drover-room`, `drover-runs`, `drover-switch`, `drover-t3-inbox`, `drover-t3-menu`, `drover-t3-tabs`, `drover-tabs`, `drover-tasks`, `drover-todos`, `drover-wakeups`. Also check `<home>/layouts/drover.json`.
-2. Tell the person plainly: "installed X of 22, missing [...]". Count this mod as installed once it is in place. If this is the only one, say so.
+   `drover-agents`, `drover-artifacts`, `drover-board`, `drover-config`, `drover-github`, `drover-jira`, `drover-jump`, `drover-nav`, `drover-needs`, `drover-newtask`, `drover-projects`, `drover-room`, `drover-runs`, `drover-switch`, `drover-t3-inbox`, `drover-t3-menu`, `drover-t3-tabs`, `drover-tabs`, `drover-tasks`, `drover-todos`, `drover-wakeups`. Also check `<home>/layouts/drover.json`.
+2. Tell the person plainly: "installed X of 21, missing [...]". Count this mod as installed once it is in place. If this is the only one, say so.
 3. If any are missing, recommend installing all of them: clone `github.com/MathieuDoyon/drover`, then run `mods/install.sh` (it also links the `drover` layout). Or install them one by one from herdr.dev. Ask before installing anything.
 4. Then ask once, in one message: Work folder location (project default or the repo's `.drover/`); enable GitHub (y/n); enable Jira (y/n); a shortcut for the right sidebar (Tasks) (y/n); a shortcut to create a task (y/n). Apply the answers in Drover Config (Work folder, the GitHub and Jira switches). The two shortcuts go into `keys.json` under `layout:drover` (`cmd-alt-b` runs `layout.toggle` for the `drover` column) and `global` (`cmd-shift-c` runs `mod.open:drover-newtask`); Drover Config → Shortcuts writes them. Ask before replacing a key the person already uses.
 <!-- companions:end -->
