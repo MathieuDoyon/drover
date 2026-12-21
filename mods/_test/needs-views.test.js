@@ -63,9 +63,11 @@ for (const [name, View, keys] of [["drover-needs", Needs, [...SIDE, "agents"]], 
       assert.deepEqual(delta(s.calls, keys, () => rec(s.v, s.cx)).d, zero(keys), "warm render");
     });
   }
-  test(`${name}: only cache owners start a 1 s refresh timer; render starts none`, () => {
+  test(`${name}: only cache owners (and the capsule bar's one upgrade-heal timer) start a 1 s timer; render starts none`, () => {
     const s = setup(View, cards(3), options);
-    assert.equal(s.timers.some((x) => x.ms === 1000), View !== Tabs);
+    // T-MXWC4G0Q985: the capsule bar owns no cache; its one 1 s timer is the dock upgrade heal. The other views refresh their cache every second.
+    if (View === Tabs) assert.deepEqual(s.timers.map((x) => x.ms), [1000], "the bar's one timer is the upgrade heal");
+    else assert.ok(s.timers.some((x) => x.ms === 1000), "the cache refresh");
     const before = s.calls.every;
     rec(s.v, s.cx); rec(s.v, s.cx);
     assert.equal(s.calls.every, before);

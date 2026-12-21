@@ -68,9 +68,9 @@ The Board after the drive: the card moved to Review.
 | [`drover-t3-inbox`](docs/mods/t3-inbox.md) | Shell | Optional T3-style agent sidebar replacing native spaces and agents |
 | [`drover-t3-tabs`](docs/mods/t3-tabs.md) | Shell | Optional slim tabs and a project / agent breadcrumb |
 | [`drover-t3-menu`](docs/mods/t3-menu.md) | Shell | Popups and context menus for T3-style tabs |
-| [`drover-nav`](docs/mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Settings |
-| [`drover-needs`](docs/mods/needs.md) | Shell | The Needs you page of the `drover` column: every card that waits for you, oldest first |
-| [`drover-switch`](docs/mods/switch.md) | Shell | The Room + Tasks / Needs you page tabs on top of the `drover` column, with the count |
+| [`drover-nav`](docs/mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Drover |
+| [`drover-needs`](docs/mods/needs.md) | Shell | Compatibility: the Needs you page for a layout that carries its block (out of the default layout, redundant with the t3 inbox) |
+| [`drover-switch`](docs/mods/switch.md) | Shell | Compatibility: the Room + Tasks / Needs you page tabs, with the count, for a layout that carries its block |
 | [`drover-config`](docs/mods/config.md) | Shell | Drover Config: settings, Work folder and shortcuts in one dialog |
 
 Every mod and the layout also has a `RECIPE.md` (a brief to rebuild it).
@@ -111,7 +111,7 @@ Open **Squads**, review the prefilled starter factory dry run and import it if w
 
 ## Configure
 
-Everything is in **Drover Config** (left nav → Settings): the work folder (`project` or `repo`), a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
+Everything is in **Drover Config** (left nav → Drover): the work folder (`project` or `repo`), a switch per screen, GitHub and Jira defaults, refresh and cap settings, and two keyboard shortcuts. Jira needs a [private credential file](docs/guides/jira-setup.md); an agent can act as [its own GitHub account](docs/guides/agent-identity.md). See [Configuration](docs/configuration.md).
 
 ## Docs
 

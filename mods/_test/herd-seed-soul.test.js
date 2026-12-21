@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readFile } from "node:fs/promises";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -50,6 +50,18 @@ test("CLI share: soulFacts uses the same data-first souls, including a data-only
   assert.equal(r.localSouls.mine, HE.soulHash("my own", "mod herd"));
 });
 
+test("clean runtime: with no mod souls folder the data dir is read without error; a soul without shared rules hashes against empty shared rules", async () => {
+  rmSync(modSouls, { recursive: true, force: true });
+  put(dataSouls, "wrangler", "my wrangler");
+  assert.equal((await IO.localSoulHashes(["wrangler"])).wrangler, HE.soulHash("my wrangler", ""));
+  const r = await IO.soulFacts();
+  assert.equal(r.error, undefined);
+  assert.equal(r.localSouls.wrangler, HE.soulHash("my wrangler", ""));
+  const dirs = await IO.soulDirs(["wrangler", "_herd"]);
+  assert.equal(dirs.wrangler, dataSouls);
+  assert.equal(dirs._herd, dataSouls);
+});
+
 test("Agent editor: Open soul opens the data-dir soul when there is one, the mod soul otherwise", async () => {
   put(dataSouls, "wrangler", "my wrangler");
   for (const [agent, want] of [["wrangler", join(dataSouls, "wrangler.md")], ["mine", join(dataSouls, "mine.md")]]) {
@@ -66,6 +78,23 @@ test("Agent editor: Open soul opens the data-dir soul when there is one, the mod
     await until(() => host.calls.length === 1, "open called");
     assert.deepEqual(host.calls[0], ["open", "-t", want]);
   }
+});
+
+test("CLI share: soulFacts looks up data-dir souls by exact name only, by design; it never lists the data dir", async () => {
+  put(dataSouls, "wrangler", "my wrangler");
+  host.fsGuard = async (op, p) => { if (op === "readdir" && p.startsWith(dataSouls)) throw Object.assign(new Error("denied"), { code: "EACCES" }); };
+  const r = await IO.soulFacts();
+  assert.equal(r.error, undefined);
+  assert.equal(r.localSouls.wrangler, HE.soulHash("my wrangler", "mod herd"));
+});
+
+test("CLI share: an absent legacy mod folder is never read through fs (runtime fs errors may carry no code)", async () => {
+  rmSync(modSouls, { recursive: true, force: true });
+  put(dataSouls, "wrangler", "my wrangler");
+  host.fsGuard = async (op, p) => { if ((op === "readFile" || op === "readdir") && p.startsWith(modSouls)) throw new Error("absent without a code"); };
+  const r = await IO.soulFacts();
+  assert.equal(r.error, undefined);
+  assert.equal(r.localSouls.wrangler, HE.soulHash("my wrangler", ""));
 });
 
 test("CLI import: a data-only soul that the incoming file names is found although no saved agent uses it", async () => {

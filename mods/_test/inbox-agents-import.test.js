@@ -32,12 +32,19 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "iagents-home-"));
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
-  mkdirSync(join(home, "mods/drover-agents/souls"), { recursive: true });
-  for (const [n, t] of [["scout", "scout soul"], ["wrangler", "wrangler soul"], ["_herd", "herd rules"]]) writeFileSync(join(home, `mods/drover-agents/souls/${n}.md`), t);
+  const souls = join(home, "h/.config/drover-herdr/souls");
+  mkdirSync(souls, { recursive: true });
+  for (const [n, t] of [["scout", "scout soul"], ["wrangler", "wrangler soul"], ["_herd", "herd rules"]]) writeFileSync(join(souls, `${n}.md`), t);
   sets = []; envFiles = new Map(); envFail = false; envReads = 0;
   const state = new Proxy({}, { set(o, k, v) { sets.push(k); o[k] = v; return true; } });
   host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state, agents: [], terminals: [], watchFolder: () => new Promise(() => {}) };
-  host.readTextFile = async (p) => { if (/\/agents\/[^/]+\.json$/.test(p)) envReads++; if (envFail) throw Object.assign(new Error("boom"), { code: "EIO" }); return envFiles.has(p) ? envFiles.get(p) : null; };
+  host.readTextFile = async (p) => {
+    const envFile = /\/agents\/[^/]+\.json$/.test(p);
+    if (envFile) envReads++;
+    if (envFile && envFail) throw Object.assign(new Error("boom"), { code: "EIO" });
+    if (envFiles.has(p)) return envFiles.get(p);
+    try { return readFileSync(p, "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; }
+  };
   host.exec = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { encoding: "utf8" }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
   host.state[CFG] = base();
   sets.length = 0;
@@ -253,7 +260,7 @@ test("the token binds the reviewed rows: a held row turned into an add by a new 
   const f = file([fa("ghosty", { soul: "newlocal", soulHash: "1".repeat(64) })]);
   const d = await dry(f);
   assert.match(d, /held agent ghosty/);
-  writeFileSync(join(home, "mods/drover-agents/souls/newlocal.md"), "now installed");
+  writeFileSync(join(home, "h/.config/drover-herdr/souls/newlocal.md"), "now installed");
   const r = await confirm(f, tokenOf(d));
   assert.match(r, /^stale:/, r);
   assert.deepEqual(cfg().agents.map((a) => a.id), ["wrangler", "scout"]);

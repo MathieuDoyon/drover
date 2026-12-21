@@ -19,7 +19,7 @@ The starter factory contains these agents and squads. ▶ on any imported agent 
 | PM, Architect, QA, Security, Writer | `pm.md`, `architect.md`, `qa.md`, `security.md`, `writer.md` | Claude / Codex | The Scoping squad |
 | Claude, Codex | (none) | `claude`, `codex --no-daemon` | Plain agents for ad-hoc work |
 
-The souls live in `mods/drover-agents/souls/`; `_herd.md` holds the rules shared by all of them (`hc`, messages, STATUS lines, wakeups, hard rules such as no push without permission).
+The factory is the only source of the starter souls. A factory import writes their text, including `_herd.md` (the rules shared by all of them: `hc`, messages, STATUS lines, wakeups, hard rules such as no push without permission), into `~/.config/drover-herdr/souls/`; files already there are never overwritten.
 
 | Squad (drive) | Leader + members | For |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ A machine with no saved herd, a malformed saved herd or a deliberately empty her
 
 **Secrets block the export.** The scan looks at `command`, `instructions`, `name` and roles for token, key and private-key shapes (plus `--api-key`/`--token` flags, `AKIA…` and long `Bearer` values). A hit shows the agent, field and rule, never the value, and no file is made: edit the agent and export again. The scan is best effort, so read the text before you share it. Import runs the same scan on a friend's file and blocks only the rows that hit.
 
-**Soul limitation of the JSON file.** In a JSON export a soul travels as a name plus a hash, not its text. (A factory import is different: the soul text is in the factory files, is shown as untrusted text in the dry run, and is never overwritten once saved.) The soul files are the ones installed with the mod on each machine (`mods/drover-agents/souls/`). On import, a soul name you do not have becomes "no soul" (only the instructions apply, and you must tick the warning). A soul with the same name but different text keeps your file and shows a warning. So an export means same agents, same commands, same instructions, not the same soul text.
+**Soul limitation of the JSON file.** In a JSON export a soul travels as a name plus a hash, not its text. (A factory import is different: the soul text is in the factory files, is shown as untrusted text in the dry run, and is never overwritten once saved.) The soul files are the runtime files on each machine (`~/.config/drover-herdr/souls/`). On import, a soul name you do not have becomes "no soul" (only the instructions apply, and you must tick the warning). A soul with the same name but different text keeps your file and shows a warning. So an export means same agents, same commands, same instructions, not the same soul text.
 
 **Import merges, it never replaces.** The preview lists `add`, `skip` (identical), `copy` (new id `<id>-2`) or `overwrite` per row, and nothing is written until Apply. A clash defaults to keep yours. An overwrite of an agent that has an environment needs a tick, and an id that already has an orphan environment file blocks the row. Added and copied agents start with no environment. An overwrite keeps the agent's existing environment, so the imported command and instructions run with it. The preview shows every command in full: an imported agent runs it on your machine, so read it first.
 
@@ -94,7 +94,7 @@ It never overwrites and lists the names that already exist.
 ## Lane log
 
 Each card has `<work folder>/lane-<T-id>.md`. `drover-agents/bin/drover-lane log <lane file> <EVENT> --who <role> [text]` appends one timed line (the helper takes the time, under `flock`, append only); the Trail Boss, Wrangler and Inspector log through it, and Drover logs the owner and chain events.
-`drover-lane report <lane file> [--json]` gives the per-phase minutes of each PR cycle (build, owner wait, PR to merge, merge to done, start to done) and the busy time per member. Events and format: `souls/_herd.md`, "Lane log timing".
+`drover-lane report <lane file> [--json]` gives the per-phase minutes of each PR cycle (build, owner wait, PR to merge, merge to done, start to done) and the busy time per member. Events and format: `factory/agents/_herd.md`, "Lane log timing".
 
 ## Lessons writer
 

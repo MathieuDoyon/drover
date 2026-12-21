@@ -1,5 +1,5 @@
-// T-MWO2HFFHWRB Rev 3: the shipped drover layout. Shape only (no app is launched): unique ids, only documented node types and fields,
-// the Needs-you page hidden by default, the switch on top of the drover column.
+// T-MWO2HFFHWRB Rev 3: the shipped drover layout. Shape only (no app is launched): unique ids, only documented node types and fields.
+// T-MXWC4G0Q985: the drover column is the single Room + Tasks view; the Needs you page and the switch are out of the default layout (both mods stay for compatibility/standalone use).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -25,21 +25,25 @@ test("only documented node types and fields", () => {
   }
 });
 
-test("the drover column holds the switch, Room, Tasks and a hidden Needs you page, in that order", () => {
+test("the drover column holds only Room and Tasks, in that order: no switch, no Needs you page (T-MXWC4G0Q985)", () => {
   const col = byId("drover");
   assert.equal(col.type, "column");
-  assert.deepEqual(col.children.map((c) => c.id), ["drover-switch", "drover-room", "drover-tasks", "drover-needs"]);
-  assert.deepEqual(byId("drover-switch").size, { px: 34 });
-  assert.equal(byId("drover-switch").content.mod, "drover-switch");
-  assert.equal(byId("drover-needs").content.mod, "drover-needs");
-  assert.equal(byId("drover-needs").hidden, true, "Room + Tasks is the default page");
-  assert.deepEqual(byId("drover-needs").size, { weight: 1 });
-  assert.ok(!byId("drover-room").hidden && !byId("drover-tasks").hidden);
+  assert.deepEqual(col.children.map((c) => c.id), ["drover-room", "drover-tasks"], "the single Room + Tasks view; the Needs you page is redundant with the t3 inbox");
+  for (const id of ["drover-room", "drover-tasks"]) {
+    assert.deepEqual(byId(id).size, { weight: 1 }, id);
+    assert.equal(byId(id).min, 120, id);
+    assert.ok(!byId(id).hidden, id);
+  }
+  assert.equal(byId("drover-switch"), undefined, "no drover-switch block in the default layout (the mod stays for compatibility layouts)");
+  assert.equal(byId("drover-needs"), undefined, "no drover-needs block in the default layout (the mod stays as a standalone page)");
+  assert.ok(!nodes.some((n) => n.content?.mod === "drover-switch" || n.content?.mod === "drover-needs"), "no block of either mod anywhere in the layout");
   assert.ok(!col.hidden, "the column id stays `drover`: the Tasks capsule toggles it");
 });
 
-test("every id the navigation commands name exists in the layout", () => {
-  for (const id of ["drover", "drover-room", "drover-tasks", "drover-needs"]) assert.ok(byId(id), id);
+test("every id the default layout's navigation needs exists in the layout", () => {
+  for (const id of ["drover", "drover-room", "drover-tasks"]) assert.ok(byId(id), id);
+  // needsnav's room page also emits layout.hide on drover-needs for compatibility layouts; a hide on an id
+  // the layout does not have is a no-op, so the default layout carries no drover-needs block.
 });
 
 test("S1: drover-nav is the first child of root, 76 px, chrome background, and the drag area under the traffic lights", () => {
@@ -83,7 +87,7 @@ test("FP1: agents holds today's tabs and main (and the panel); the other childre
 
 test("FP1: the right Drover column, the left sidebar, the nav and the status row stay OUTSIDE the stack", () => {
   const pages = byId("pages");
-  for (const id of ["drover", "drover-switch", "drover-room", "drover-tasks", "drover-needs", "sidebar", "nav", "status"]) assert.equal(inside(pages, id), false, `${id} is outside pages`);
+  for (const id of ["drover", "drover-room", "drover-tasks", "sidebar", "nav", "status"]) assert.equal(inside(pages, id), false, `${id} is outside pages`);
   assert.equal(inside(byId("work-body"), "pages") && inside(byId("work-body"), "drover"), true, "pages and the Drover column are siblings of one row");
   assert.deepEqual(byId("work-body").children.map((c) => c.id), ["pages", "drover"]);
 });

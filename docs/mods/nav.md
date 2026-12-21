@@ -1,6 +1,6 @@
 # Nav
 
-`drover-nav`. The 76px left rail of the `drover` layout. It replaces the `Drover ▾` menu: one icon and label for each place you go, Settings and a clock. The Needs count is not here: the right column has its own `Needs you` page and switch.
+`drover-nav`. The 76px left rail of the `drover` layout. It replaces the `Drover ▾` menu: one icon and label for each place you go, Drover (settings) and a clock. The Needs count is not here: attention lives in the t3 inbox, and the count shows on the macOS Dock icon (the nav rail writes it).
 
 ## Open it
 
@@ -8,7 +8,7 @@ Always shown at the left edge of the `drover` layout. Todos is not an item: open
 
 ## What you see
 
-From the top: `Agents` and a separator (Full pages on only), then `Work`, `Runs`, `Sources`, `Projects`, `Wakeups`, `Artifacts` (Full pages on only). At the bottom: `Squads`, `Settings` and the time. With Full pages on the item of the shown page is highlighted; with it off, the item of the active tab. Each item has a Lucide icon above its label. A dimmed item is off in Drover Config.
+From the top: `Agents` and a separator (Full pages on only), then `Work`, `Runs`, `Sources`, `Projects`, `Wakeups`, `Artifacts` (Full pages on only). At the bottom: `Squads`, `Drover` and the time. With Full pages on the item of the shown page is highlighted; with it off, the item of the active tab. Each item has a Lucide icon above its label. A dimmed item is off in Drover Config.
 
 | Item | Opens |
 | --- | --- |
@@ -16,8 +16,8 @@ From the top: `Agents` and a separator (Full pages on only), then `Work`, `Runs`
 | Runs | a tab `Runs`: the Runs screen alone |
 | Sources | a tab `Sources`: Jira with GitHub on the right |
 | Projects, Wakeups | their screen as a tab |
-| Squads (bottom, above Settings) | a tab `Squads`: the Agents screen alone |
-| Settings | the Drover Config dialog |
+| Squads (bottom, above Drover) | a tab `Squads`: the Agents screen alone |
+| Drover (sliders icon; id `settings`) | the Drover Config dialog |
 
 The table and the next paragraph describe `Full pages` off (the tab behaviour; see below for the default). A tab that already shows the screen is selected, not opened twice. For `Sources` the tab must show both screens; a tab with only one of them is not reused and the full tab opens. `Runs` and `Squads` are one screen each: a tab that shows only `drover-runs` highlights `Runs`, a tab that shows only `drover-agents` highlights `Squads`.
 
@@ -32,9 +32,9 @@ The table and the next paragraph describe `Full pages` off (the tab behaviour; s
 
 ## Full pages
 
-With `Full pages` on (the default) a click does not open a tab. It shows that screen over the whole center of the window: the tab bar and the terminals give way, the right Drover column stays. The highlight follows the shown child of the `pages` stack, not the active tab. Click the same item again, or `Agents` (the first entry), to go back; the agents and their tabs are exactly as you left them. No workspace gets a new tab. Settings still opens the dialog. Each page is a child of the `pages` stack in `layouts/drover.json` (`page-work`, `page-runs`, `page-sources`, `page-projects`, `page-wakeups`, `page-squads` and `page-artifacts`, the [Artifacts](artifacts.md) page), so a new page needs no layout change beyond its own child. `page-sources` is one page: its `sources-body` stack holds GitHub and Jira, and the switch in the page header (GitHub · n, Jira · n) picks one; the last choice is kept and restored.
+With `Full pages` on (the default) a click does not open a tab. It shows that screen over the whole center of the window: the tab bar and the terminals give way, the right Drover column stays. The highlight follows the shown child of the `pages` stack, not the active tab. Click the same item again, or `Agents` (the first entry), to go back; the agents and their tabs are exactly as you left them. No workspace gets a new tab. Drover still opens the dialog. Each page is a child of the `pages` stack in `layouts/drover.json` (`page-work`, `page-runs`, `page-sources`, `page-projects`, `page-wakeups`, `page-squads` and `page-artifacts`, the [Artifacts](artifacts.md) page), so a new page needs no layout change beyond its own child. `page-sources` is one page: its `sources-body` stack holds GitHub and Jira, and the switch in the page header (GitHub · n, Jira · n) picks one; the last choice is kept and restored.
 
-With `Hide agent list on pages` on (the default) the left sidebar (spaces and agents) is hidden on entering a page and shown again on leaving it. While the sidebar is hidden, a `List` button stays in the nav except on the Artifacts page. The nav shows the sidebar again at every start, so a restart never leaves it out of reach. Hiding happens once on entering: a sidebar you restore on a page stays shown. `Ctrl+Shift+B` still toggles it by hand.
+With `Hide agent list on pages` on (the default) the left sidebar (spaces and agents) is hidden on entering a page and shown again on leaving it. The nav shows the sidebar again at every start, so a restart never leaves it out of reach. Hiding happens once on entering: if you show it again with the sidebar keyboard shortcut while on a page, it stays shown.
 
 Switching the active tab, space or agent, also another agent in the same tab, while a page is shown (a shortcut, the restored sidebar, the agent list) also returns to the agents, so a page never covers the terminal you just chose. The settings read the `settings` block of the nav's own `mod.json` as the layer under your override. Until that layer has loaded (a moment after start) the nav neither hides the sidebar nor acts on a click, unless you set both settings yourself.
 

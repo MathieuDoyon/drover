@@ -9,9 +9,10 @@ import { modSettings, startNeeds } from "./io.js";
 import { createDockBadge } from "./dockbadge.js";
 import { ITEMS, PAGE_STACK, actionFor, focusKey, items, leavesPage, nextFocus, sidebarPlan } from "./nav.js";
 import { sidebarSettle, HID_KEY } from "./agentside.js";
+import { healNeedsClicks } from "./needsnav.js";
 
 const MODS = [...new Set([...ITEMS.flatMap((i) => i.mods), "drover-nav", "drover-tabs"])];
-// Lucide outline icons (stroke 1.75, 24 box) in mods/drover-nav/icons/<item id>.svg, drawn at 22 px. The path is from the app root, like drover-tasks. "list" is the restore control.
+// Lucide outline icons (stroke 1.75, 24 box) in mods/drover-nav/icons/<item id>.svg, drawn at 22 px. The path is from the app root, like drover-tasks.
 const icon = (id) => svg(`mods/drover-nav/icons/${id}.svg`).size(22);
 const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
 const AGENTS = "page-agents";
@@ -50,6 +51,8 @@ export default class DroverNav extends View {
   // A layout without the `pages` stack or the `sidebar` column (another layout) is left alone.
   look() {
     const root = layout();
+    // Upgrade heal (T-MXWC4G0Q985): needsnav's idempotent repair runs here before every gate below, so a restart restored onto a full page still fixes the dock. Additive block; nothing above or below is touched.
+    for (const [cmd, args] of healNeedsClicks(root)) run(cmd, args);
     const header = findNode(root, HEADER), override = shared("drover.config")?.["drover-nav"]?.t3_tabs;
     if (header && (ready("drover-nav") || typeof override === "boolean")) {
       const child = cfg("drover-nav", "t3_tabs") ? T3 : CAPSULES;
@@ -110,13 +113,8 @@ export default class DroverNav extends View {
         .tab_index(stop++).on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") go(i.id)(e, cx); }));
     // Agents (page items only with Full pages on) leads the top zone and a separator closes it off from the pages.
     const zone = (z) => list.filter((i) => i.zone === z).flatMap((i) => (i.id === "agents" ? [entry(i), div().id("nav-sep").w(36).h(1).my(6).bg(t.border)] : [entry(i)]));
-    const plain = (id, glyph, label, on_click) => pill(id, glyph, label, false, t.muted)
-      .cursor_pointer().hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(on_click)
-      .tab_index(stop++).on_key_down((e, cx) => { if (e.key === "enter" || e.key === "space") on_click(e, cx); });
-    const restore = Boolean(stack) && stack.active !== "page-artifacts" && Boolean(findNode(root, "sidebar")?.hidden);
-    const lead = () => restore ? [plain("nav-restore", icon("list"), "List", (_e, cx) => { cx.stop_propagation(); run("layout.show", { id: "sidebar" }); this.look(); })] : [];
     return v_flex().id("nav-root").size_full().w(76).pb(10).pt(46).gap(4).bg(t.chrome)
-      .child(v_flex().flex_1().min_h(0).gap(4).items_center().children([...zone("top"), ...lead()]))
+      .child(v_flex().flex_1().min_h(0).gap(4).items_center().children(zone("top")))
       .child(v_flex().gap(4).items_center().children(zone("bottom")).child(div().id("nav-clock").py(6).text_size(11).text_color(t.dim).child(hhmm())));
   }
 }

@@ -1,5 +1,5 @@
 // FP1: the drover-nav view with full pages. A click selects a stack child (never a tab); the same mod keeps the left sidebar
-// from being stranded: it hides it on a page (when asked), shows it on leaving and at every start, and draws a restore control while it is hidden, except on Artifacts.
+// from being stranded: it hides it on a page (when asked), shows it on leaving and at every start; Ctrl+Shift+B can show it again by hand.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -10,7 +10,7 @@ globalThis.__host = { props: {}, state: {}, notified: [], exec: async () => ({ c
 const Nav = (await import(new URL("../drover-nav/main.js", import.meta.url).href)).default;
 const C = await import(new URL("../_lib/config.js", import.meta.url).href);
 const IO = await import(new URL("../_lib/io.js", import.meta.url).href);
-const { ITEMS } = await import(new URL("../_lib/nav.js", import.meta.url).href);
+const { ITEMS, PAGES } = await import(new URL("../_lib/nav.js", import.meta.url).href);
 
 const MODS = [...new Set([...ITEMS.flatMap((i) => i.mods), "drover-nav"])];
 const tree = ({ hidden = false, active = "page-agents" } = {}) => ({ id: "root", type: "row", children: [
@@ -38,6 +38,7 @@ function setup({ config = {}, hidden = false, active = "page-agents", layout = t
       const t = host.layout && nodeOf(host.layout, args?.id ?? args?.stack);
       if (cmd === "layout.hide" && t) t.hidden = true;
       if (cmd === "layout.show" && t) t.hidden = false;
+      if (cmd === "layout.toggle" && t) t.hidden = !t.hidden;
       if (cmd === "layout.select" && t) t.active = args.child;
     },
     openOverlay: () => "ov",
@@ -92,10 +93,10 @@ test("Hide agent list off: a page leaves the sidebar alone", () => {
   assert.ok(!s.calls().includes("layout.hide"));
 });
 
-test("a sidebar the person restored on a page stays shown (no fight on the next tick)", () => {
+test("a sidebar the person shows again on a page stays shown (no fight on the next tick)", () => {
   const s = setup();
   click(s, "nav-runs"); s.tick();
-  click(s, "nav-restore");
+  s.host.run("layout.toggle", { id: "sidebar" }); // Ctrl+Shift+B's command
   s.tick(); s.tick();
   assert.equal(nodeOf(s.host.layout, "sidebar").hidden, false);
 });
@@ -106,25 +107,13 @@ test("a start never leaves the sidebar hidden: with no page shown, the first loo
   assert.deepEqual(s.runs, [["layout.show", { id: "sidebar" }]]);
 });
 
-test("on Runs, the restore control is drawn only while the sidebar is hidden", () => {
-  assert.ok(!rec(setup({ hidden: false })).ids.includes("nav-restore"));
-  const hiddenOnPage = setup({ hidden: true, active: "page-runs" });
-  hiddenOnPage.tick(); // the first look on a page with the sidebar already hidden leaves it alone
-  assert.deepEqual(hiddenOnPage.runs, []);
-  assert.ok(rec(hiddenOnPage).ids.includes("nav-restore"));
-  click(hiddenOnPage, "nav-restore");
-  assert.deepEqual(hiddenOnPage.runs, [["layout.show", { id: "sidebar" }]]);
-});
-
-test("the hidden sidebar has no restore control on Artifacts, but does on Runs", () => {
-  const s = setup();
-  click(s, "nav-artifacts");
-  assert.equal(nodeOf(s.host.layout, "sidebar").hidden, true);
-  assert.ok(!rec(s).ids.includes("nav-restore"));
-
-  click(s, "nav-runs");
-  assert.equal(nodeOf(s.host.layout, "sidebar").hidden, true);
-  assert.ok(rec(s).ids.includes("nav-restore"));
+test("the nav-restore control is never rendered on any page", () => {
+  for (const active of PAGES) {
+    const r = rec(setup({ hidden: true, active }));
+    assert.equal(r.ids.includes("nav-restore"), false, `${active}: no restore control`);
+    assert.equal(r.svgs.includes("mods/drover-nav/icons/list.svg"), false, `${active}: no restore icon`);
+    assert.equal(r.texts.includes("List"), false, `${active}: no List label`);
+  }
 });
 
 test("a layout with no pages stack (another layout) gets no commands and no restore control", () => {
@@ -339,12 +328,8 @@ test("Agents returns to the agents child from a page and leaves the tab alone", 
   assert.deepEqual(s.runs, [["layout.select", { stack: "pages", child: "page-agents" }]]);
 });
 
-test("the list-restore entry draws the list icon", () => {
-  assert.ok(rec(setup({ hidden: true, active: "page-runs" })).svgs.includes("mods/drover-nav/icons/list.svg"));
-});
-
-test("Agents stays the first entry whether the left sidebar is hidden or shown; List sits after the page items, above the bottom zone", () => {
+test("Agents stays the first entry whether the left sidebar is hidden or shown; the entries are identical", () => {
   const top = ["nav-agents", "nav-sep", "nav-work", "nav-runs", "nav-sources", "nav-projects", "nav-wakeups", "nav-artifacts"];
   assert.deepEqual(order(setup({ hidden: false })), [...top, "nav-squads", "nav-settings"]);
-  assert.deepEqual(order(setup({ hidden: true, active: "page-runs" })), [...top, "nav-restore", "nav-squads", "nav-settings"]);
+  assert.deepEqual(order(setup({ hidden: true, active: "page-runs" })), [...top, "nav-squads", "nav-settings"]);
 });

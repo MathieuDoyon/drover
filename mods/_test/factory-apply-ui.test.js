@@ -77,6 +77,18 @@ test("happy path: souls written, config published once, created souls stay", asy
   assert.equal(host.state["drover.agents"].agents[0].origin.commit, C1);
 });
 
+test("factory _herd.md is imported create-only with the agent souls", async () => {
+  files.delete(`${MOD}/_herd.md`); // a clean install has no legacy shared-rules file
+  const herd = "# Shared rules\nUse hc.\n";
+  current = fetched(tree(fcfg(), { analyst: SOUL_A, _herd: herd }));
+  const { v, cx } = await open();
+  clickImport(v, cx);
+  await until(() => v.dialog.phase === "done", "done");
+  assert.equal(files.get(`${DATA}/analyst.md`), SOUL_A);
+  assert.equal(files.get(`${DATA}/_herd.md`), herd);
+  assert.deepEqual(sets, ["drover.agents"]);
+});
+
 
 const dataFile = `${DATA}/analyst.md`;
 const noRm = () => assert.deepEqual(removed, [], "no file is ever deleted by the import");

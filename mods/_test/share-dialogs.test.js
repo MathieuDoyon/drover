@@ -31,7 +31,7 @@ const click = (v, id) => { const n = find(render(v).root, id); assert.ok(n, `no 
 
 beforeEach(() => {
   C.resetCache();
-  sets = []; writes = []; clips = []; files = { "/h/mods/drover-agents/souls/scout.md": SOUL, "/h/mods/drover-agents/souls/_herd.md": HERD };
+  sets = []; writes = []; clips = []; files = { "/home/u/.config/drover-herdr/souls/scout.md": SOUL, "/home/u/.config/drover-herdr/souls/_herd.md": HERD };
   host = globalThis.__host = {
     props: {}, state: { [AGENTS]: cfg0() }, notified: [], appHome: "/h", home: "/home/u",
     readTextFile: async (p) => files[p] ?? null,
@@ -77,7 +77,7 @@ test("Export: copies the full file, never reads an env file, and Save writes und
   assert.equal(clips.length, 1);
   const d = JSON.parse(clips[0]);
   assert.deepEqual(d.agents.map((x) => x.id), ["scout", "wrangler"]);
-  assert.equal(d.agents[0].soulHash, sha256(SOUL + "\n" + HERD), "the soul hash is the installed files, as the CLI computes it");
+  assert.equal(d.agents[0].soulHash, sha256(SOUL + "\n" + HERD), "the soul hash is the runtime files, as the CLI computes it");
   click(v, "save");
   await until(() => writes.length === 1, "saved");
   assert.match(writes[0], /^\/home\/u\/\.config\/drover-herdr\/exports\/drover-herdr-agents-\d{4}-\d{2}-\d{2}\.json$/);

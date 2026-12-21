@@ -6,7 +6,7 @@
 
 ## Open it
 
-`herdr-app do tab.new --name Squads --mod drover-agents`, or left nav → `Squads` (the bottom item, above Settings).
+`herdr-app do tab.new --name Squads --mod drover-agents`, or left nav → `Squads` (the bottom item, above Drover).
 
 ## What the page shows
 
@@ -31,13 +31,13 @@ Reads and writes `drover.agents` (profiles and squads, versioned on save) and `d
 
 ## Needs
 
-`hc` and the agent CLIs you configure (`claude`, `codex`). Reads its own `souls/` folder.
+`hc` and the agent CLIs you configure (`claude`, `codex`). Reads runtime souls from `~/.config/drover-herdr/souls/`.
 
 Works alone: Yes for defining agents. Starting them from a card needs `drover-todos`, Board or Tasks to open the picker.
 
 ## Limits
 
-Other screens open this mod's picker as a dialog: without it their ▶ buttons open nothing. Copy the mod with its `souls/` folder, or agents start without a soul. See [Agents and the herd](../agents.md).
+Other screens open this mod's picker as a dialog: without it their ▶ buttons open nothing. The mod ships no souls; import a factory before starting a soul-bearing agent. See [Agents and the herd](../agents.md).
 
 ## Rebuild it
 

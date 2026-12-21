@@ -22,7 +22,7 @@ test("an accept lock older than 15 minutes: WARN with a count and where to read 
   assert.equal(r.status, 0, "a WARN is not a failure");
   assert.equal(status(r, "accept-locks"), "WARN", line(r, "accept-locks"));
   assert.match(line(r, "accept-locks"), /1 accept lock.*older than 15 min/);
-  assert.match(lines(r).at(-1), /^doctor: 5 ok, 1 warn, 0 fail$/);
+  assert.match(lines(r).at(-1), /^doctor: 4 ok, 1 warn, 0 fail$/);
   assert.ok(existsSync(acceptLockDir(f, "P-1__T-1")), "doctor removes nothing");
   assert.equal(readFileSync(join(acceptLockDir(f, "P-1__T-1"), "token"), "utf8"), before);
   assert.doesNotMatch(r.stdout + r.stderr, /secret-looking|P-1__T-1|drover-accept/, "no token, key or path is printed");

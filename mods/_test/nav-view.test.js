@@ -50,13 +50,13 @@ const find = (n, id) => (n.id === id ? n : n.kids.map((k) => find(k, id)).find(B
 const click = (s, id) => find(rec(s).root, id).args.on_click[0](null, s.cx);
 const tabIn = (mod, name = "x") => ({ spaces: [{ active: true, tabs: [{ id: "t1", name, active: true }] }], panes: [{ tab: "t1", mod }] });
 
-test("renders Work, Runs, Sources, Projects, Wakeups, then Squads, Settings and the clock at the bottom", () => {
+test("renders Work, Runs, Sources, Projects, Wakeups, then Squads, Drover and the clock at the bottom", () => {
   const r = rec(setup());
   assert.deepEqual(r.ids.filter((i) => /^nav-(?!root|badge|clock)/.test(i)), ["nav-work", "nav-runs", "nav-sources", "nav-projects", "nav-wakeups", "nav-squads", "nav-settings"]);
   assert.equal(r.ids.at(-1), "nav-clock", "the clock is last");
-  for (const label of ["Work", "Runs", "Sources", "Projects", "Wakeups", "Squads", "Settings"]) assert.ok(r.texts.includes(label), label);
+  for (const label of ["Work", "Runs", "Sources", "Projects", "Wakeups", "Squads", "Drover"]) assert.ok(r.texts.includes(label), label);
   assert.ok(!r.texts.includes("Changes"), "no Changes item (S6 owns it)");
-  assert.ok(!r.texts.includes("Needs you") && !r.ids.includes("nav-needs") && !r.ids.includes("nav-badge"), "no Needs you item or badge: the right column has its own page and switch");
+  assert.ok(!r.texts.includes("Needs you") && !r.ids.includes("nav-needs") && !r.ids.includes("nav-badge"), "no Needs you item or badge: needs attention is the t3 inbox's, not the nav's");
 });
 
 test("a click runs the commands the item generates from the live spaces and panes", () => {
@@ -224,7 +224,7 @@ const ICONS = new URL("../drover-nav/icons/", import.meta.url);
 const iconFile = (id) => readFileSync(new URL(`${id}.svg`, ICONS), "utf8");
 
 test("every item has a Lucide outline icon file: 24 box, stroke-width 1.75, round caps, drawn with currentColor", () => {
-  for (const id of [...ITEMS.map((i) => i.id), "list"]) {
+  for (const id of ITEMS.map((i) => i.id)) {
     assert.ok(existsSync(new URL(`${id}.svg`, ICONS)), `icons/${id}.svg`);
     const s = iconFile(id);
     assert.match(s, /viewBox="0 0 24 24"/, id);
@@ -241,7 +241,7 @@ test("the icons match the artboard paths (a sample per shape: terminal box, puls
   assert.match(iconFile("agents"), /d="m7 9 3 3-3 3"/);
   assert.match(iconFile("artifacts"), /d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/);
   assert.match(iconFile("wakeups"), /d="M12 9v4l2 2"/);
-  assert.match(iconFile("settings"), /d="M12\.22 2h-\.44/);
+  assert.match(iconFile("settings"), /d="M10 5H3"/); // sliders-horizontal; the id stays "settings"
 });
 
 test("each rendered entry draws its own icon file; no text glyph stands in for it", () => {
@@ -271,4 +271,41 @@ test("the icons ship with Lucide's licence (ISC, and the Feather MIT notice it c
   assert.match(l, /ISC License/);
   assert.match(l, /Lucide Icons and Contributors/);
   assert.match(l, /Cole Bemis/);
+});
+
+// ---- T-MXWC4G0Q985 round 3: the upgrade heal is hosted in the nav rail's shell look. The rail is the one drover block OUTSIDE the
+// pages stack, so the heal fires even when Full pages (the default) shows another page — where the tab bars inside page-agents never start.
+const healTree = (page, { needs = null, room = true, tasks = true } = {}) => ({ id: "root", type: "row", children: [
+  { id: "nav", type: "block" }, { id: "sidebar", type: "column" },
+  { id: "pages", type: "stack", active: page, children: [
+    { id: "page-agents", type: "column", children: [{ id: "tabs-header", type: "stack", active: "tabs" }] }, { id: "page-work", type: "block" }] },
+  { id: "drover", type: "column", hidden: false, children: [
+    { id: "drover-room", type: "block", hidden: room }, { id: "drover-tasks", type: "block", hidden: tasks },
+    ...(needs === null ? [] : [{ id: "drover-needs", type: "block", hidden: needs }])] },
+]});
+const healShows = (runs) => runs.filter(([c, a]) => c === "layout.show" && /^drover-(room|tasks)$/.test(a?.id ?? ""));
+
+test("the nav look heals the persisted Needs-page clicks even with pages.active on a full page (the restart-into-full-pages upgrade state)", () => {
+  const s = setup({ shared: { "drover.config": { "drover-nav": { full_pages: true } } } });
+  s.host.layout = healTree("page-work");
+  s.tick();
+  assert.deepEqual([...new Set(healShows(s.runs).map(([, a]) => a.id))].sort(), ["drover-room", "drover-tasks"]);
+  assert.ok(!s.runs.some(([c, a]) => c === "layout.show" && a.id === "drover"), "never the column: the owner's cmd-alt-b hide is respected");
+});
+
+test("the nav look heals before its own settings gates: an undecided nav still repairs the dock", () => {
+  const s = setup({ ready: false });
+  s.host.layout = healTree("page-work");
+  s.tick();
+  assert.deepEqual([...new Set(healShows(s.runs).map(([, a]) => a.id))].sort(), ["drover-room", "drover-tasks"]);
+});
+
+test("the nav look never heals one visible child, a compatibility layout with a Needs block, or the default state", () => {
+  for (const layout of [healTree("page-work", { room: true, tasks: false }), healTree("page-work", { room: false, tasks: true }),
+                        healTree("page-work", { needs: false }), healTree("page-work", { needs: true }), healTree("page-agents", { room: false, tasks: false })]) {
+    const s = setup({ shared: { "drover.config": { "drover-nav": { full_pages: true } } } });
+    s.host.layout = layout;
+    s.tick();
+    assert.deepEqual(healShows(s.runs), [], JSON.stringify(layout.children.at(-1).children.map((c) => [c.id, c.hidden])));
+  }
 });

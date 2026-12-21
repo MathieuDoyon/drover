@@ -1,4 +1,4 @@
-// T-MWO2HGQOEI2 (B5): `drover doctor` is a read-only report: mods linked and equal to the repo, _lib copies equal, souls present,
+// T-MWO2HGQOEI2 (B5): `drover doctor` is a read-only report: mods linked and equal to the repo, _lib copies equal, runtime souls when present,
 // the _lib fingerprint vs the install.sh stamp, the CLI on PATH, the asks hooks of Claude and Codex (B4a, read-only). One line per check, exit 0 unless a check FAILs.
 // Everything runs in a disposable repo copy and a disposable HERDR_APP_HOME, with a private PATH: no Herdr, hc or gh, never the real home.
 // The stamp is written by the REAL install.sh (fake `herdr-app check`), so doctor and installer must agree on the hash byte for byte.

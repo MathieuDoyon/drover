@@ -13,9 +13,9 @@ const state = (tabs = [], panes = []) => ({
 const on = () => true;
 const act = (id, st = state(), enabled = on) => actionFor(id, { ...st, enabled });
 
-test("items: top Agents, Work, Runs, Sources, Projects, Wakeups, Artifacts; bottom Squads then Settings last; no Needs you, no Tasks, no Changes", () => {
+test("items: top Agents, Work, Runs, Sources, Projects, Wakeups, Artifacts; bottom Squads then Drover last; no Needs you, no Tasks, no Changes", () => {
   assert.deepEqual(ITEMS.map((i) => [i.label, i.zone]), [
-    ["Agents", "top"], ["Work", "top"], ["Runs", "top"], ["Sources", "top"], ["Projects", "top"], ["Wakeups", "top"], ["Artifacts", "top"], ["Squads", "bottom"], ["Settings", "bottom"],
+    ["Agents", "top"], ["Work", "top"], ["Runs", "top"], ["Sources", "top"], ["Projects", "top"], ["Wakeups", "top"], ["Artifacts", "top"], ["Squads", "bottom"], ["Drover", "bottom"],
   ]);
   assert.deepEqual(ITEMS.map((i) => i.id), ["agents", "work", "runs", "sources", "projects", "wakeups", "artifacts", "squads", "settings"]);
 });
@@ -103,7 +103,7 @@ test("a preset needs both screens: a missing companion disables it; Work needs B
 
 test("an unknown item id gives no action", () => {
   assert.equal(act("changes"), null);
-  assert.equal(act("needs"), null, "Needs you is not a nav item (the right column has its page and switch)");
+  assert.equal(act("needs"), null, "Needs you is not a nav item");
   assert.equal(act(undefined), null);
 });
 

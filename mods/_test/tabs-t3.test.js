@@ -650,3 +650,34 @@ test("TR2 R1: saved actions sit in a bounded scrollable container, remove button
   const plus = addRow.kids.find((k) => /plus\.svg$/.test(k.tag ?? "") || /plus\.svg$/.test(k.args.svg?.[0] ?? "") || k.args.size?.[0] === 16);
   assert.ok(plus && plus.args.size?.[0] === 16 && plus.args.text_color?.[0] === "foreground", "plus.svg is 16px in t.foreground");
 });
+
+// ---- T-MXWC4G0Q985: the upgrade heal, wired into the visible tab bar (hidden blocks never start, so Room/Tasks cannot heal themselves) ----
+const upgradeTree = ({ room = true, tasks = true, needs = null } = {}) => ({ id: "root", type: "row", children: [
+  { id: "drover", hidden: false, children: [
+    { id: "drover-room", type: "block", hidden: room }, { id: "drover-tasks", type: "block", hidden: tasks },
+    ...(needs === null ? [] : [{ id: "drover-needs", type: "block", hidden: needs }])] },
+]});
+const SHOWS = [["layout.show", { id: "drover-room" }], ["layout.show", { id: "drover-tasks" }]];
+const tickAll = (timers) => { for (const f of timers) f({ notify() {} }); };
+
+for (const [mode, on] of [["capsule", false], ["t3", true]]) {
+  test(`${mode} bar: the persisted Needs-page clicks (both children hidden, no Needs block) are healed at init and the dock is never empty`, () => {
+    const { host, timers } = boot({ on, tabs: TABS(), agents: AGENTS(), terminals: TERMS(), layout: upgradeTree() });
+    const atInit = host.ran.filter(([c]) => c === "layout.show");
+    host.ran.length = 0;
+    tickAll(timers);
+    const healed = host.ran.filter(([c, a]) => c === "layout.show" && /^drover-(room|tasks)$/.test(a.id));
+    assert.ok(atInit.length + healed.length >= 2, "the heal ran at init or on the timer");
+    assert.deepEqual([...new Set([...atInit, ...healed].map(([, a]) => a.id))].sort(), ["drover-room", "drover-tasks"]);
+    assert.ok(!host.ran.some(([c, a]) => c === "layout.show" && a.id === "drover"), "the column itself is never shown: the owner's cmd-alt-b hide is respected");
+    tickAll(timers); // the state in the fake host is static, but the command stream must be conditional, not a loop
+  });
+
+  test(`${mode} bar: no heal when one child is visible, or in a compatibility layout that still has the Needs block`, () => {
+    for (const layout of [upgradeTree({ room: true, tasks: false }), upgradeTree({ room: false, tasks: true }), upgradeTree({ needs: false }), upgradeTree({ needs: true })]) {
+      const { host, timers } = boot({ on, tabs: TABS(), agents: AGENTS(), terminals: TERMS(), layout });
+      tickAll(timers);
+      assert.deepEqual(host.ran.filter(([c, a]) => c === "layout.show" && /^drover-(room|tasks)$/.test(a?.id ?? "")), [], JSON.stringify(layout.children[0].children.map((c) => [c.id, c.hidden])));
+    }
+  });
+}

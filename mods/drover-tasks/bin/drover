@@ -377,15 +377,25 @@ doctor() {
     if [ "$nbad" -eq 0 ]; then doctor_emit ok lib-copies "every shared copy equals _lib"
     else doctor_emit FAIL lib-copies "differs: $nbad files, first ${bad%%$'\n'*}; run install.sh"; fi
   fi
-  # 3. souls: each soul the repo lists, and _herd.md, exists in the home and is not empty.
+  # 3. souls: the runtime souls of ~/.config/drover-herdr/souls (the only source of a clean install). None yet is a skip, not an install failure:
+  # the factory import creates them. When any are present, every valid one must be non-empty and _herd.md must be there.
+  local sdir="${HOME:-}/.config/drover-herdr/souls"
   nbad=0; bad=""; total=0
-  for f in _herd.md $(cd "$rm/drover-agents/souls" 2>/dev/null && ls -- *.md 2>/dev/null | grep -v '^_herd\.md$' || true); do
-    total=$((total + 1)); t="$dhome/mods/drover-agents/souls/$f"
-    if [ ! -e "$t" ]; then nbad=$((nbad + 1)); bad="$bad$f missing"$'\n'
-    elif [ ! -s "$t" ]; then nbad=$((nbad + 1)); bad="$bad$f empty"$'\n'; fi
-  done
-  if [ "$nbad" -eq 0 ]; then doctor_emit ok souls "$total souls present"
-  else doctor_emit FAIL souls "$nbad of $total: $(doctor_first "$bad" "$nbad")"; fi
+  if [ ! -d "$sdir" ]; then doctor_emit skip souls "no runtime souls yet (a factory import creates them)"
+  elif [ ! -r "$sdir" ]; then doctor_emit FAIL souls "runtime souls folder is unreadable"
+  else
+    for t in "$sdir"/*.md; do
+      [ -e "$t" ] || continue
+      f="${t##*/}"
+      case "$f" in _herd.md) ;; *.md) [[ "${f%.md}" =~ ^[a-z0-9-]{1,64}$ ]] || continue ;; esac
+      total=$((total + 1))
+      [ -s "$t" ] || { nbad=$((nbad + 1)); bad="$bad$f empty"$'\n'; }
+    done
+    if [ "$total" -gt 0 ] && [ ! -e "$sdir/_herd.md" ]; then nbad=$((nbad + 1)); bad="${bad}_herd.md missing"$'\n'; total=$((total + 1)); fi
+    if [ "$total" -eq 0 ]; then doctor_emit skip souls "no runtime souls yet (a factory import creates them)"
+    elif [ "$nbad" -eq 0 ]; then doctor_emit ok souls "$total runtime souls present"
+    else doctor_emit FAIL souls "$nbad of $total: $(doctor_first "$bad" "$nbad")"; fi
+  fi
   # 4. lib-stamp: the fingerprint of the shared set vs the stamp install.sh wrote. A hint, never a FAIL: a running Herdr cannot be probed without a write.
   local hasher="" lib_hash="" stamp="$dhome/.drover-lib-stamp" have_links=0 l
   if command -v sha256sum >/dev/null 2>&1; then hasher="sha256sum"; elif command -v shasum >/dev/null 2>&1; then hasher="shasum -a 256"; elif command -v cksum >/dev/null 2>&1; then hasher="cksum"; fi

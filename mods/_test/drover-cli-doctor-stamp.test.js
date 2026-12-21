@@ -25,7 +25,7 @@ test("a stale stamp alone never fails the run (copies kept equal)", () => {
   const r = doctor(f);
   assert.equal(status(r, "lib-stamp"), "WARN");
   assert.equal(r.status, 0, r.stdout);
-  assert.match(lines(r).at(-1), /^doctor: 5 ok, 1 warn, 0 fail$/);
+  assert.match(lines(r).at(-1), /^doctor: 4 ok, 1 warn, 0 fail$/);
 });
 
 test("links but no stamp (installed before the stamp existed): WARN lib-stamp", () => {

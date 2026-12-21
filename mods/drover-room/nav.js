@@ -12,7 +12,7 @@ export const ITEMS = [
   { id: "wakeups", label: "Wakeups", zone: "top", kind: "screen", name: "Wakeups", mods: ["drover-wakeups"] },
   { id: "artifacts", label: "Artifacts", zone: "top", kind: "page", mods: [] },
   { id: "squads", label: "Squads", zone: "bottom", kind: "screen", name: "Squads", mods: ["drover-agents"] },
-  { id: "settings", label: "Settings", zone: "bottom", kind: "config", mods: ["drover-config"] },
+  { id: "settings", label: "Drover", zone: "bottom", kind: "config", mods: ["drover-config"] },
 ];
 
 // Full pages (FP1): the center of the layout is a stack (PAGE_STACK) with one child per page. A nav click selects a child instead of opening a tab.

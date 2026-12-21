@@ -38,24 +38,46 @@ test("a corrupt saved herd reads empty but is not overwritten", () => {
 
 const wrangler = { id: "wrangler", name: "Wrangler", soul: "wrangler", command: "claude", instructions: "", version: 1 };
 
-const ctx = (soulDirs) => ({ drover: "/d", souls: "/app/mods/drover-agents/souls", soulDirs });
+const DATA = "/h/.config/drover-herdr/souls", MOD = "/app/mods/drover-agents/souls";
+const ctx = (soulDirs) => ({ drover: "/d", souls: DATA, soulDirs });
 
-test("soulDirs: a data-dir soul wins over the mod soul of the same name; others fall back to the mod folder", async () => {
-  host.files["/h/.config/drover-herdr/souls/wrangler.md"] = "mine";
+test("soulDirs: a data-dir soul wins over a legacy mod soul of the same name; existing mod souls still cover upgraded installs", async () => {
+  host.files[`${DATA}/wrangler.md`] = "mine";
+  host.files[`${MOD}/scout.md`] = "mod scout";
+  host.files[`${MOD}/_herd.md`] = "mod herd";
   const dirs = await IO.soulDirs(["wrangler", "scout", "_herd"]);
-  assert.equal(dirs.wrangler, "/h/.config/drover-herdr/souls");
-  assert.equal(dirs.scout, "/app/mods/drover-agents/souls");
-  assert.equal(dirs._herd, "/app/mods/drover-agents/souls");
+  assert.equal(dirs.wrangler, DATA);
+  assert.equal(dirs.scout, MOD);
+  assert.equal(dirs._herd, MOD);
 });
 
-test("soulDirs: an unreadable data-dir soul falls back to the mod soul", async () => {
-  host.readTextFile = async () => { throw new Error("EACCES"); };
-  assert.equal((await IO.soulDirs(["wrangler"])).wrangler, "/app/mods/drover-agents/souls");
+test("soulDirs: with no mod souls folder every missing soul resolves to the data dir, never the absent mod path", async () => {
+  const dirs = await IO.soulDirs(["wrangler", "scout", "_herd"]);
+  assert.deepEqual(dirs, { wrangler: DATA, scout: DATA, _herd: DATA });
 });
 
-test("memberPrompt names the data-dir soul path when the lookup found one, the mod path otherwise", () => {
-  const p = memberPrompt(null, { ...wrangler, role: "R" }, ctx({ wrangler: "/data/souls", _herd: "/app/mods/drover-agents/souls" }));
-  assert.match(p, /follow it: \/data\/souls\/wrangler\.md \(shared rules: \/app\/mods\/drover-agents\/souls\/_herd\.md\)/);
+test("soulDirs: an unreadable data-dir soul falls back to a legacy mod soul only when that file exists", async () => {
+  host.readTextFile = async (p) => {
+    if (p.startsWith(`${DATA}/`)) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    return host.files[p] ?? null;
+  };
+  assert.equal((await IO.soulDirs(["wrangler"])).wrangler, DATA, "no mod file: the data dir is still the answer");
+  host.files[`${MOD}/wrangler.md`] = "mod wrangler";
+  assert.equal((await IO.soulDirs(["wrangler"])).wrangler, MOD, "an upgraded install keeps its legacy fallback");
+});
+
+test("soulText: an absent mod soul is no error when the data dir is empty or missing", async () => {
+  assert.equal(await IO.soulText("wrangler"), null);
+  host.readTextFile = async () => { throw Object.assign(new Error("missing"), { code: "ENOENT" }); };
+  assert.equal(await IO.soulText("wrangler"), null);
+  host.readTextFile = async (p) => host.files[p] ?? null;
+  host.files[`${DATA}/wrangler.md`] = "mine";
+  assert.equal(await IO.soulText("wrangler"), "mine");
+});
+
+test("memberPrompt names the data-dir soul path the launch lookup provides", () => {
+  const p = memberPrompt(null, { ...wrangler, role: "R" }, ctx({ wrangler: DATA, _herd: DATA }));
+  assert.match(p, /follow it: \/h\/\.config\/drover-herdr\/souls\/wrangler\.md \(shared rules: \/h\/\.config\/drover-herdr\/souls\/_herd\.md\)/);
   const q = memberPrompt(null, { ...wrangler, role: "R" }, ctx(undefined));
-  assert.match(q, /follow it: \/app\/mods\/drover-agents\/souls\/wrangler\.md \(shared rules: \/app\/mods\/drover-agents\/souls\/_herd\.md\)/);
+  assert.match(q, /follow it: \/h\/\.config\/drover-herdr\/souls\/wrangler\.md \(shared rules: \/h\/\.config\/drover-herdr\/souls\/_herd\.md\)/);
 });

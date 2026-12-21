@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -32,6 +32,10 @@ if (!source.ok) throw new Error(`factory/ does not parse: ${JSON.stringify(sourc
 const readSouls = () => structuredClone(source.souls);
 const defaults = () => ({ agents: structuredClone(source.agents), squads: structuredClone(source.squads) });
 const generate = (cfg = defaults(), opts = {}) => factoryTree(cfg, { souls: readSouls(), name: source.factory.name, description: source.factory.description, ...opts });
+// CLI factory-export fixtures read runtime-style soul files. They are a copy of the factory source, not a bundled mod copy.
+const cliSoulsDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-souls-"));
+for (const [name, text] of Object.entries(source.souls)) fs.writeFileSync(path.join(cliSoulsDir, `${name}.md`), text);
+after(() => fs.rmSync(cliSoulsDir, { recursive: true, force: true }));
 
 test("the generator turns today's herd into a tree the F1 parser accepts: 13 agents, 5 squads, factory.md, _herd.md", () => {
   const r = generate();
@@ -80,10 +84,8 @@ test("factory/ in this repo is exactly the generator output (no hand copy, no st
   assert.deepEqual(walk(factoryDir), generate().files);
 });
 
-test("the factory soul texts match the mod souls still shipped for upgraded herds", () => {
-  const disk = Object.fromEntries(fs.readdirSync(soulsDir).filter((f) => f.endsWith(".md")).map((f) => [f.slice(0, -3), fs.readFileSync(path.join(soulsDir, f), "utf8")]));
-  assert.deepEqual(Object.keys(source.souls).sort(), Object.keys(disk).sort());
-  for (const [name, text] of Object.entries(disk)) assert.equal(source.souls[name], text, name);
+test("mods/drover-agents ships no bundled souls: factory/ is the only source", () => {
+  assert.equal(fs.existsSync(soulsDir), false);
 });
 
 test("a secret in a command, a name or a soul text blocks the export and the message never shows it", () => {
@@ -156,7 +158,7 @@ test("CLI: drover-export.mjs --factory <dir> writes the saved herd as the same t
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
   fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
-  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
+  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", cliSoulsDir, "--factory", dir], { encoding: "utf8" });
   try {
     const target = path.join(out, "factory");
     let r = run(target);
@@ -182,7 +184,7 @@ test("CLI: a folder is replaced only when it is exactly an earlier export; anyth
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
   fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
-  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", soulsDir, "--factory", dir], { encoding: "utf8" });
+  const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", cliSoulsDir, "--factory", dir], { encoding: "utf8" });
   const refused = (dir, what) => { const r = run(dir); assert.equal(r.status, 1, `${what}: ${r.stdout}`); assert.match(r.stdout, /^error:/m, what); };
   try {
     const mk = (name) => { const d = path.join(out, name); assert.equal(run(d).status, 0); return d; };

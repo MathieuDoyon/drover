@@ -5,6 +5,7 @@ import { spaces, panes, run, exec, openOverlay, closeOverlay, props, theme, wind
 import { bind, cfg, isEnabled, load as loadCfg } from "./config.js";
 import { modSettings } from "./io.js";
 import { DROVER, PANEL, PANEL_STACK, PANEL_TABS, shownIn } from "./dock.js";
+import { healNeedsClicks } from "./needsnav.js";
 import { ACTIONS_KEY, actionsFor, addAction, removeAction, actionTabArgs, reviewCommands } from "./actions.js";
 
 function find(node, id) {
@@ -24,6 +25,11 @@ export default class DroverTabs extends View {
     cx.spawn(async (cx) => { await loadCfg("drover-tasks"); cx.notify(); });
     this.pressed = null; // index of the tab pressed; release on another tab moves it there
     this.scroll = ScrollHandle.new();
+    // The upgrade heal (T-MXWC4G0Q985): hidden blocks never start, so Room and Tasks cannot heal themselves — the visible bar does it.
+    // Idempotent (it only commands what the state is not): the 1 s repeat costs nothing and can never loop or fight a deliberate state.
+    const heal = () => { for (const [cmd, args] of healNeedsClicks(layout())) run(cmd, args); };
+    heal();
+    cx.timer.every(1000, heal);
   }
 
   render() {

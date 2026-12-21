@@ -2,7 +2,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, unlinkSync, statSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, unlinkSync, statSync, symlinkSync, chmodSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -24,9 +24,10 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "icli-work-"));
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
-  mkdirSync(join(home, "mods/drover-agents/souls"), { recursive: true });
-  for (const n of ["scout", "wrangler", "_herd"]) writeFileSync(join(home, `mods/drover-agents/souls/${n}.md`), n);
-  host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state: { [CFG]: base() }, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), readTextFile: async () => null };
+  const souls = join(home, "h/.config/drover-herdr/souls");
+  mkdirSync(souls, { recursive: true });
+  for (const n of ["scout", "wrangler", "_herd"]) writeFileSync(join(souls, `${n}.md`), n);
+  host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state: { [CFG]: base() }, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), readTextFile: async (p) => { try { return readFileSync(p, "utf8"); } catch (e) { if (e.code === "ENOENT") return null; throw e; } } };
   host.exec = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { encoding: "utf8" }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
   responder = null;
 });
@@ -34,7 +35,7 @@ afterEach(() => { if (responder) clearInterval(responder); });
 
 // A consumer: the real drain, started on a timer like the mod does (every pass reads the inbox).
 const startConsumer = () => { const cx = { notify() {}, timer: { every() {} }, spawn: (fn) => Promise.resolve().then(() => fn(cx)).catch(() => {}) }; responder = setInterval(() => IO.watchInbox(cx), 20); };
-const cli = (args, env = {}) => new Promise((resolve) => execFile("bash", [CLI, ...args], { encoding: "utf8", env: { ...process.env, HERDR_APP_HOME: home, DROVER_AGENTS_WAIT: "10", ...env } }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
+const cli = (args, env = {}) => new Promise((resolve) => execFile("bash", [CLI, ...args], { encoding: "utf8", env: { ...process.env, HOME: join(home, "h"), HERDR_APP_HOME: home, DROVER_AGENTS_WAIT: "10", ...env } }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
 const put = (text) => { const p = join(work, `f${Math.random().toString(36).slice(2)}.json`); writeFileSync(p, text); return p; };
 const tokenOf = (s) => /^token: ([0-9a-f]{64})$/m.exec(s)?.[1];
 
@@ -337,7 +338,7 @@ test("import: the CLI plan rows equal the factory plan rows for the same data; n
   const c = await cli(["agents", "import", put(text), "--confirm", tokenOf(d.stdout)]);
   assert.equal(c.code, 0, c.stderr + c.stdout);
   assert.ok(host.state[CFG].agents.every((a) => a.origin === undefined));
-  assert.deepEqual(readdirSync(join(home, "mods/drover-agents/souls")).sort(), ["_herd.md", "scout.md", "wrangler.md"]);
+  assert.deepEqual(readdirSync(join(home, "h/.config/drover-herdr/souls")).sort(), ["_herd.md", "scout.md", "wrangler.md"]);
 });
 
 test("import: a command in the file is data; dry run and confirm never run it (sentinel)", async () => {
@@ -365,6 +366,32 @@ test("export --factory writes the saved herd as a factory folder the importer pa
   assert.match(readFileSync(join(dir, "agents/scout.md"), "utf8"), /^---\nschema_version: 1\nid: "scout"[\s\S]*\n---\nscout$/);
   assert.equal(readFileSync(join(dir, "agents/_herd.md"), "utf8"), "_herd");
   assert.deepEqual(readdirSync(inbox), [], "a local file write: nothing was sent to the inbox");
+});
+
+test("export --factory: a legacy mod soul is only a fallback; a data-dir soul with the same name wins", async () => {
+  withShared();
+  const data = join(home, "h/.config/drover-herdr/souls");
+  rmSync(data, { recursive: true, force: true }); mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "scout.md"), "data scout");
+  const legacy = join(home, "mods/drover-agents/souls"); mkdirSync(legacy, { recursive: true });
+  for (const [n, text] of [["scout", "legacy scout"], ["wrangler", "legacy wrangler"], ["_herd", "legacy herd"]]) writeFileSync(join(legacy, `${n}.md`), text);
+  const dir = join(work, "legacy-fx");
+  const r = await cli(["agents", "export", "--factory", dir], { DROVER_AGENTS_WAIT: "1" });
+  assert.equal(r.code, 0, r.stderr + r.stdout);
+  assert.match(readFileSync(join(dir, "agents/scout.md"), "utf8"), /\n---\ndata scout$/);
+  assert.match(readFileSync(join(dir, "agents/wrangler.md"), "utf8"), /\n---\nlegacy wrangler$/);
+  assert.equal(readFileSync(join(dir, "agents/_herd.md"), "utf8"), "legacy herd");
+});
+
+test("export --factory: a valid data-dir soul never reads a malformed legacy file of the same name", async () => {
+  withShared();
+  const legacy = join(home, "mods/drover-agents/souls"); mkdirSync(legacy, { recursive: true });
+  mkdirSync(join(legacy, "wrangler.md")); mkdirSync(join(legacy, "_herd.md")); // not files: reading either would fail
+  const dir = join(work, "per-file-fx");
+  const r = await cli(["agents", "export", "--factory", dir], { DROVER_AGENTS_WAIT: "1" });
+  assert.equal(r.code, 0, r.stderr + r.stdout);
+  assert.match(readFileSync(join(dir, "agents/wrangler.md"), "utf8"), /\n---\nwrangler$/);
+  assert.equal(readFileSync(join(dir, "agents/_herd.md"), "utf8"), "_herd");
 });
 
 test("export --factory: another folder is refused untouched; --out and filters are refused; a secret blocks it", async () => {

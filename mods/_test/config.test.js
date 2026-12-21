@@ -367,6 +367,7 @@ test("FP1: Full pages and Hide agent list on pages default to on, are live boole
   }
   assert.equal(S.field("drover-nav", "full_pages").title, "Full pages");
   assert.equal(S.field("drover-nav", "hide_agent_list").title, "Hide agent list on pages");
+  assert.match(S.field("drover-nav", "hide_agent_list").description, /sidebar keyboard shortcut/, "the setting points at the manual sidebar toggle, not the removed restore button");
   assert.equal(S.field("drover-nav", "enabled"), undefined, "the nav is never disableable");
 });
 

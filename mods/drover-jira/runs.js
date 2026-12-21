@@ -153,8 +153,8 @@ export function plan(cfg, runner) {
   return { name: `${s.name} v${s.version}`, leader: { ...leader, role: "leader" }, members };
 }
 
-// ctx: { drover: path of the drover script, souls: folder of the mod soul files, soulDirs?: { <soul or _herd>: folder } (io.js: the data
-// dir where it holds that soul, else the mod folder), reportTo?: address of a coordinator }.
+// ctx: { drover: path of the drover script, souls: default soul folder (the data dir), soulDirs?: { <soul or _herd>: folder } (io.js:
+// the data dir, or a legacy mod folder only when that exact soul file exists there), reportTo?: address of a coordinator }.
 const soulDir = (ctx, name) => ctx.soulDirs?.[name] ?? ctx.souls;
 const head = (agent, ctx) => [
   agent.soul ? `Read your soul first and follow it: ${soulDir(ctx, agent.soul)}/${agent.soul}.md (shared rules: ${soulDir(ctx, "_herd")}/_herd.md).` : "",

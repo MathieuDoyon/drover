@@ -6,6 +6,7 @@ import { bind, cfg, load as loadCfg } from "./config.js";
 import { modSettings } from "./io.js";
 import { closePlan, t3View } from "./t3tabs.js";
 import { dockOf, dockToggle, dockSettle, shownIn, DROVER, PANEL, PANEL_STACK } from "./dock.js";
+import { healNeedsClicks } from "./needsnav.js";
 import { button, radiusOf } from "./button.js";
 import { detailsAt, detailsFor } from "./details.js";
 import { focusRoot, stop, stopsEnd, stopsInit, within } from "./focus.js";
@@ -87,6 +88,7 @@ export default class Tabs extends View {
     const now = dockNow(), dock = dockOf(now);
     for (const [name, args] of dockSettle({ ...now, last: this.lastDock, droverButton: droverButtonOn(), rightColumn: rightColumnOn() })) run(name, args);
     if (dock !== "both") this.lastDock = dock;
+    for (const [name, args] of healNeedsClicks(layout())) run(name, args); // the upgrade heal (T-MXWC4G0Q985): idempotent, never a loop
   }
 
   toggleDock(want) {

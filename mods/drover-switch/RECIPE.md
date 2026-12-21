@@ -1,6 +1,6 @@
 # Drover Switch
 
-Build `drover-switch`: the page tabs on top of the `drover` column (Room + Tasks | Needs you N).
+Build `drover-switch`: the page tabs on top of a compatibility `drover` column (Room + Tasks | Needs you N). The default `drover` layout no longer carries it (redundant with the t3 inbox), but it stays installed for layouts with a `drover-switch` block.
 
 ## What you see
 
@@ -18,7 +18,7 @@ A 34px bar with segmented tabs: one rounded track (an h_flex row, 3px padding, r
 
 - Preview coming: no preview.png yet (needs a native window).
 - Render reads memory only: no exec, file read or write, timer or spawn.
-- The layout block id must be `drover-switch` in `_layouts/drover.json`.
+- The layout block id must be `drover-switch`; the shipped `_layouts/drover.json` no longer has the block — it lives in compatibility layouts.
 
 ## Companion mods
 

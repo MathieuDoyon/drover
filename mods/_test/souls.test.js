@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { COLUMNS, columnName } from "../_lib/store.js";
+import { factorySoul } from "./factory-soul-text.js";
 
-const soul = (n) => readFileSync(new URL(`../drover-agents/souls/${n}.md`, import.meta.url), "utf8");
+const soul = factorySoul;
 
 test("_herd.md: mapping table covers every column, rule 6 carve-out points to it", () => {
   const h = soul("_herd");
@@ -362,7 +363,7 @@ test("drover soul: READY_FOR_PR row, step 3 and queue item 6 point to the whole 
   assert.ok(s.includes("the person may add \"whole chain\" to the GO (\"Whole chain (low-risk cards)\")"));
   assert.ok(s.includes("(a card in Ready is never a whole-chain grant)"));
   const conv = readFileSync(new URL("../../conv/02-agents.md", import.meta.url), "utf8");
-  assert.ok(conv.includes("- Chain grant:") && conv.includes("(../mods/drover-agents/souls/drover.md)"));
+  assert.ok(conv.includes("- Chain grant:") && conv.includes("(../factory/agents/drover.md)"));
   assert.ok(s.split("\n").length <= 115, "soul <= 115 lines");
 });
 

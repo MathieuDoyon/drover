@@ -1,6 +1,6 @@
 # Needs you
 
-Build `drover-needs`: the page of the `drover` column that lists the cards waiting for the owner.
+Build `drover-needs`: the page that lists the cards waiting for the owner. A compatibility mod: the default `drover` layout no longer carries it (redundant with the t3 inbox), but it stays installed for layouts with a `drover-needs` block.
 
 ## What you see
 
@@ -20,7 +20,7 @@ A header `Needs you` with the count, then one row per thing that waits on you (a
 
 - Preview coming: no preview.png yet (needs a native window).
 - Render reads memory only: no exec, file read or write, timer or spawn.
-- The layout block id must be `drover-needs` in `_layouts/drover.json`.
+- The layout block id must be `drover-needs` (needsnav's commands name it); the shipped `_layouts/drover.json` no longer has the block — it lives in compatibility layouts.
 
 ## Companion mods
 

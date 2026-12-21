@@ -1,10 +1,10 @@
 # Needs you
 
-`drover-needs`. One page of the `drover` column that lists only what waits on you now: a card whose agent asks in its terminal, an In-progress card whose agent is gone, and a wakeup that failed or expired in the last 24 hours. The Blocked column and Review are not counted (the Tasks panel shows them in their own groups). Oldest first, all projects, no filters.
+`drover-needs`. A page that lists only what waits on you now: a card whose agent asks in its terminal, an In-progress card whose agent is gone, and a wakeup that failed or expired in the last 24 hours. The Blocked column and Review are not counted (the Tasks panel shows them in their own groups). Oldest first, all projects, no filters.
 
 ## Open it
 
-Click `Needs you N` in the switch on top of the `drover` column. Only inside the `drover` layout.
+The default `drover` layout no longer carries this page (it is redundant with the [t3 inbox](t3-inbox.md)); the mod stays installed for a compatibility layout that has a `drover-needs` block, where `Needs you N` in [the switch](switch.md) opens it. Only inside a layout block (`place: none`).
 
 ## What you see
 
@@ -28,13 +28,13 @@ Reads `drover.tasks`, `drover.projects`, `drover.runs`, the remote boards cache 
 
 ## Needs
 
-`drover-switch` for the navigation; the layout `drover` with the hidden `drover-needs` block.
+`drover-switch` for the navigation; a layout with a hidden `drover-needs` block beside the `drover-room` and `drover-tasks` blocks (the pre-T-MXWC4G0Q985 default `drover` layout is the reference shape).
 
-Works alone: Only useful inside the `drover` layout.
+Works alone: Only useful inside a layout that carries its block.
 
 ## Limits
 
-Herdr has no tab or sidebar badge API (only the Dock icon text), so the count lives in the switch tab, and also on the Dock icon (see [Tabs](tabs.md)). Whether the layout shows and hides the pages as designed needs a native check after install.
+Herdr has no tab or sidebar badge API (only the Dock icon text), so the count lives in the switch tab of a compatibility layout, and on the Dock icon (see [Tabs](tabs.md)). Whether the layout shows and hides the pages as designed needs a native check after install.
 
 Remote cards never count here: their agent is cleared on load, and a remote agent that asks is not observable from this machine. The page also delivers due wakeups itself (every 15 seconds), so a failed or expired one shows even when no other Drover view is open.
 

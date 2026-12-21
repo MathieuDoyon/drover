@@ -34,9 +34,9 @@ Each mod has a page: what it does, how to open it, its settings, the data it tou
 | [`drover-t3-inbox`](mods/t3-inbox.md) | Shell | Optional T3-style agent sidebar replacing native spaces and agents |
 | [`drover-t3-tabs`](mods/t3-tabs.md) | Shell | Optional slim tabs and a project / agent breadcrumb |
 | [`drover-t3-menu`](mods/t3-menu.md) | Shell | Popups and context menus for T3-style tabs |
-| [`drover-nav`](mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Settings |
-| [`drover-needs`](mods/needs.md) | Shell | The Needs you page of the `drover` column: every card that waits for you, oldest first |
-| [`drover-switch`](mods/switch.md) | Shell | The Room + Tasks / Needs you page tabs on top of the `drover` column, with the count |
+| [`drover-nav`](mods/nav.md) | Shell | The left rail of the `drover` layout: Work, Runs, Sources, Projects, Wakeups, Squads, Drover |
+| [`drover-needs`](mods/needs.md) | Shell | Compatibility: the Needs you page for a layout that carries its block (out of the default layout, redundant with the t3 inbox) |
+| [`drover-switch`](mods/switch.md) | Shell | Compatibility: the Room + Tasks / Needs you page tabs, with the count, for a layout that carries its block |
 | [`drover-config`](mods/config.md) | Shell | Drover Config: settings, Work folder and shortcuts in one dialog |
 
 ## Guides

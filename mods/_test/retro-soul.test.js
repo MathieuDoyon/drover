@@ -1,9 +1,9 @@
 // The Drover soul's Retro section must keep its staleness + contradiction rules (plain string guard against wording drift).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { factorySoul } from "./factory-soul-text.js";
 
-const SOUL = readFileSync(new URL("../drover-agents/souls/drover.md", import.meta.url), "utf8");
+const SOUL = factorySoul("drover");
 const m = SOUL.match(/^## Retro \(lessons\)\n([\s\S]*?)(?=^## )/m);
 const RETRO = m ? m[1] : "";
 const flat = RETRO.replace(/\s+/g, " ");

@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { factorySoul } from "./factory-soul-text.js";
 
 const BIN = new URL("../drover-agents/bin/drover-lane", import.meta.url).pathname;
 const SUITE = realpathSync(mkdtempSync(join(tmpdir(), "lane-suite-")));
@@ -373,7 +374,7 @@ test("every accepted event is logged by the helper and read back by report", () 
 
 // ---- souls drift guard ----
 
-const soul = (name) => readFileSync(new URL(`../drover-agents/souls/${name}.md`, import.meta.url), "utf8");
+const soul = (name) => factorySoul(name);
 
 test("_herd.md names every event the helper accepts, and the roles", () => {
   const h = soul("_herd");

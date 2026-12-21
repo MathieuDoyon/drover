@@ -20,15 +20,15 @@ The Start picker (460px wide, 75% tall) lists agents and squads, optionally with
 
 ## Built from
 
-- Mod `drover-agents`, `place: none`, `main.js`, `bin/` (the `drover-workfolder` and read-only `drover-lessons-read` helpers) and `souls/` (Markdown souls for the factory herd plus `_herd.md`, the shared rules).
+- Mod `drover-agents`, `place: none`, `main.js` and `bin/` (the `drover-workfolder` and read-only `drover-lessons-read` helpers). It ships no souls: the repository `factory/` tree is their only source.
 - `herdr` imports: `props`, `closeOverlay`, `openOverlay`, `theme`, `shared`, `setShared`, `notify`, `exec`, `appHome`, `hc`, `focused`.
 - Programs it runs: `hc` (start terminals), the profile's own command (`claude`, `codex`), `open` (Open ↗).
-- The herd comes only from the saved config or an explicit factory import; the mod embeds no default agents or squads. The repository `factory/` tree is the reference herd (Drover, Trail Boss, Wrangler, Inspector, Scout and friends).
+- The herd comes only from the saved config or an explicit factory import; the mod embeds no default agents, squads or souls. The repository `factory/` tree is the reference herd (Drover, Trail Boss, Wrangler, Inspector, Scout and friends); import writes its souls create-only into `~/.config/drover-herdr/souls/`.
 
 ## Watch out
 
 - Shared state keys are named in `_lib/store.js` (`drover.tasks`, `drover.projects`), `_lib/wake.js` (`drover.wakeups`) and `_lib/runs.js` (`drover.agents`, `drover.runs`). `mods/install.sh` copies the `_lib` files listed in `_lib/copies.txt` next to `main.js`; a copy of the mod alone must carry them.
-- Needs `hc` and the agent CLIs you configure on PATH. The souls are read from this mod's `souls/` folder: copy the mod with it or agents start without a soul.
+- Needs `hc` and the agent CLIs you configure on PATH. Souls are read from `~/.config/drover-herdr/souls/`; a soul file left in an upgraded install's legacy mod `souls/` folder is only a fallback.
 - Pairs with `drover-runs` (each has its own nav item: `Squads` and `Runs`) and `bin/drover` from `drover-tasks` (agents report with it).
 - Other screens open its picker as a dialog (`openOverlay({ mod: "drover-agents", props: { pick } })`); without this mod their ▶ buttons open nothing.
 - Colors, borders and radii come from `theme()`; no hex value is hard coded. Every screen has an `enabled` switch in Drover Config (off hides the screen only; the data and the `drover` CLI stay).

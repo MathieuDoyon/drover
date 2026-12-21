@@ -25,9 +25,10 @@ test("an installed fixture: 10 check lines in the shared grammar, a summary, exi
   assert.equal(ls.length, 11, r.stdout);
   for (const l of ls.slice(0, 10)) assert.match(l, LINE);
   assert.deepEqual(ls.slice(0, 10).map((l) => l.split("  ")[1]), ["mods-linked", "lib-copies", "souls", "lib-stamp", "cli-path", "accept-locks", "hooks-claude", "hooks-codex", "hooks-runtime", "hooks-locks"]);
-  assert.match(ls[10], /^doctor: 6 ok, 0 warn, 0 fail$/);
+  assert.match(ls[10], /^doctor: 5 ok, 0 warn, 0 fail$/);
   for (const c of ["hooks-claude", "hooks-codex", "hooks-runtime", "hooks-locks"]) assert.equal(status(r, c), "skip", line(r, c));
-  for (const c of ["mods-linked", "lib-copies", "souls", "lib-stamp", "cli-path", "accept-locks"]) assert.equal(status(r, c), "ok", line(r, c));
+  for (const c of ["mods-linked", "lib-copies", "lib-stamp", "cli-path", "accept-locks"]) assert.equal(status(r, c), "ok", line(r, c));
+  assert.equal(status(r, "souls"), "skip", line(r, "souls"));
 });
 
 test("the usage names doctor, and an unknown doctor argument exits 2", () => {
@@ -104,31 +105,35 @@ test("the drover-config query.js copy edited: FAIL lib-copies", () => {
   assert.equal(status(doctor(f), "lib-copies"), "FAIL");
 });
 
-test("a soul missing in the home: FAIL souls naming it", () => {
+const runtimeSouls = (f, files = { "_herd.md": "herd", "wrangler.md": "soul" }) => {
+  const dir = join(f.root, ".config", "drover-herdr", "souls");
+  mkdirSync(dir, { recursive: true });
+  for (const [n, text] of Object.entries(files)) writeFileSync(join(dir, n), text);
+  return dir;
+};
+
+test("runtime souls present and readable: ok with their count", () => {
   const f = fx();
-  // the home holds a real copy of drover-agents that lacks one soul the repo lists
-  rmSync(join(f.home, "mods", "drover-agents"));
-  cpSync(join(f.repo, "mods", "drover-agents"), join(f.home, "mods", "drover-agents"), { recursive: true });
-  unlinkSync(join(f.home, "mods", "drover-agents", "souls", "wrangler.md"));
+  runtimeSouls(f);
   const r = doctor(f);
-  assert.equal(r.status, 1);
-  assert.match(line(r, "souls"), /^FAIL  souls  .*wrangler\.md/);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(line(r, "souls"), /^ok  souls  2 runtime souls present$/);
 });
 
-test("an empty soul: FAIL souls", () => {
+test("an empty runtime soul: FAIL souls", () => {
   const f = fx();
-  writeFileSync(join(f.repo, "mods", "drover-agents", "souls", "wrangler.md"), "");
+  runtimeSouls(f, { "_herd.md": "herd", "wrangler.md": "" });
   const r = doctor(f);
   assert.equal(r.status, 1);
-  assert.match(line(r, "souls"), /^FAIL  souls  .*wrangler\.md.*empty/);
+  assert.match(line(r, "souls"), /^FAIL  souls  .*wrangler\.md empty/);
 });
 
-test("_herd.md missing: FAIL souls", () => {
+test("_herd.md missing while another runtime soul exists: FAIL souls", () => {
   const f = fx();
-  unlinkSync(join(f.repo, "mods", "drover-agents", "souls", "_herd.md"));
+  runtimeSouls(f, { "wrangler.md": "soul" });
   const r = doctor(f);
   assert.equal(r.status, 1);
-  assert.match(line(r, "souls"), /^FAIL  souls  .*_herd\.md/);
+  assert.match(line(r, "souls"), /^FAIL  souls  .*_herd\.md missing/);
 });
 
 // S1 (#145): a real file at <home>/layouts/drover.json (not the install.sh link) does not follow the repo's layout: it may lack the nav rail.
@@ -141,7 +146,7 @@ test("layout-nav: a real layouts/drover.json without the nav rail is a WARN that
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(line(r, "layout-nav"), /^WARN  layout-nav  .*real file.*nav rail.*update.*relink/);
   assert.match(line(r, "layout-nav"), LINE);
-  assert.match(lines(r).at(-1), /^doctor: 6 ok, 1 warn, 0 fail$/);
+  assert.match(lines(r).at(-1), /^doctor: 5 ok, 1 warn, 0 fail$/);
 });
 
 test("layout-nav: no line for the install.sh link, for a real file that already holds drover-nav, or when there is no layout file", () => {

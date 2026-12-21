@@ -36,17 +36,44 @@ const valid = raw && typeof raw === "object" && !Array.isArray(raw) && Array.isA
 if (!valid) fail(raw == null ? "error: no saved herd; create or import agents first" : "error: the saved herd is malformed; nothing was exported");
 const cfg = raw;
 
+const missing = (e) => e?.code === "ENOENT" || e?.code === "ENOTDIR";
+const runtimeSoulsDir = () => `${homedir()}/.config/drover-herdr/souls`;
+const legacySoulsDir = () => `${home}/mods/drover-agents/souls`;
+function readSoulTexts(dir, required = false) {
+  const out = {};
+  let entries = [];
+  try { entries = readdirSync(dir); }
+  catch (e) { if (!required && missing(e)) return out; fail("error: cannot read the soul files"); }
+  try { for (const f of entries) { const m = /^(_herd|[a-z0-9-]{1,64})\.md$/.exec(f); if (m) out[m[1]] = readFileSync(`${dir}/${f}`, "utf8"); } }
+  catch { fail("error: cannot read the soul files"); }
+  return out;
+}
+const soulNames = (dir) => {
+  let entries = [];
+  try { entries = readdirSync(dir); }
+  catch (e) { if (missing(e)) return []; fail("error: cannot read the soul files"); }
+  return entries.map((f) => /^(_herd|[a-z0-9-]{1,64})\.md$/.exec(f)?.[1]).filter(Boolean);
+};
+// The effective runtime souls, one name at a time: a readable data-dir copy wins; the legacy copy is read only when that name has none.
+const effectiveSoulTexts = () => {
+  const data = runtimeSoulsDir(), legacy = legacySoulsDir(), out = {};
+  for (const name of new Set([...soulNames(legacy), ...soulNames(data)])) {
+    let text = null;
+    try { text = readFileSync(`${data}/${name}.md`, "utf8"); } catch {}
+    if (text == null) {
+      try { text = readFileSync(`${legacy}/${name}.md`, "utf8"); }
+      catch (e) { if (!missing(e)) fail("error: cannot read the soul files"); }
+    }
+    if (text != null) out[name] = text;
+  }
+  return out;
+};
+
 if (factory) await writeFactory();
 
+const soulTexts = effectiveSoulTexts();
 const souls = {};
-try {
-  const dir = `${home}/mods/drover-agents/souls`;
-  const herd = readFileSync(`${dir}/_herd.md`, "utf8");
-  for (const f of readdirSync(dir)) {
-    const m = /^([a-z0-9-]{1,64})\.md$/.exec(f);
-    if (m) souls[m[1]] = HE.soulHash(readFileSync(`${dir}/${f}`, "utf8"), herd);
-  }
-} catch { fail("error: cannot read the soul files"); }
+for (const [name, text] of Object.entries(soulTexts)) if (name !== "_herd") souls[name] = HE.soulHash(text, soulTexts._herd ?? "");
 
 // home (the --home above is the app data folder) is the real user home: it becomes ~ in the export, like the Squads dialog and the mods.
 const opts = { souls, app: "", now: Date.now(), home: homedir() };
@@ -61,10 +88,7 @@ process.stdout.write([...sum.header, "---", sum.file].join("\n") + "\n");
 async function writeFactory() {
   let FX;
   try { FX = await import("../factory-export.js"); } catch { fail("error: this node cannot load the export core", 3); }
-  const souls = {};
-  const dir = soulsDir || `${home}/mods/drover-agents/souls`;
-  try { for (const f of readdirSync(dir)) { const m = /^(_herd|[a-z0-9-]{1,64})\.md$/.exec(f); if (m) souls[m[1]] = readFileSync(`${dir}/${f}`, "utf8"); } }
-  catch { fail("error: cannot read the soul files"); }
+  const souls = soulsDir ? readSoulTexts(soulsDir, true) : effectiveSoulTexts();
   const r = FX.factoryTree(cfg, { souls, home: homedir(), name: "Drover starter herd", description: "A starter herd for Drover: its agents, squads and souls, imported only after review." });
   if (!r.ok) fail(["error: the factory export was refused:", ...r.errors.map((e) => `  ${e.path} · ${e.rule}`)].join("\n"));
   // The target is a new or empty real folder, or an exact earlier export: factory.md plus agents/ and squads/ holding only regular .md files, and nothing

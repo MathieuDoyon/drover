@@ -28,7 +28,7 @@ Works alone: Only useful inside the `drover` layout.
 
 ## Limits
 
-The `Drover ▾` menu, the `Agents N` capsule and the needs chip are gone: the [left nav](nav.md) opens the screens; the Needs count is in the `drover-switch` tab and on the Dock icon. The bar's left padding clears the traffic lights only past the nav and the sidebar. Herdr has no tab or sidebar badge API, so the number lives in the `drover-switch` tab and the Dock icon.
+The `Drover ▾` menu, the `Agents N` capsule and the needs chip are gone: the [left nav](nav.md) opens the screens; the Needs count is on the Dock icon (and in the `drover-switch` tab of a compatibility layout that still carries it). The bar's left padding clears the traffic lights only past the nav and the sidebar. Herdr has no tab or sidebar badge API, so the number lives on the Dock icon.
 
 **Dock badge.** The same count (all projects, no filter) also shows as a red badge on the macOS Dock icon, hidden at 0. The nav rail updates it when the count changes and clears it when the layout closes, so it works with both capsule and [T3-style tabs](t3-tabs.md). The setting `Dock badge` (Drover Config, `drover-tabs.dock_badge`, on by default) turns it off and clears it. Other platforms ignore it.
 

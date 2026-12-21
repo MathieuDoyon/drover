@@ -11,7 +11,7 @@
 # CI spans (CI_START..CI_END) pair by a run token, "run=<id>" as the first word of the text, when both ends carry it; tokenless ones pair
 # strictly serially. Overlap, an END with no START, or a token END without a partner is "ambiguous": no minutes, no result, every event listed.
 # A lone tokened CI_START is not ambiguous: it is a run still in progress (open, no minutes).
-# Format, events and who logs what: souls/_herd.md, "Lane log timing".
+# Format, events and who logs what: factory/agents/_herd.md, "Lane log timing".
 import datetime
 import fcntl
 import json

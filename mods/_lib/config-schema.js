@@ -82,7 +82,7 @@ export const SCHEMA = [
   { mod: "drover-nav", key: "full_pages", title: "Full pages", type: "boolean", default: true, live: true,
     description: "A click in the left nav shows that screen over the whole center of the window, in place of the agents. The right sidebar stays. Off: each screen opens as a tab, as before. Click the same item again, or Agents, to go back to the agents." },
   { mod: "drover-nav", key: "hide_agent_list", title: "Hide agent list on pages", type: "boolean", default: true, live: true,
-    description: "Hide the left sidebar (spaces and agents) while a page is shown, and show it again when you leave. Needs Full pages. A restore button stays in the left nav while the sidebar is hidden." },
+    description: "Hide the left sidebar (spaces and agents) while a page is shown, and show it again when you leave. Needs Full pages. The sidebar keyboard shortcut can bring it back while you stay on the page." },
   { mod: "drover-nav", key: "t3_tabs", title: "T3-style tabs", type: "boolean", default: false, live: true,
     description: "Slim tabs after a project / agent breadcrumb. The breadcrumb holds the agent in view and opens a list of the space's agents and New tab; the strip holds only that agent's sub-agents and the tabs with no agent. Off: today's capsule tabs." },
   { mod: "drover-nav", key: "agent_sidebar", title: "Agent sidebar with Inbox", type: "boolean", default: false, live: true,

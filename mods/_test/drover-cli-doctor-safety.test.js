@@ -51,7 +51,9 @@ test("every output line of every failing fixture above matches the grammar (a br
   const f = fx();
   unlinkSync(join(f.home, "mods", "drover-tasks"));
   appendFileSync(join(f.repo, "mods", "drover-board", "io.js"), "\n// edited\n");
-  writeFileSync(join(f.repo, "mods", "drover-agents", "souls", "wrangler.md"), "");
+  const souls = join(f.root, ".config", "drover-herdr", "souls");
+  mkdirSync(souls, { recursive: true });
+  writeFileSync(join(souls, "_herd.md"), "herd"); writeFileSync(join(souls, "wrangler.md"), "");
   const r = doctor(f);
   assert.equal(r.status, 1);
   const ls = lines(r);
@@ -96,6 +98,9 @@ test("failure details are short and complete (count, first failure, the hint), n
   for (const m of ["drover-tasks", "drover-board", "drover-config"]) appendFileSync(join(h.repo, "mods", m, "io.js"), "\n// x\n");
   assert.match(line(doctor(h), "lib-copies"), /^FAIL  lib-copies  differs: 3 files, first drover-[a-z]+\/io\.js; run install\.sh$/);
   const k = fx();
-  for (const n of ["wrangler.md", "scout.md", "qa.md"]) writeFileSync(join(k.repo, "mods", "drover-agents", "souls", n), "");
+  const ksouls = join(k.root, ".config", "drover-herdr", "souls");
+  mkdirSync(ksouls, { recursive: true });
+  writeFileSync(join(ksouls, "_herd.md"), "herd");
+  for (const n of ["wrangler.md", "scout.md", "qa.md"]) writeFileSync(join(ksouls, n), "");
   assert.match(line(doctor(k), "souls"), /^FAIL  souls  3 of \d+: [a-z-]+\.md empty \(\+2 more\)$/);
 });

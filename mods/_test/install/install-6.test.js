@@ -23,7 +23,8 @@ test("with no hasher on a fresh home nothing is printed and nothing is stamped",
 });
 
 // T-MWO2HFFHWRB Rev 3: the existing drover-*/ loop links the Needs-you mods, and the layout link points at the checkout it ran from (disposable home).
-test("install links the Needs and T3 mods and the layout that holds them without replacing their local state helpers", () => {
+// T-MXWC4G0Q985: the mods are still installed (compatibility/standalone), but the default layout no longer integrates them.
+test("install links the Needs and T3 mods without replacing their local state helpers; the default layout holds neither Needs nor switch block", () => {
   const { repo, home } = fixture();
   const r = install(repo, home);
   assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -34,8 +35,8 @@ test("install links the Needs and T3 mods and the layout that holds them without
   }
   assert.equal(readlinkSync(join(home, "layouts", "drover.json")), join(repo, "mods", "_layouts", "drover.json"));
   const layout = JSON.parse(readFileSync(join(home, "layouts", "drover.json"), "utf8"));
-  assert.match(JSON.stringify(layout), /"mod":"drover-needs"/);
-  assert.match(JSON.stringify(layout), /"mod":"drover-switch"/);
+  assert.doesNotMatch(JSON.stringify(layout), /"mod":"drover-needs"/, "the Needs you page is out of the default dock (redundant with the t3 inbox)");
+  assert.doesNotMatch(JSON.stringify(layout), /"mod":"drover-switch"/, "the page switch is out of the default dock");
   assert.match(JSON.stringify(layout), /"mod":"drover-t3-tabs"/);
   assert.match(JSON.stringify(layout), /"mod":"drover-t3-inbox"/);
   for (const m of ["drover-t3-tabs", "drover-t3-menu", "drover-t3-inbox"]) {

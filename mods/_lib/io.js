@@ -640,7 +640,7 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     await ensureWorkFolder(wf);
     const wt = worktree ? await makeWorktree(task, projRepo ?? boss?.cwd, projRepo ? proj.branch : null) : null;
     const soulNames = [...new Set([p.leader, ...p.members].map((a) => a.soul).filter(Boolean)), "_herd"];
-    const ctx = { drover: drover(), souls: SOULS(), soulDirs: await soulDirs(soulNames), reportTo, note: note ?? null, project: !task && runProject ? loadProjects().find((x) => x.id === runProject) : null };
+    const ctx = { drover: drover(), souls: DATA_SOULS(), soulDirs: await soulDirs(soulNames), reportTo, note: note ?? null, project: !task && runProject ? loadProjects().find((x) => x.id === runProject) : null };
     const terminals = [];
     let space = boss ? spaces().find((sp) => sp.tabs.some((t) => t.id === boss.tab))?.id ?? null : focused()?.space ?? null;
     // chosen: a folder picked by the person (Squads ▶ "Opens in"); else a task-less run's bound project.
@@ -1329,22 +1329,31 @@ const INBOX = () => `${appHome()}/data/drover-inbox`;
 export const drover = () => `${appHome()}/mods/drover-tasks/bin/drover`;
 const SOULS = () => `${appHome()}/mods/drover-agents/souls`;
 const DATA_SOULS = () => `${home()}/.config/drover-herdr/souls`;
-// The text an agent gets for a soul: the data dir copy when there is one, else the installed mod copy (null when neither). A failed data-dir read counts as absent (like soulDirs); a failed mod read throws.
+const missingFile = (e) => e?.code === "ENOENT" || e?.code === "ENOTDIR";
+// The text an agent gets for a soul: the data-dir copy when there is one, else a legacy installed mod copy when that file exists
+// (upgraded installs may still carry it), null when neither. A failed data-dir read counts as absent (like soulDirs); an absent mod file is absence too.
 // modRead: how the caller read the installed copy before (the host reader, or the mod fs that throws when absent).
 export async function soulText(name, modRead = (p) => readTextFile(p)) {
   let mine = null;
   try { mine = await readTextFile(`${DATA_SOULS()}/${name}.md`); } catch (e) { logFailure("soul read", e); } // unreadable counts as absent, as in soulDirs (launch)
-  return mine != null ? mine : modRead(`${SOULS()}/${name}.md`);
+  if (mine != null) return mine;
+  try { return await modRead(`${SOULS()}/${name}.md`); }
+  catch (e) { if (missingFile(e)) return null; throw e; }
 }
-// Where each soul is read from: the data dir (survives a reinstall) when it holds <name>.md, else the mod folder.
-// A read that fails counts as absent here: the mod soul is the safe fallback.
+// Where each soul is read from: the data dir (survives a reinstall and is the clean install's only source) when it holds <name>.md;
+// a legacy mod file only when that exact file exists; otherwise the data dir, so a missing mod folder never becomes the launch path.
 export async function soulDirs(names) {
   const out = {};
   for (const n of names) {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(n))) continue;
     let found = false;
     try { found = (await readTextFile(`${DATA_SOULS()}/${n}.md`)) != null; } catch (e) { logFailure("soul read", e); }
-    out[n] = found ? DATA_SOULS() : SOULS();
+    let legacy = false;
+    if (!found) {
+      try { legacy = (await readTextFile(`${SOULS()}/${n}.md`)) != null; }
+      catch (e) { if (!missingFile(e)) logFailure("soul read", e); }
+    }
+    out[n] = found || !legacy ? DATA_SOULS() : SOULS();
   }
   return out;
 }
@@ -1452,13 +1461,13 @@ export async function envCounts(ids) {
 }
 
 // ---- Share (Export / Import dialogs). The facts the pure core needs, read here: it has no fs.
-// Local soul hashes: sha-256 of souls/<name>.md + souls/_herd.md as installed. A soul file that is absent or unreadable is left out
-// (the core then treats the name as "not here"). Without _herd.md nothing can be hashed.
+// Local soul hashes: sha-256 of the runtime souls/<name>.md + souls/_herd.md. A soul file that is absent or unreadable is left out
+// (the core then treats the name as "not here"). Without _herd.md the runtime has empty shared rules, so the hash uses an empty herd text.
 export async function localSoulHashes(names) {
   const out = {};
   let herd;
   try { herd = await soulText("_herd"); } catch (e) { logFailure("soul read", e); return out; }
-  if (herd == null) return out;
+  herd ??= "";
   for (const n of names) {
     if (!/^[a-z0-9-]{1,64}$/.test(String(n))) continue;
     try { const t = await soulText(n); if (t != null) out[n] = soulHash(t, herd); } catch (e) { logFailure("soul read", e); }
@@ -1566,15 +1575,19 @@ const SAFE_ACTIONS = ["add", "skip", "keep"];
 // The soul hashes of this machine: { localSouls } or { error }. Export needs only these (it never opens an environment file).
 // extra: soul names an incoming file names, so a soul that only the data dir holds is found before any saved agent uses it.
 export async function soulFacts(extra = []) {
-  const dir = SOULS(), localSouls = {};
+  const localSouls = {};
   try {
-    const modFs = (p) => fs.readFile(p, "utf8"); // throws when absent, as before
-    const herd = await soulText("_herd", modFs);
-    // The installed souls, plus the souls the saved agents name (one may live in the data dir only). Data first, as at launch.
+    const herd = (await soulText("_herd")) ?? "";
+    // The souls the saved agents or the incoming file name. DATA_SOULS is never listed: its files are resolved one known
+    // name at a time through readTextFile (soulText), a deliberate conservative choice that stays robust however the
+    // runtime fs sandbox is rooted. The legacy mod folder may still be listed because it is inside appHome, but only
+    // after fs.exists proves it is there: its fs errors can carry no Node code.
     const names = new Set([...loadConfig().agents.map((a) => a.soul), ...extra].filter((n) => /^[a-z0-9-]{1,64}$/.test(String(n))));
-    for (const f of await fs.readdir(dir)) { const m = /^([a-z0-9-]{1,64})\.md$/.exec(f); if (m) names.add(m[1]); }
+    let entries = [];
+    if (await fs.exists(SOULS())) entries = await fs.readdir(SOULS());
+    for (const f of entries) { const m = /^([a-z0-9-]{1,64})\.md$/.exec(f); if (m) names.add(m[1]); }
     names.delete("_herd");
-    for (const n of names) { const t = await soulText(n, (p) => fs.readFile(p, "utf8").catch((e) => (e?.code === "ENOENT" ? null : Promise.reject(e)))); if (t != null) localSouls[n] = HE.soulHash(t, herd); }
+    for (const n of names) { const t = await soulText(n); if (t != null) localSouls[n] = HE.soulHash(t, herd); }
   } catch (e) { logFailure("soul read", e); return { error: `Cannot read the soul files (${reasonCode(e)})` }; }
   return { localSouls };
 }

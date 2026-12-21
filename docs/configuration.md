@@ -1,6 +1,6 @@
 # Configuration
 
-Open **Drover Config**: left nav → `Settings`. Left: the mods; right: one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
+Open **Drover Config**: left nav → `Drover`. Left: the mods; right: one row per setting with its help line, a field, and `Reset`. An invalid value is explained under its row and never written. Only the values you change are saved (shared key `drover.config`); a setting you never touched follows the default, or the `settings` block of the mod's `mod.json`.
 
 Settings marked *reopen* apply the next time the screen opens; every other setting applies live.
 
