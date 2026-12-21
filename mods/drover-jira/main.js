@@ -45,7 +45,7 @@ const defaultsBtn = (t, onClick) => div().id("reset-defaults").h(22).px(7).flex_
 
 export default class Jira extends View {
   init(_props, cx) {
-    this.page = onPage(_props); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
+    this.page = onPage(); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
     this.loading = false;
     this.error = null;
     this.ready = false; // the mod.json layer of the config is loaded

@@ -47,7 +47,7 @@ async function load(req, limit, current) {
 
 export default class GitHub extends View {
   init(_props, cx) {
-    this.page = onPage(_props); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
+    this.page = onPage(); // the full Sources page (not a tab or split): the layout's block carries props { page: "sources" }
     this.loading = false;
     this.error = null;
     this.inputError = null;

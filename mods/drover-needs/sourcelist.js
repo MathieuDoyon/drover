@@ -1,7 +1,7 @@
 // Canonical copy lives in mods/_lib. The Sources page the Jira and GitHub mods share: one page, a GitHub | Jira switch (T-MXTPTGIHA1S).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Input, Popup, Toggle } from "gpui-base";
-import { theme, shared, setShared, run, layout } from "herdr";
+import { theme, shared, setShared, run, layout, props as hostProps } from "herdr";
 import { bySource } from "./store.js";
 import { load, edit, openUrl, addToBoard } from "./io.js";
 import { sidebarButton } from "./ui.js";
@@ -9,7 +9,7 @@ import { KEY, STACK, childOf, tabOf, buildSourcesPage, refreshedText, rowOf, isM
 
 const findNode = (n, id) => (n?.id === id ? n : (n?.children ?? []).map((c) => findNode(c, id)).find(Boolean) ?? null);
 // The switch belongs to the full page only: its two blocks in the layout carry props { page: "sources" }. A direct tab, a legacy split or another layout has no such prop, so it shows the source's name and no switch (it has no stack to switch).
-export const onPage = (props) => props?.page === "sources" && Boolean(findNode(layout(), STACK));
+export const onPage = () => hostProps()?.page === "sources" && Boolean(findNode(layout(), STACK));
 // Show the saved source: the page's stack opens on its first child, so a saved Jira choice selects the Jira child once per view.
 export function restoreTab(kind, page) {
   const saved = tabOf(shared(KEY)), stack = findNode(layout(), STACK);
