@@ -23,7 +23,7 @@ beforeEach(() => {
 const { launch, startFromSquads } = await import("../_lib/io.js");
 
 const task = { id: "T-1", title: "Card" };
-for (const [name, t, o, first] of [["a tab-only launch", null, {}, "tab.new"], ["a worktree launch (its own space)", task, { worktree: true }, "space.new"]]) test(`${name} passes --focus false to every tab.new and space.new`, async () => {
+for (const [name, t, o, first] of [["a tab-only launch", null, {}, "tab.new"], ["a worktree launch (a tab of the focused parent space)", task, { worktree: true }, "tab.new"]]) test(`${name} passes --focus false to every tab.new and space.new`, async () => {
   const run = await launch(t, { kind: "squad", id: "s1" }, o);
   assert.equal(run.error, undefined);
   const opens = calls.filter(([op]) => op === "tab.new" || op === "space.new");

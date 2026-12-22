@@ -27,6 +27,15 @@ const OLD = (o = {}) => ({
   ...o,
 });
 const CARD = (o = {}) => ({ id: "T-1", title: "Card", desc: "Do it", column: "review", agent: null, run: "R-OLD", priority: "P2", tags: [], created: 1, updated: 1, project: null, ...o });
+const APP = { id: "P-APP", name: "App", repos: [{ path: "/r/app", base: "main" }] };
+const APPWT = { repo: "/r/app", branch: "feat/T-1/card", path: "/wt/app-card" };
+const appGit = (args) => {
+  if (args[0] === "worktree" && args[1] === "list") return { code: 0, stdout: `worktree /r/app\nbranch refs/heads/main\n\nworktree ${APPWT.path}\nbranch refs/heads/${APPWT.branch}\n`, stderr: "" };
+  if (args[0] === "rev-parse" && args.includes("--show-toplevel")) return { code: 0, stdout: `${APPWT.path}\n`, stderr: "" };
+  if (args[0] === "rev-parse" && args.includes("--git-common-dir")) return { code: 0, stdout: "/r/app/.git\n", stderr: "" };
+  if (args[0] === "symbolic-ref") return { code: 0, stdout: `refs/heads/${APPWT.branch}\n`, stderr: "" };
+  return { code: 1, stdout: "", stderr: "unexpected git" };
+};
 
 let host, sim, tmp, io, S, R;
 beforeEach(async () => {
@@ -264,6 +273,74 @@ test("worktree gone is recreated from the branch, told to the leader, and record
   assert.match(promptOf(sim.opened().at(-1)), /worktree was recreated from branch feat\/T-1\/card/);
   assert.deepEqual(r.run.worktree, wt);
   assert.equal(sim.opens()[0][1][sim.opens()[0][1].indexOf("--folder") + 1], wt.path);
+});
+
+const setupAppWorktree = (spaceList) => {
+  host.state["drover.projects"] = [APP];
+  host.state["drover.tasks"] = [CARD({ project: APP.id })];
+  host.state["drover.runs"] = [OLD({ project: APP.id, space: "sp-parent", worktree: APPWT, sharedSpace: true })];
+  host.spaces = spaceList;
+  sim.exists.add(APPWT.repo); sim.exists.add(APPWT.path); sim.git = appGit;
+};
+const openArg = (call, flag) => call[1][call[1].indexOf(flag) + 1];
+
+test("worktree resume reuses the existing parent project space as tabs instead of making a new space", async () => {
+  setupAppWorktree([{ id: "sp-parent", name: "Parent shell", tabs: [{ id: "tab-parent" }] }]);
+  const r = await io.resumeSquad("R-OLD");
+  assert.equal(r.error, undefined);
+  const first = sim.opens()[0];
+  assert.equal(first[0], "tab.new");
+  assert.equal(openArg(first, "--space"), "sp-parent");
+  assert.equal(openArg(first, "--folder"), APPWT.path);
+  assert.equal(sim.opens().some(([op]) => op === "space.new"), false);
+  assert.equal(r.run.space, "sp-parent");
+});
+
+test("worktree resume finds the live project coordinator's space when the recorded space is gone", async () => {
+  setupAppWorktree([{ id: "sp-coordinator", name: "Coordinator home", tabs: [{ id: "tab-coordinator" }] }]);
+  host.panes = [{ terminal: "tBoss", tab: "tab-coordinator", cwd: "/elsewhere" }];
+  sim.terms.set("tBoss", { b: OK, reads: 0, killed: false, argv: ["claude"], task: "" });
+  host.state["drover.runs"].push({ id: "R-D", project: APP.id, started: 2, terminals: [{ address: "tBoss", agent: "drover", coordinator: true }] });
+  const r = await io.resumeSquad("R-OLD");
+  assert.equal(r.error, undefined);
+  const first = sim.opens()[0];
+  assert.equal(first[0], "tab.new");
+  assert.equal(openArg(first, "--space"), "sp-coordinator");
+});
+
+test("worktree resume falls back to one project-named space when the parent project space is gone", async () => {
+  setupAppWorktree([{ id: "sp-other", name: "Other", tabs: [] }]);
+  host.focused = { space: "sp-other", cwd: "/elsewhere" };
+  const r = await io.resumeSquad("R-OLD");
+  assert.equal(r.error, undefined);
+  const first = sim.opens()[0];
+  assert.equal(first[0], "space.new");
+  assert.equal(openArg(first, "--name"), "App");
+  assert.equal(openArg(first, "--folder"), APPWT.path);
+});
+
+test("legacy resume: a pre-feature worktree run's unmarked per-task space is treated as exclusive, never reused as a parent", async () => {
+  setupAppWorktree([{ id: "sp-task-exclusive", name: "T-1 Card", tabs: [{ id: "tab-x" }] }]);
+  host.state["drover.runs"] = [OLD({ project: APP.id, space: "sp-task-exclusive", worktree: APPWT })]; // no sharedSpace: pre-feature placement
+  const r = await io.resumeSquad("R-OLD");
+  assert.equal(r.error, undefined);
+  const first = sim.opens()[0];
+  assert.equal(first[0], "space.new", "the exclusive legacy space is not reused: the project parent is made instead");
+  assert.equal(openArg(first, "--name"), "App");
+  assert.notEqual(r.run.space, "sp-task-exclusive");
+  assert.equal(r.run.sharedSpace, true, "the resumed run really is in parent placement");
+});
+
+test("a project-less worktree resume's task-named fallback space is not stamped as shared parent placement", async () => {
+  host.state["drover.projects"] = [];
+  host.state["drover.runs"] = [OLD({ project: null, space: "sp-gone", worktree: APPWT, sharedSpace: true })];
+  host.spaces = [];
+  sim.exists.add(APPWT.repo); sim.exists.add(APPWT.path); sim.git = appGit;
+  const r = await io.resumeSquad("R-OLD");
+  assert.equal(r.error, undefined);
+  assert.equal(sim.opens()[0][0], "space.new");
+  assert.equal(openArg(sim.opens()[0], "--name"), "T-1 Card");
+  assert.equal("sharedSpace" in r.run, false, "an exclusive task-named space is not parent evidence");
 });
 
 test("Codex: the first message carries a discovery marker; a NEW rollout id replaces `session` only while it equals the resumed id (sourceSession stays)", async () => {

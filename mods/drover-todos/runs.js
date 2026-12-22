@@ -7,6 +7,8 @@ export { resolveCoordinator } from "./coordinator.js";
 
 export const AGENTS_KEY = "drover.agents";
 export const BIND_KEY = "drover.binding"; // project id -> start time of a bind in flight
+export const SPACE_BIND_KEY = "drover.spacebind"; // project id -> start time of a project-space creation in flight (T-MXZ0CPXDRNT)
+export const SPACE_BIND_TTL = 120000;
 const BIND_TTL = 120000;
 export const RUNS_KEY = "drover.runs";
 
@@ -483,9 +485,11 @@ export const resumedTerminal = (address, old, f) =>
     ...(typeof f.cwd === "string" && f.cwd.startsWith("/") ? { cwd: f.cwd } : {}), ...(f.parked ? { parked: true } : {}) });
 
 // The new run: built field by field, never spread from the old run (ended, reaped, space and terminals would leak into it).
+// sharedSpace is stamped only when the caller knows the space is parent placement, never for an exclusive per-task space.
 export const resumedRun = (old, f) => ({
   id: f.id, task: old.task, project: old.project ?? null, title: old.title, runner: old.runner, name: old.name,
   config: JSON.parse(JSON.stringify(old.config ?? null)), space: f.space ?? null, worktree: f.worktree ?? null,
+  ...(f.worktree && f.sharedSpace ? { sharedSpace: true } : {}),
   terminals: f.terminals, started: f.started, reportTo: old.reportTo ?? null, resumedFrom: old.id,
 });
 // The saved list after a resume: the new run first, the old one kept as history with resumedBy (the reaper then skips it).
@@ -586,9 +590,10 @@ export const openCommand = (row) => (row.parked && row.role !== "leader" && row.
 // The coordinator (reportTo) is never in run.terminals.
 export const stopTargets = (run, alive) => (run.terminals ?? []).filter((m) => alive.has(m.address) || m.parked).map((m) => m.address);
 
-// Parked workers left running after their squad's room closed. Two signals: its leader terminal is gone, or
-// (only a run with its own worktree space) that space is gone from a non-empty space list. An empty list is
-// "unknown", not "closed". Only terminals recorded in this run; never the leader, a pane worker, or one already reaped.
+// Parked workers left running after their squad is gone. Two signals: its own leader terminal is gone, or
+// a worktree run's recorded parent space is gone from a non-empty space list. Several runs may share that
+// parent space, so another run's live leader never counts. An empty list is "unknown", not "closed". Only
+// terminals recorded in this run; never the leader, a pane worker, or one already reaped.
 export function orphanedWorkers(run, alive, spaceIds) {
   if (run.resumedBy) return []; // a resumed run is history: its workers belong to the new run's attempt, never to the reaper
   const ts = run.terminals ?? [], leader = ts.find((m) => m.role === "leader");
@@ -597,11 +602,16 @@ export function orphanedWorkers(run, alive, spaceIds) {
 }
 
 // The run the person is "inside": the focused terminal is a member, or the focus is in the run's
-// worktree (folder or its own space). A run without a worktree shares the person's space: no space match.
+// worktree folder. Worktree runs may share the parent project space, so space alone never matches one.
+const inWorktree = (cwd, root) => {
+  if (typeof cwd !== "string" || typeof root !== "string" || !cwd || !root) return false;
+  const base = root.replace(/\/+$/, "") || "/";
+  return cwd === base || cwd.startsWith(base === "/" ? "/" : base + "/");
+};
 export function currentRun(focus, runs) {
   if (!focus) return null;
   return runs.find((r) => (focus.terminal && r.terminals.some((m) => m.address === focus.terminal))
-    || (r.worktree && ((focus.cwd && focus.cwd.startsWith(r.worktree.path)) || (r.space && r.space === focus.space)))) ?? null;
+    || (r.worktree && inWorktree(focus.cwd, r.worktree.path))) ?? null;
 }
 
 // Wakeups aimed at a run: its task or one of its members.

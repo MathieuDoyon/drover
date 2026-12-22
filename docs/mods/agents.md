@@ -14,6 +14,10 @@ A header (`Squads`, a `Squads · N | Agents · M` switch, `+ New squad` or `+ Ne
 
 On a profile that never saved a herd and has no factory URL, a first-run panel asks for the factory address, prefilled with the public starter factory suggestion. Paste a custom github.com or gitlab.com factory URL instead; Check and review saves a found address and opens the dry run. Not now writes nothing and hides the panel only for that screen instance. There is no Add default herd button and no silent seed. The factory URL can also be changed in Drover Config → **Squads & factory**.
 
+## Where a worktree run opens
+
+**Own git worktree** does not make a separate space for each task. The run opens as tabs in the parent space: the reporting coordinator's space when one is chosen, else the project's existing space (found through its live project coordinator, the project name — space names are capped at 40 characters and the truncated form matches — the still-present recorded parent space of an earlier worktree run of the project even when renamed (incidental placement — a non-worktree run's focused space or a pre-feature per-task space — never counts), or a space folder or terminal inside the project repo), else the focused space. Only local spaces count: a matching space of another machine is never a parent for a local worktree. Only when no parent or project space exists does Drover make one, named after the project; later worktree runs of that project join it, including overlapping starts — the second start waits for the first creation and joins it instead of doubling the space. A task without a project uses the focused space, then its old task-named fallback. Resume reuses the parent/project space while it exists and makes a project-named replacement when it is gone (task-named when there is no project).
+
 ## Settings
 
 Change them in Drover Config (see [Configuration](../configuration.md)).

@@ -27,11 +27,11 @@ import { parseUrl, parseFactory } from "./factory.js";
 import { createLock, lockKey } from "./accept.js";
 import { linkedRun } from "./taskrun.js";
 import { classifyChecks, reviewOf, proofPathOf, buildEvidence, ghCall, ghProblem, repoOfUrl, ENV_BIN } from "./evidence.js";
-import { projectDroverState, anyProjectDrover } from "./projectdrover.js";
+import { projectDroverState, anyProjectDrover, parentSpace } from "./projectdrover.js";
 import { resolveCoordinator } from "./coordinator.js";
 import { queueSwitch } from "./projectpage.js";
 import { actionFor } from "./nav.js";
-import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
+import { AGENTS_KEY, RUNS_KEY, config, plan, argv, leaderPrompt, createCardsPrompt, memberPrompt, worktreeOf, terminalName, startGuard, projectOfDrover, isLiveDrover, slotSnapshot, slotsOf, reconcile, runFolder, markEnded, orphanedWorkers, terminalRecord, SPACE_BIND_KEY, SPACE_BIND_TTL, agentKind, newUuid, withSessionFlag, withMarker, pickCodexSession, liveStatuses, memberStatus, resumeCandidates, resumeToken, resumeGuard, resumePrompt, resumedTerminal, resumedRun, linkResumed, sessionMarker, claimTtl, launchArgv, parseAgentEnv, envProblem, BIND_KEY, droverChoices, defaultDrover, staleDrovers, rebindDrover, droverOf, maxRuns, keptRuns, pruneRuns } from "./runs.js";
 
 export const load = () => list(shared(KEY));
 
@@ -528,8 +528,29 @@ async function makeWorktree(task, from, base) {
   return { repo, branch, path };
 }
 
-// Starts a run: optional worktree + its own space (the "room"), members first, leader last
-// (its prompt lists the members' addresses). Records the run with a frozen copy of the config.
+// One parent-space resolution+creation per project at a time in this runtime; other mod instances are held off by
+// the shared drover.spacebind reservation (best effort, exactly like drover.binding): a fresh foreign reservation makes
+// the resolve wait and retry, so the second start joins the space the first one is making instead of doubling it.
+// Cross-instance is reservation-based, never perfect: two creations in the same instant can still both see nothing.
+const parentLocks = new Map(); // project (or task) key -> tail promise of the serialized critical sections
+const withParentLock = async (key, fn) => {
+  const prev = parentLocks.get(key) ?? Promise.resolve();
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const tail = prev.then(() => gate);
+  parentLocks.set(key, tail);
+  await prev;
+  try { return await fn(); }
+  finally {
+    release();
+    if (parentLocks.get(key) === tail) parentLocks.delete(key);
+  }
+};
+export const spaceSettle = { tries: 40, ms: 250 }; // 10 s: a foreign spacebind reservation is one herdr round trip, never minutes
+
+// Starts a run: members first, leader last (its prompt lists the members' addresses). A worktree run opens as tabs
+// in its parent space (see parentSpace in projectdrover.js); only with no parent or project space does it make one, named after the project.
+// Records the run with a frozen copy of the config.
 // task null = a free run (no task, no worktree). reportTo = the coordinator's address (Drover):
 // the run opens in its space and folder, and the leader reports to it. Returns the run, or { error }.
 // The folder for plans, scouts, reviews and lane logs, from drover-config.work_folder. A bad id or an unusable base falls back to repo mode, then to none.
@@ -646,7 +667,8 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     const soulNames = [...new Set([p.leader, ...p.members].map((a) => a.soul).filter(Boolean)), "_herd"];
     const ctx = { drover: drover(), souls: DATA_SOULS(), soulDirs: await soulDirs(soulNames), reportTo, note: note ?? null, project: !task && runProject ? loadProjects().find((x) => x.id === runProject) : null };
     const terminals = [];
-    let space = boss ? spaces().find((sp) => sp.tabs.some((t) => t.id === boss.tab))?.id ?? null : focused()?.space ?? null;
+    const hostSpaces = spaces();
+    let space = wt ? null : boss ? hostSpaces.find((sp) => sp.tabs.some((t) => t.id === boss.tab))?.id ?? null : focused()?.space ?? null;
     // chosen: a folder picked by the person (Squads ▶ "Opens in"); else a task-less run's bound project.
     const folder = runFolder(wt?.path, chosen ?? repoOf({ project: runProject }, loadProjects()), boss?.cwd);
     if (!wf) wf = await workFolderFor({ mode: "repo", runId, worktree: wt?.path, repo: projRepo ?? folder, project: runProj });
@@ -668,7 +690,20 @@ export async function launch(task, runner, { worktree, reportTo, project, create
       // A task-less project Drover (no coordinator) gets its own space named after the project; every other launch keeps its placement.
       const ownSpace = runner?.kind === "agent" && runner.id === coordinator.id && !create && !task && runProj && !boss && !terminals.length;
       const out = wt && !terminals.length
-        ? await herdr(["space.new", "--name", `${task.id} ${task.title}`.slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args])
+        ? await withParentLock(runProj?.id ?? `task:${task.id}`, async () => {
+          const snap = () => ({ reportTo, project: runProj, repo: projRepo, runs: loadRuns(), alive: liveState().alive, spaces: spaces(), panes: panes(), focused: focused(), coordinator });
+          space = parentSpace(snap());
+          const held = () => runProj && (shared(SPACE_BIND_KEY) ?? {})[runProj.id] > Date.now() - SPACE_BIND_TTL;
+          for (let i = 0; !space && held() && i < spaceSettle.tries; i++) {
+            await exec("sleep", [String(spaceSettle.ms / 1000)]); // no setTimeout in a mod: the host runs the wait
+            space = parentSpace(snap());
+          }
+          if (space) return await herdr(["tab.new", "--name", name, "--space", space, "--folder", wt.path, ...bgArgs(focus), ...args]);
+          const reserve = (v) => { if (runProj) setShared(SPACE_BIND_KEY, { ...(shared(SPACE_BIND_KEY) ?? {}), [runProj.id]: v }); };
+          reserve(Date.now()); // before the create await, like the drover binding: other open mods see it
+          try { return await herdr(["space.new", "--name", (runProj?.name ?? `${task.id} ${task.title}`).slice(0, 40), "--folder", wt.path, "--tab", name, ...bgArgs(focus), ...args]); }
+          finally { reserve(undefined); }
+        })
         : ownSpace
         ? await herdr(["space.new", "--name", runProj.name.slice(0, 40), ...(folder ? ["--folder", folder] : []), "--tab", name, ...bgArgs(focus), ...args])
         : await herdr(["tab.new", "--name", name, ...(space ? ["--space", space] : []), ...(folder ? ["--folder", folder] : []), ...bgArgs(focus), ...args]);
@@ -690,7 +725,7 @@ export async function launch(task, runner, { worktree, reportTo, project, create
     if (failed.length) notify({ title: `${label}: workers kept their tabs`, body: `Could not park ${failed.join(", ")}.`, level: "error" });
     const run = {
       id: runId, task: task?.id ?? null, project: runProject, title: task?.title ?? p.name, runner, name: p.name,
-      config: { leader: p.leader, members: p.members }, space, worktree: wt, terminals, started: Date.now(), reportTo: reportTo ?? null,
+      config: { leader: p.leader, members: p.members }, space, worktree: wt, terminals, started: Date.now(), reportTo: reportTo ?? null, ...(wt ? { sharedSpace: true } : {}),
     };
     setShared(RUNS_KEY, pruneRuns([run, ...loadRuns()], keptRuns())); // drops only ended runs beyond drover-runs.kept
     if (task) {
@@ -1084,14 +1119,22 @@ export async function resumeSquad(ref, { quiet = false, focus = false } = {}) {
     const folderOf = (t) => (run.worktree ? wt.path : t.cwd ?? wt.path);
     const changes = [];
     if (wt.created) changes.push(`the worktree was recreated from branch ${wt.branch} at ${wt.path}`);
-    let space = null;
+    const runProj = (task.project ?? run.project) ? loadProjects().find((x) => x.id === (task.project ?? run.project)) ?? null : null;
+    const spaceName = (run.worktree && runProj ? runProj.name : `${task.id} ${task.title}`).slice(0, 40);
+    const resumeSpaces = spaces();
+    const resolvedSpace = run.worktree ? parentSpace({ reportTo: run.reportTo, project: runProj, repo: wt.repo, runs: all, alive: liveState().alive, spaces: resumeSpaces, panes: panes(), focused: null }) : null;
+    // Only a recorded parent counts: a pre-feature (unmarked) worktree space was exclusive per-task placement, so the
+    // squad resolves or makes the project parent instead of rejoining it.
+    const reusedParent = run.worktree && run.sharedSpace && run.space && resumeSpaces.some((sp) => sp.id === run.space && !sp.machine) ? run.space : null;
+    const parented = !!run.worktree && (resolvedSpace != null || reusedParent != null || !!runProj);
+    let space = resolvedSpace ?? reusedParent;
     const map = [];
     const open = async (t, kind) => {
       let prompt = resumePrompt(kind, { task, role: t.role, token: a.token, map, changes, leader: { old: leaderOld.address } });
       let marker = null;
       if (t.kind === "codex") { marker = newUuid().replace(/-/g, ""); prompt = `${prompt}\n\n${sessionMarker(marker)}`; } // lets discovery find a new rollout
       const name = `${task.id} ${t.role === "leader" ? t.name : short(t.role)}`.slice(0, 40);
-      const r = use(await resumeTerminal(run, t, { cwd: folderOf(t), prompt, token: a.token, name, ...(space ? { space } : { spaceName: `${task.id} ${task.title}`.slice(0, 40) }), check: stop, onOpen, intent, beat, gated: true, focus }));
+      const r = use(await resumeTerminal(run, t, { cwd: folderOf(t), prompt, token: a.token, name, ...(space ? { space } : { spaceName }), check: stop, onOpen, intent, beat, gated: true, focus }));
       if (r.space) space = r.space;
       if (t.kind === "claude" && t.session) await labelSession(r.address, t.session); // Drover resume/rebind reads this label; Codex is labeled by discovery below
       if (marker) pending.push({ address: r.address, token: marker, source: t.session });
@@ -1120,7 +1163,7 @@ export async function resumeSquad(ref, { quiet = false, focus = false } = {}) {
     // ---- the commit: no await. The new run, the old run's link and the card in one go.
     // The run first (bound to this attempt), then the card: a crash between them is adopted by a manual Recover, never killed.
     const nrun = { ...resumedRun(run, { id: "R-" + Date.now().toString(36).toUpperCase(), started: Date.now(), space, terminals: newT,
-      worktree: run.worktree ? { ...run.worktree, path: wt.path } : null }), resumeAttempt: a.id };
+      worktree: run.worktree ? { ...run.worktree, path: wt.path } : null, sharedSpace: parented }), resumeAttempt: a.id };
     const u = update(load(), task.id, { agent: lead.address, run: nrun.id, column: "doing", claimedAt: null });
     if (u.error) throw new Error(u.error);
     setShared(RUNS_KEY, pruneRuns(linkResumed(loadRuns(), nrun), keptRuns()));

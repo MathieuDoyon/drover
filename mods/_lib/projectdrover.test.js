@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addProject } from "./store.js";
 import { withRemote } from "./remote.js";
 import { startGuard, BIND_KEY } from "./runs.js";
-import { projectDroverState } from "./projectdrover.js";
+import { projectDroverState, parentSpace } from "./projectdrover.js";
 
 const { projects } = addProject(addProject([], { name: "A", repos: "/a" }, 1).projects, { name: "B", repos: "/b" }, 2);
 const [A, B] = projects;
@@ -87,4 +87,76 @@ test("after designation switches: Go uses the live terminal's recorded name, Ope
   assert.equal(live.label, "Go to Drover");
   const none = projectDroverState({ project: A, runs: [], alive: new Set(), live: new Map(), coordinator: boss });
   assert.equal(none.label, "Open Boss");
+});
+
+// ---- T-MXZ0CPXDRNT review 1: parentSpace evidence and machine filtering ----
+
+const PS = (o) => parentSpace({ project: { id: "P-1", name: "App", repos: [{ path: "/r/app", base: "main" }] }, ...o });
+
+test("parentSpace: a same-project worktree run's still-existing recorded parent space is evidence even after the space was renamed away", () => {
+  const wt = { worktree: { path: "/wt/card" }, sharedSpace: true };
+  const runs = [{ id: "R-1", project: "P-1", space: "sp-renamed", started: 1, terminals: [], ...wt }];
+  const spaces = [{ id: "sp-renamed", name: "Renamed parent", folder: "/wt/card", tabs: [] }];
+  assert.equal(PS({ runs, spaces }), "sp-renamed");
+  // the newest qualifying run with a still-existing recorded space wins
+  const older = { id: "R-0", project: "P-1", space: "sp-old", started: 0, terminals: [], ...wt };
+  const both = [...spaces, { id: "sp-old", name: "Old", tabs: [] }];
+  assert.equal(PS({ runs: [older, ...runs], spaces: both }), "sp-renamed");
+  // a recorded space that is gone, or of another project, is no evidence
+  assert.equal(PS({ runs, spaces: [] }), null);
+  assert.equal(PS({ runs: [{ ...runs[0], project: "P-OTHER" }], spaces }), null);
+});
+
+test("parentSpace: incidental recorded placement is never parent evidence", () => {
+  const scratch = { id: "sp-scratch", name: "Scratch", tabs: [] };
+  // a non-worktree run opened wherever focus put it: its recorded space says nothing about the project
+  const plain = [{ id: "R-1", project: "P-1", space: "sp-scratch", started: 2, worktree: null, terminals: [] }];
+  assert.equal(PS({ runs: plain, spaces: [scratch] }), null);
+  // a pre-feature worktree run's per-task space (no sharedSpace marker) is exclusive placement, not a parent
+  const legacy = [{ id: "R-2", project: "P-1", space: "sp-scratch", started: 2, worktree: { path: "/wt/old" }, terminals: [] }];
+  assert.equal(PS({ runs: legacy, spaces: [scratch] }), null);
+});
+
+test("parentSpace: recorded inference never overrides the exact project name, but beats incidental repo evidence", () => {
+  const wt = { worktree: { path: "/wt/card" }, sharedSpace: true };
+  const runs = [{ id: "R-1", project: "P-1", space: "sp-renamed", started: 1, terminals: [], ...wt }];
+  const spaces = [
+    { id: "sp-renamed", name: "Renamed parent", tabs: [] },
+    { id: "sp-app", name: "App", tabs: [] },
+  ];
+  assert.equal(PS({ runs, spaces }), "sp-app", "the exact project-name space outranks even qualifying recorded evidence");
+  // but it still beats incidental repo evidence and the focused fallback
+  const repoSpace = [
+    { id: "sp-renamed", name: "Renamed parent", tabs: [] },
+    { id: "sp-main-checkout", name: "unrelated", folder: "/r/app", tabs: [] },
+  ];
+  assert.equal(PS({ runs, spaces: repoSpace }), "sp-renamed", "the explicit marked parent outranks an ordinary checkout space in the project repo");
+  assert.equal(PS({ runs, spaces: [spaces[0]], focused: { space: "sp-f" } }), "sp-renamed");
+});
+
+test("parentSpace: a project name longer than the 40-character space cap still matches the space the first launch made", () => {
+  const long = "A project whose name is definitely longer than forty characters";
+  const project = { id: "P-1", name: long, repos: [{ path: "/r/app" }] };
+  const spaces = [{ id: "sp-cut", name: long.slice(0, 40), tabs: [] }];
+  assert.equal(parentSpace({ project, spaces }), "sp-cut");
+  // an exact full-length name still matches, and an unrelated 40-prefix lookalike of another case does not
+  assert.equal(parentSpace({ project, spaces: [{ id: "sp-full", name: long, tabs: [] }] }), "sp-full");
+  assert.equal(parentSpace({ project, spaces: [{ id: "sp-other", name: "other", tabs: [] }] }), null);
+});
+
+test("parentSpace: spaces on another machine are never a parent for a local worktree", () => {
+  // a remote exact-name space loses to local repo evidence, and alone it is no match at all
+  const remote = { id: "box/sp-remote", name: "App", machine: "box", tabs: [] };
+  const local = { id: "sp-local", name: "unrelated", folder: "/r/app", tabs: [] };
+  assert.equal(PS({ spaces: [remote, local] }), "sp-local");
+  assert.equal(PS({ spaces: [remote] }), null);
+  // a remote recorded space is no evidence either
+  const runs = [{ id: "R-1", project: "P-1", space: "box/sp-remote", started: 1, terminals: [] }];
+  assert.equal(PS({ runs, spaces: [remote] }), null);
+  // a remote focused space is refused; a local one (machine null or absent) is used
+  assert.equal(PS({ spaces: [], focused: { space: "box/sp-remote", machine: "box" } }), null);
+  assert.equal(PS({ spaces: [], focused: { space: "sp-f", machine: null } }), "sp-f");
+  assert.equal(PS({ spaces: [], focused: { space: "sp-f" } }), "sp-f");
+  // a focused space that the space list marks remote is refused even when the focus itself says nothing
+  assert.equal(PS({ spaces: [{ id: "sp-f", name: "F", machine: "box", tabs: [] }], focused: { space: "sp-f" } }), null);
 });

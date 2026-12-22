@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, resumedTerminal, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES } from "./runs.js";
+import { lineageOf, stopTargets, orphanedWorkers, squadRows, openCommand, durationText, createCardsPrompt, leaderPrompt, memberPrompt, droverTerminal, droverChoices, defaultDrover, droverLabel, terminalName, runFolder, startFolder, runTitle, modelOf, markEnded, terminalRecord, resumedTerminal, liveStatuses, liveAgents, memberStatus, parseAgentEnv, launchArgv, saveAgent, envProblem, ENV_LOG_MAX, ENV_MAX_BYTES, currentRun } from "./runs.js";
 
 const run = (id, started, ...terminals) => ({ id, started, terminals: terminals.map(([address, agent]) => ({ address, agent })) });
 
@@ -467,7 +467,7 @@ test("stopTargets: a parked member is targeted even when the live list omits it"
   assert.deepEqual(stopTargets(r, new Set(["t1"])), ["t1", "t2", "t3"]);
 });
 
-test("orphanedWorkers: closed own space or gone leader orphans the parked members", () => {
+test("orphanedWorkers: closed recorded parent space or gone leader orphans the parked members", () => {
   const r = { id: "A", space: "s1", worktree: { path: "/w" }, terminals: [{ address: "t1", role: "leader" }, { address: "t2", role: "W", parked: true }, { address: "t3", role: "W", parked: true, reaped: true }, { address: "t4", role: "W" }] };
   assert.deepEqual(orphanedWorkers(r, new Set(["t1"]), new Set(["s1"])), [], "space open and leader alive");
   assert.deepEqual(orphanedWorkers(r, new Set(["t1"]), new Set(["s9"])), ["t2"], "space closed: only unreaped parked, never a pane worker");
@@ -478,6 +478,30 @@ test("orphanedWorkers: closed own space or gone leader orphans the parked member
   assert.deepEqual(orphanedWorkers({ ...r, worktree: null }, new Set(["t1"]), new Set(["s9"])), [], "shared space (no worktree): space rule off");
   assert.deepEqual(orphanedWorkers({ ...r, worktree: null }, new Set(["t2"]), new Set(["s9"])), ["t2"], "shared space: leader-gone rule only");
   assert.deepEqual(orphanedWorkers({ id: "B", terminals: [{ address: "t9", parked: true }] }, new Set(), new Set(["s9"])), [], "no leader record: nothing");
+});
+
+test("currentRun: worktree runs sharing one project space match by the focused worktree folder, never by space alone", () => {
+  const a = { id: "R-A", space: "sp-project", worktree: { path: "/wt/a" } };
+  const b = { id: "R-B", space: "sp-project", worktree: { path: "/wt/b" } };
+  const plain = { id: "R-P", space: "sp-project", worktree: null };
+  const runs = [a, b, plain];
+  assert.equal(currentRun({ space: "sp-project", cwd: "/wt/a" }, runs)?.id, "R-A");
+  assert.equal(currentRun({ space: "sp-project", cwd: "/wt/a/src/deep" }, runs)?.id, "R-A");
+  assert.equal(currentRun({ space: "sp-project", cwd: "/wt/b" }, runs)?.id, "R-B");
+  assert.equal(currentRun({ space: "sp-project", cwd: "/elsewhere" }, runs), null, "space alone must not claim every run in the shared project space");
+});
+
+test("orphanedWorkers: worktree runs in a shared project space reap by leader liveness, with parent-space closure still fatal", () => {
+  const shared = {
+    id: "R-SHARED",
+    space: "sp-project",
+    worktree: { path: "/wt/a" },
+    terminals: [{ address: "lead", role: "leader" }, { address: "worker", role: "Wrangler", parked: true }, { address: "other", role: "Inspector", parked: true, reaped: true }],
+  };
+  assert.deepEqual(orphanedWorkers(shared, new Set(["lead"]), new Set(["sp-project"])), [], "leader live and parent space present");
+  assert.deepEqual(orphanedWorkers(shared, new Set(["stranger"]), new Set(["sp-project"])), ["worker"], "another squad's live leader in the same project space is not this run's leader");
+  assert.deepEqual(orphanedWorkers(shared, new Set(["lead"]), new Set(["sp-other"])), ["worker"], "the shared project space itself is gone");
+  assert.deepEqual(orphanedWorkers(shared, new Set(["lead"]), new Set()), [], "an empty space list is unknown, not closure");
 });
 
 import { reviewLive, dotKind } from "./runs.js";

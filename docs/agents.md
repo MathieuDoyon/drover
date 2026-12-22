@@ -121,7 +121,7 @@ A machine with no saved herd, a malformed saved herd or a deliberately empty her
 | `move <T-…> <backlog\|ready\|in-progress\|review\|blocked\|done>` | Move a card (an agent never moves to done). The names are the Board's column names; the old `todo` and `doing` still work as input |
 | `note <T-…> [--kind decision\|log\|blocker\|pr\|handoff\|review] "<text>"`, `edit`, `link`, `archive`, `task-project` | Notes and edits |
 | `project add "<name>" --repo <abs path> [--branch <b>] [--folder <abs path>]…` | Create a project (for a headless Drover); same request again answers `exists` |
-| `start <T-…\|-> <squad\|agent> [--worktree]` | Open a squad on a task; its leader reports to `$HC_TERMINAL_ID` |
+| `start <T-…\|-> <squad\|agent> [--worktree]` | Open a squad on a task; its leader reports to `$HC_TERMINAL_ID`. A worktree run opens as tabs in the parent/project space, not as a per-task space |
 | `release-handoff <T-…> --repo <abs path> --pr <n> --sha <hex> --merged-at <iso> --state merged` | After a merge: one release child card and one start of the project's `release_squad`; a replay makes no second one; protocol 6; see [Projects](mods/projects.md#release-squad) |
 | `agents export [--out <file>] [--agent <id>]… [--squad <id>]…`, `agents export --factory <dir>`, `agents import <file> [--confirm <token>]` | Export or import the herd (import is a dry run until `--confirm`; protocol 4); `--factory` writes the hostable factory folder |
 | `config`, `config max-parallel [<n>]` | List, show or set the parallel-runs limit (1-10); the owner's call, see [Runs](mods/runs.md#parallel-runs); protocol 5 |

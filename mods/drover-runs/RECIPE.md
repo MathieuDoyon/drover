@@ -10,7 +10,7 @@ A tab with one block per run, newest first: the run title (task or agent), its s
 
 ## How it behaves
 
-- `Open room` opens the run's worktree space or tab; `Focus` focuses a member.
+- `Open room` selects the run's recorded space (the shared parent project space for a worktree run); `Focus` focuses a member.
 - `Stop` takes 2 clicks (a confirm), then kills the run's terminals. Worktrees are never removed.
 - A stopped agent shows "stopped: check the result", never "done": only the person or `drover move` sends a card to Review.
 - `Forget` drops an ended run from `drover.runs`.

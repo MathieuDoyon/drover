@@ -14,6 +14,8 @@ Open **Projects** in the left nav. Each row has a status dot and one button:
 
 **Open <Name>** starts the Main coordinator in a new space named after the project, at the project's default repo. Your other spaces are not touched. The dot turns on only when the terminal exists: a failed start shows an error notice and leaves the dot off.
 
+Worktree runs of the project use that same project workspace: they open as tabs in it instead of making one Herdr space per task. If no project space exists yet, the first worktree run creates one named after the project and later runs join it.
+
 The dot is **live** while the Drover is working or blocked, and **idle** while it waits. A run that ended, or whose terminal is gone, counts as no Drover.
 
 ## When the button is off

@@ -8,7 +8,7 @@ The screen where you define your agents (a command and a soul) and your squads (
 
 A tab titled `Agents & Squads` with a header (where `▶ Start` opens, the factory bar with `Review import`, `Export…`, `Import…`, new agent, new squad), then two lists: agents (name, command, soul, env-variable count, ▶ Start) and squads (name, leader, members with roles, ▶ Start).
 Editors are 520px dialogs. An agent has Name, Command (`claude --model claude-opus-5-5`), Instructions (a textarea, 6 rows) and Environment rows (a variable name, then `set` + Replace; values are masked and never shown). A squad has Name, a leader, and members with a role each.
-The Start picker (460px wide, 75% tall) lists agents and squads, optionally with an own git worktree and space; with 2+ Drovers on screen it also lists them to choose which Drover to report to.
+The Start picker (460px wide, 75% tall) lists agents and squads, optionally with an own git worktree (opened as tabs in the parent project space, never a per-task space); with 2+ Drovers on screen it also lists them to choose which Drover to report to.
 
 ## How it behaves
 

@@ -262,7 +262,7 @@ test("wakeups: pause, source; current run and its wakeups", () => {
   assert.equal(R.currentRun({ terminal: "t12", space: "s1" }, runs).id, "R1");
   assert.equal(R.currentRun({ terminal: null, space: "s1", cwd: "/x" }, runs), null); // no worktree: space alone is not "inside"
   assert.equal(R.currentRun({ terminal: "t99", space: "s9", cwd: "/wt/b/src" }, runs).id, "R2");
-  assert.equal(R.currentRun({ terminal: null, space: "s2" }, runs).id, "R2");
+  assert.equal(R.currentRun({ terminal: null, space: "s2" }, runs), null); // a worktree run in a shared project space: space alone is not "inside"
   const wakes = [{ target: "T-B" }, { target: "t20" }, { target: "t12" }];
   assert.equal(R.wakesOf(room, wakes).length, 2);
 });
