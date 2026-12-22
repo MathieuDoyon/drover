@@ -1,8 +1,8 @@
 // keys.js on temp files only: never the owner's keys.json.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { SHORTCUTS, status, enable, disable, apply } from "../_lib/keys.js";
 
@@ -11,7 +11,7 @@ const canon = (o) => JSON.stringify(o, null, 2) + "\n";
 const base = () => ({ global: { "cmd-b": "layout.toggle:sidebar" }, "layout:drover": { "cmd-alt-h": "app.hide" } });
 
 async function tmp(text) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "keys-"));
+  const dir = tempdir("keys-");
   const file = path.join(dir, "keys.json");
   if (text != null) await fs.writeFile(file, text);
   let n = 0;

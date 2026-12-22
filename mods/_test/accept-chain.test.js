@@ -1,10 +1,10 @@
 // B3b (T-MWO3FDGAIKD): the Accept chain end to end over FAKE deps. Every write (gh pr merge, issue close, card move, note, record) is an injected
 // function that appends to one ordered call log; nothing here can reach gh or git. The lock is the real one, over a temp folder.
 import { test, after } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { rmSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import * as nfs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildEvidence, classifyChecks, formatReview, reviewOf } from "../_lib/evidence.js";
 import { runAccept, checkAgain, createLock, lockKey, lockPath } from "../_lib/accept.js";
@@ -25,7 +25,7 @@ const reviewAt = (head, verdict, at = 50) => ({ id: `nr${at}`, at, by: "inspecto
 
 // The fake world: one PR/worktree state, one call log. Overrides replace any dep.
 function world(o = {}) {
-  const dir = o.lock ? null : mkdtempSync(join(tmpdir(), "accept-chain-")); if (dir) made.push(dir); // an in-memory lock needs no folder
+  const dir = o.lock ? null : tempdir("accept-chain-"); if (dir) made.push(dir); // an in-memory lock needs no folder
   const w = {
     dir, log: [], seq: [], notes: [], moved: [], closed: [], merges: [], sleeps: 0, records: new Map(),
     task: card(o.task), cards: o.cards ?? null,

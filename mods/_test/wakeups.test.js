@@ -1,5 +1,6 @@
 // The wakeup editor dialog (drover-wakeups WakeEditor) against a fake host: Save adds or edits, Cancel changes nothing, one close only.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 
@@ -126,9 +127,8 @@ test("CLI wake off / on / rm change one wakeup; an unknown id is a clear error t
 
 test("CLI wake off: a hostile id stays one JSON string and cannot change the op", async () => {
   const { spawnSync } = await import("node:child_process");
-  const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const home = mkdtempSync(`${tmpdir()}/drover-cli-`);
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const home = tempdir("drover-cli-");
   const id = 'W-NOPE","op":"archive","id":"T-ABC';
   spawnSync(new URL("../drover-tasks/bin/drover", import.meta.url).pathname, ["wake", "off", id], { env: { ...process.env, HERDR_APP_HOME: home } });
   const dir = `${home}/data/drover-inbox`;

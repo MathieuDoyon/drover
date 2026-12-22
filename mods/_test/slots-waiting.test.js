@@ -1,9 +1,9 @@
 // T-MWMIQMBO1BQ: `drover next` through the real inbox consumer: runs parked on Review/Blocked cards take no slot and are named.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -16,7 +16,7 @@ let home, inbox, host, A, n = 0;
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 beforeEach(() => {
   C.resetCache();
-  home = mkdtempSync(join(tmpdir(), "slots-home-"));
+  home = tempdir("slots-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   host = globalThis.__host = { appHome: home, home: join(home, "h"), props: {}, notified: [], state: {}, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), exec: async () => ({ code: 0, stdout: "[]", stderr: "" }) };

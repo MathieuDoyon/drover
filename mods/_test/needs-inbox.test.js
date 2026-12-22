@@ -1,11 +1,11 @@
 // T-MWXS8V0B2HJ: the Needs-you page reads the CLI inbox. With Tasks, Board and Wakeups hidden it was the only view on screen and nothing drained
 // data/drover-inbox, so `drover config max-parallel` said "no Drover mod is open". The consumer path runs for real over a temp inbox.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,7 +24,7 @@ afterEach(() => { parked = []; for (const r of roots.splice(0)) rmSync(r, { recu
 beforeEach(() => {
   C.resetCache();
   watches = 0; parked = [];
-  home = mkdtempSync(join(tmpdir(), "needs-inbox-"));
+  home = tempdir("needs-inbox-");
   roots.push(home);
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });

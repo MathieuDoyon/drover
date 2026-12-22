@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
 import { freeEndedRuns, add, addProject, applyCommand, attention, queue, squadFor, nextReport, claim, release, queueOn, setQueue } from "./store.js";
 import { addWake, setQueueWake } from "./wake.js";
@@ -220,11 +221,10 @@ test("bind: a bound Drover run gives nextFor slots; startGuard checks the bind",
 
 test("CLI start: --project and --worktree parse in any order", async () => {
   const { spawnSync } = await import("node:child_process");
-  const { mkdtempSync, readdirSync, readFileSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
+  const { readdirSync, readFileSync } = await import("node:fs");
   const bin = new URL("../drover-tasks/bin/drover", import.meta.url).pathname;
   const run = (...args) => {
-    const home = mkdtempSync(`${tmpdir()}/drover-cli-`);
+    const home = tempdir("drover-cli-");
     const r = spawnSync(bin, args, { env: { ...process.env, HERDR_APP_HOME: home }, timeout: 1500 });
     const dir = `${home}/data/drover-inbox`;
     const f = readdirSync(dir, { withFileTypes: false }).find((n) => n.endsWith(".json"));

@@ -2,10 +2,10 @@
 // The CLI writes an inbox file; each mod copy that runs watchInbox races to apply it. The copy that loses finds an empty inbox, notifies at once
 // (before the winner's write) and never again, so its view stays stale until a click re-renders it. watchTasks (started by the Board) must re-render when the shared tasks change.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -13,7 +13,7 @@ const IO = await import("../_lib/io.js");
 const card = (id, column, rev) => ({ id, title: id, column, priority: "P2", tags: [], created: 1, updated: rev, rev, project: null, archived: false, notes: [] });
 
 test("shared tasks changed by another mod copy re-render this copy without a click", () => {
-  const home = mkdtempSync(join(tmpdir(), "rerender-home-"));
+  const home = tempdir("rerender-home-");
   mkdirSync(join(home, "data/drover-inbox"), { recursive: true });
   const host = globalThis.__host = { appHome: home, props: {}, notified: [], state: { "drover.tasks": [card("T-1", "todo", 1)] }, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), exec: async () => ({ code: 0, stdout: "", stderr: "" }) };
   let notified = 0;
@@ -36,7 +36,7 @@ test("Board: a CLI change to the shared tasks repaints the open Board with no cl
   const C = await import(new URL("../_lib/config.js", import.meta.url).href);
   C.resetCache(); C.setSettings("drover-board", {}); C.setSettings("drover-runs", {});
   const P = { id: "P-1", name: "Alpha", repos: [], folders: [], branch: "main" };
-  const home = mkdtempSync(join(tmpdir(), "rerender-board-"));
+  const home = tempdir("rerender-board-");
   const host = globalThis.__host = { props: {}, notified: [], agents: [], panes: [], spaces: [], terminals: [], home: "/h", appHome: home, focused: { terminal: "t1", cwd: "/x" }, readTextFile: async () => null, exec: async () => ({ code: 0, stdout: "", stderr: "" }), watchFolder: () => new Promise(() => {}),
     state: { "drover.tasks": [card("T-1", "todo", 1)], "drover.projects": [P], "drover.runs": [], "drover.config": {} } };
   let notified = 0;

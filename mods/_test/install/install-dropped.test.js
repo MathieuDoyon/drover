@@ -1,22 +1,22 @@
 // Dropped-mod cleanup: a recorded or legacy home link whose mod has no main.js in the checkout is retired only under the link-record rules.
 // Minimal fixture: two empty mods, no shared copies, a stub herdr-app. Everything is disposable.
 import { test, after } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
-const BIN = realpathSync(mkdtempSync(join(tmpdir(), "install-dropped-bin-")));
+const BIN = realTempdir("install-dropped-bin-");
 made.push(BIN);
 writeFileSync(join(BIN, "herdr-app"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "install-dropped-")));
+  const root = realTempdir("install-dropped-");
   made.push(root);
   const repo = join(root, "repo"), mods = join(repo, "mods"), home = join(root, "home");
   for (const d of [join(mods, "_lib"), join(mods, "drover-present"), join(mods, "drover-retired"), join(mods, "_layouts"), join(home, "mods"), join(home, "layouts")]) mkdirSync(d, { recursive: true });

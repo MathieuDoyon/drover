@@ -1,9 +1,9 @@
 // Run line (T-MWO2HFSB34T): `drover line`. The checks run BEFORE anything is written, so a rejected secret never reaches the inbox directory.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +12,7 @@ const FAKE = String.fromCharCode(103, 104, 112, 95) + "a1B2".repeat(6); // char 
 const HOMEPATH = "/" + ["Us", "ers"].join("") + "/x/y";
 let home, inbox;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "cline-"));
+  home = tempdir("cline-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   writeFileSync(join(home, "shared.json"), "{}");

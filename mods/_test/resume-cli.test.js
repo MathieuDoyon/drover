@@ -1,15 +1,15 @@
 // T-MWLGPS2QJQL S2: `drover resume <R-…|T-…> [--cancel]` puts one op on the inbox and lists itself in the usage.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "../drover-tasks/bin/drover");
 let home;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), "cres-")); mkdirSync(join(home, "data/drover-inbox"), { recursive: true }); writeFileSync(join(home, "shared.json"), "{}"); });
+beforeEach(() => { home = tempdir("cres-"); mkdirSync(join(home, "data/drover-inbox"), { recursive: true }); writeFileSync(join(home, "shared.json"), "{}"); });
 const cli = (args) => new Promise((resolve) => execFile("bash", [CLI, ...args], { encoding: "utf8", env: { ...process.env, HERDR_APP_HOME: home, HC_TERMINAL_ID: "t7", DROVER_RESUME_WAIT: "1" } }, (e, stdout, stderr) => resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
 const queued = () => readdirSync(join(home, "data/drover-inbox")).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(home, "data/drover-inbox", f), "utf8")));
 

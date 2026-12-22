@@ -19,10 +19,11 @@
 // - The sweep never reads the installer's records: the owner objects are the managed copy, its .new, and the two home links; the state snapshot used to replay each owner
 //   case is a blind byte copy of the whole fixture.
 import { test, after } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, lstatSync, readlinkSync, rmSync, existsSync, symlinkSync, unlinkSync, cpSync, realpathSync, copyFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, lstatSync, readlinkSync, rmSync, existsSync, symlinkSync, unlinkSync, cpSync, copyFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir, availableParallelism } from "node:os";
+import { availableParallelism } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,7 +31,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const INSTALL = process.env.SWEEP_INSTALL_SH || join(SRC, "install.sh");
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
-const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); made.push(d); return d; };
+const tmp = (p) => { const d = realTempdir(p); made.push(d); return d; };
 const which = (n) => spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" }).stdout.trim();
 const gitSync = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
 

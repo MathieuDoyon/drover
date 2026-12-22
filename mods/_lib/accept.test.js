@@ -1,10 +1,10 @@
 // B3b (T-MWO3FDGAIKD): the pure part of the Accept chain: the gate truth table, the closing-keyword scan, the source decision, the plan-approval
 // marker, the record transitions, the override rule, and the lock (over an injected fs). No host, no exec, no gh.
 import { test } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import * as nfs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildEvidence, classifyChecks, formatReview, reviewOf } from "./evidence.js";
 import { gate, closingKeywords, sourceDecision, planApproval, overrideError, step, terminal, commitsComplete, createLock, lockPath, lockKey, clearCommand, STEPS } from "./accept.js";
@@ -261,7 +261,7 @@ test("step: failure, not-merged and unknown are bounded words; sync failure keep
 });
 
 // ---- the lock ----
-const tmpdirOf = () => mkdtempSync(join(tmpdir(), "accept-lock-"));
+const tmpdirOf = () => tempdir("accept-lock-");
 const lockOn = (dir) => createLock(nfs, dir);
 
 test("lock: both-empty race, exactly one mkdir wins and the loser makes no write", async () => {

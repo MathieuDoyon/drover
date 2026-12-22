@@ -1,4 +1,5 @@
 import { test, after } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -33,7 +34,7 @@ const readSouls = () => structuredClone(source.souls);
 const defaults = () => ({ agents: structuredClone(source.agents), squads: structuredClone(source.squads) });
 const generate = (cfg = defaults(), opts = {}) => factoryTree(cfg, { souls: readSouls(), name: source.factory.name, description: source.factory.description, ...opts });
 // CLI factory-export fixtures read runtime-style soul files. They are a copy of the factory source, not a bundled mod copy.
-const cliSoulsDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-souls-"));
+const cliSoulsDir = tempdir("factory-cli-souls-");
 for (const [name, text] of Object.entries(source.souls)) fs.writeFileSync(path.join(cliSoulsDir, `${name}.md`), text);
 after(() => fs.rmSync(cliSoulsDir, { recursive: true, force: true }));
 
@@ -155,7 +156,7 @@ test("no owner name, machine name, email, token, home path or env value in facto
 });
 
 test("CLI: drover-export.mjs --factory <dir> writes the saved herd as the same tree; it refuses a folder that is not empty or ours", () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
+  const out = tempdir("factory-cli-");
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
   fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
   const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", cliSoulsDir, "--factory", dir], { encoding: "utf8" });
@@ -181,7 +182,7 @@ test("CLI: drover-export.mjs --factory <dir> writes the saved herd as the same t
 });
 
 test("CLI: a folder is replaced only when it is exactly an earlier export; anything else (extra files, links, a fake factory.md) is refused untouched", () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
+  const out = tempdir("factory-cli-");
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
   fs.writeFileSync(path.join(out, "shared.json"), JSON.stringify({ "drover.agents": defaults() }));
   const run = (dir) => spawnSync(process.execPath, [bin, "--home", out, "--souls", cliSoulsDir, "--factory", dir], { encoding: "utf8" });
@@ -230,7 +231,7 @@ test("CLI: a folder is replaced only when it is exactly an earlier export; anyth
 });
 
 test("CLI: --defaults is gone, not a hidden substitute", () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "factory-cli-"));
+  const out = tempdir("factory-cli-");
   const bin = path.join(root, "mods/drover-tasks/bin/drover-export.mjs");
   try {
     const r = spawnSync(process.execPath, [bin, "--home", out, "--defaults", "--factory", path.join(out, "factory")], { encoding: "utf8" });

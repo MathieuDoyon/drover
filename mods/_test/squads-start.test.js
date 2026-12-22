@@ -1,10 +1,9 @@
 // T-MWGM0WWMFVS (#35): Squads ▶ on the Drover agent with a project chosen binds it (queue mode, like drover start --project).
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
 const CFG = { agents: [
@@ -18,7 +17,7 @@ const PROJECTS = [
 let host, calls, tmp;
 beforeEach(async () => {
   calls = [];
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sq-"));
+  tmp = tempdir("sq-");
   host = globalThis.__host = { appHome: "/app", home: tmp, props: {}, notified: [], terminals: [], panes: [], spaces: [],
     focused: { space: "sp1", cwd: "/home/user/acme-store", terminal: "tA" },
     state: { "drover.agents": CFG, "drover.projects": PROJECTS, "drover.runs": [] },

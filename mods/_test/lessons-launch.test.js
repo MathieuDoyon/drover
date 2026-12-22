@@ -1,10 +1,10 @@
 // launch() loads the lesson files once (through the read-only helper), builds the lessons block for each prompt, and never fails because of it.
 import { test, beforeEach } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { execFile } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, symlinkSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -22,7 +22,7 @@ let host, calls, helperCalls, root, cfgDir;
 const put = (rel, text) => { const p = join(cfgDir, rel); mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, text); };
 const realHelper = (args, opts) => new Promise((res) => execFile(HELPER, args, { encoding: "utf8", env: { PATH: process.env.PATH } }, (e, stdout, stderr) => res({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
 const setup = (helper = realHelper) => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "lessons-launch-")));
+  root = realTempdir("lessons-launch-");
   cfgDir = join(root, ".config/drover-herdr");
   mkdirSync(cfgDir, { recursive: true });
   calls = []; helperCalls = [];

@@ -1,8 +1,8 @@
 // drover-config core: schema, 3-layer cfg(), override helpers, and "each default equals today's code constant".
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, mkdtempSync, mkdirSync, copyFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, mkdirSync, copyFileSync, rmSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,7 +307,7 @@ test("the copy list (_lib/copies.txt) has config-schema.js and config.js; a copy
   assert.match(src("install.sh"), /_lib\/copies\.txt/, "install.sh reads the copy list");
   const files = src("_lib/copies.txt").split("\n").map((l) => l.trim()).filter(Boolean);
   for (const f of ["config-schema.js", "config.js"]) assert.ok(files.includes(f), `${f} missing from copies.txt`);
-  const tmp = mkdtempSync(join(tmpdir(), "drover-config-install-"));
+  const tmp = tempdir("drover-config-install-");
   try {
     const dest = join(tmp, "home", "mods", "drover-x");
     mkdirSync(dest, { recursive: true });

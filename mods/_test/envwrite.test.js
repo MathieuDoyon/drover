@@ -1,10 +1,10 @@
 // drover-env-write: the helper that makes the agent env file with the right mode and renames it into place.
 // The mod runtime has no chmod, rename or file mode, so the helper owns that. Fake canary values only.
 import { test } from "node:test";
+import { tempdir, trackTemp } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, chmodSync, existsSync, statSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync, symlinkSync, chmodSync, existsSync, statSync, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const WRITER = new URL("../drover-agents/bin/drover-env-write", import.meta.url).pathname;
@@ -14,7 +14,12 @@ const text = (env) => JSON.stringify({ version: 1, env });
 const entry = (v = CANARY) => ({ value: v, secret: true });
 const mode = (p) => (statSync(p).mode & 0o777).toString(8);
 
-const root = () => mkdtempSync(join(tmpdir(), "envwrite-"));
+const root = () => {
+  const r = tempdir("envwrite-");
+  trackTemp(stage(r));
+  trackTemp(`${stage(r)}-kept`);
+  return r;
+};
 // The staging folder (the mod can only write under its appHome): a sibling of the config dir here.
 const stage = (r) => `${r}-stage`;
 function run(r, args, extra = {}) {

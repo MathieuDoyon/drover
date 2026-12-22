@@ -1,9 +1,9 @@
 // Remote project ownership guard (T-MWHVWQNL2HA, 2g): no local producer puts a card into a project that lives on another machine.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -17,7 +17,7 @@ const PKEY = "drover.projects", TKEY = "drover.tasks";
 const LOCAL = { id: "P-LOCAL", name: "mine", repos: [], folders: [], branch: "main" };
 const REMOTE = { id: "P-ONREM", name: "pairstone", repos: [], folders: [], branch: "main", remote: { machine: "box1", projectId: RID } };
 function mkHost() {
-  home = mkdtempSync(join(tmpdir(), "remote-home-"));
+  home = tempdir("remote-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   const host = globalThis.__host = { appHome: home, props: {}, notified: [], state: {}, agents: [], terminals: [], watchFolder: () => new Promise(() => {}), exec: async () => ({ code: 1, stdout: "", stderr: "" }) };

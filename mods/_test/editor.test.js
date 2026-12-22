@@ -2,11 +2,11 @@
 // Fake host rule: an event cx dies when its handler returns (gpui-kit: only cx.spawn's AsyncContext survives an await).
 // Runs on any main.js: EDITOR_MAIN=<path> (the old-commit proof; that file must export class Editor).
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, statSync, readdirSync, chmodSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync, statSync, readdirSync, chmodSync, renameSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -30,7 +30,7 @@ const link = (f) => `![image](<${f}>)`;
 
 beforeEach(() => {
   work.clear();
-  const appHome = mkdtempSync(join(tmpdir(), "editor-test-"));
+  const appHome = tempdir("editor-test-");
   mkdirSync(`${appHome}/drover-tasks/images`, { recursive: true });
   execFiles = [];
   errors = [];
@@ -1145,8 +1145,8 @@ const stageDir = () => `${host.appHome}/drover-env-stage`;
 // Models the real runtime: the mod's fs reaches only its appHome (a denied call rejects with an error that has NO .code),
 // and readTextFile (null when absent) is how it reads outside it.
 function agentHost(props, agents = [BOT], squads = []) {
-  envHome = mkdtempSync(join(tmpdir(), "agent-env-"));
-  const app = mkdtempSync(join(tmpdir(), "agent-app-"));
+  envHome = tempdir("agent-env-");
+  const app = tempdir("agent-app-");
   helperCalls = [];
   host = globalThis.__host = {
     appHome: app, home: envHome,

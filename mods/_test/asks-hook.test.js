@@ -4,10 +4,10 @@
 // Two kinds of test: the exact launcher run as a process (empty stdout and stderr, exit 0, no helper left) and the core run in-process
 // with injected clock/lock hooks (deterministic ordering, no sleeps; until() or the real promise for every wait).
 import { test, after } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, lstatSync, symlinkSync, linkSync, chmodSync, realpathSync, statSync, utimesSync, unlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, lstatSync, symlinkSync, linkSync, chmodSync, statSync, utimesSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { until } from "./stubs/until.js";
@@ -19,7 +19,7 @@ const { runAsk, askFresh, ASK_TTL_MS, KNOWN_EVENTS, terminalIdOk, HOOK_KILL_MS, 
 
 const made = [];
 after(() => { for (const d of made) { try { chmodSync(d, 0o700); } catch {} rmSync(d, { recursive: true, force: true }); } });
-const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); made.push(d); return d; };
+const tmp = (p) => { const d = realTempdir(p); made.push(d); return d; };
 const which = (n) => { const r = spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" }); return r.stdout.trim(); };
 const SLEEP = which("sleep");
 // a private bin dir: only the named tools (symlinks) plus extra executable scripts { name: body }

@@ -3,11 +3,10 @@
 // Everything runs in a disposable repo copy and a disposable HERDR_APP_HOME, with a private PATH: no Herdr, hc or gh, never the real home.
 // The stamp is written by the REAL install.sh (fake `herdr-app check`), so doctor and installer must agree on the hash byte for byte.
 import { after } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { utimesSync, chmodSync, symlinkSync, mkdtempSync, mkdirSync, cpSync, readdirSync, lstatSync, readlinkSync, writeFileSync, appendFileSync, readFileSync, rmSync, existsSync, realpathSync, unlinkSync } from "node:fs";
+import { symlinkSync, mkdirSync, cpSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,7 +16,7 @@ export const which = (n) => { const r = spawnSync("sh", ["-c", `command -v ${n =
 export const BASH = which("bash");
 export const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
-export const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); made.push(d); return d; };
+export const tmp = (p) => { const d = realTempdir(p); made.push(d); return d; };
 
 // Secret-shaped fakes are built by concatenation: the public leak scan flags the literal prefixes, and the file must not hold one.
 export const SK = "sk" + "-live-0123456789";

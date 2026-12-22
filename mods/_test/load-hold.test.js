@@ -1,10 +1,10 @@
 // T-MWO2HEU32E4 (A5): the load hold through the REAL launch / start / resume paths. A simulated Herdr and a stubbed local python3 stand in; no real hc, no real python.
 // Written before the code: every test fails on the old tree.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { makeSim, OK, SID } from "./stubs/resume-sim.js";
 import { until } from "./stubs/until.js";
@@ -25,7 +25,7 @@ let host, sim, tmp, io, C, py, execs;
 const CONFIG_KEY = "drover.config";
 const setMem = (pct) => { py.answer = () => ({ code: 0, stdout: sample(pct), stderr: "" }); };
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "lh-"));
+  tmp = tempdir("lh-");
   io = await import("../_lib/io.js"); C = await import("../_lib/config.js");
   io.resumeSettle.tries = 6; io.resumeSettle.ms = 0; io.killSettle.tries = 3; io.killSettle.ms = 0; io.parkSettle.ms = 0; io.sessionSettle.tries = 3; io.sessionSettle.ms = 0;
   C.resetCache(); C.setSettings("drover-runs", {}); io.resetLocalHealth();

@@ -1,13 +1,13 @@
 // drover-workfolder: ensure makes private folders, move never overwrites. Temp dirs only (never ~/.config/drover-herdr).
 import { test } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, symlinkSync, lstatSync, readlinkSync, readdirSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, symlinkSync, lstatSync, readlinkSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const BIN = new URL("../drover-agents/bin/drover-workfolder", import.meta.url).pathname;
-const root = () => realpathSync(mkdtempSync(join(tmpdir(), "workfolder-")));
+const root = () => realTempdir("workfolder-");
 const mode = (p) => (statSync(p).mode & 0o777).toString(8);
 const run = (...args) => { const p = spawnSync(BIN, args, { encoding: "utf8", env: { PATH: process.env.PATH } }); return { code: p.status, out: p.stdout, err: p.stderr }; };
 const put = (p, text = "x") => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, text); };

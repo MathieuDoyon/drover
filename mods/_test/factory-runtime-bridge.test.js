@@ -1,6 +1,7 @@
 // QA18 (T-MXTQH021C7Q): the real mod runtime's fs is a small sandboxed shim, not node fs/promises.
 // This composes the factory fetch through that shape with real exec and a local git repo. No network.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 
@@ -10,11 +11,10 @@ const { createFactoryFetch } = await import("../_lib/factory-fetch.js");
 const { parseUrl } = await import("../_lib/factory.js");
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "fbridge-"));
+const tmp = () => tempdir("fbridge-");
 const git = (cwd, args, env = {}) => execFileSync("git", args, { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...env } });
 const realExec = (calls) => (cmd, args, opts = {}) => new Promise((resolve) => {
   calls?.push({ cmd, args, opts });

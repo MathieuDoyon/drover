@@ -4,15 +4,15 @@
 // 4. The report holds surface, count and PASS / FAIL / NOT PROVEN, never a value.  5. The positive control fails first;
 //    a capture that cannot be read (or is empty, or missing) is NOT PROVEN, never a pass.
 import { test, after } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, statSync, symlinkSync, appendFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, statSync, symlinkSync, appendFileSync, rmSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { register } from "node:module";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
 // ---- the fixture: canaries outside the capture tree. Odd characters on purpose, so each form differs from the raw one.
-const FIXTURE_DIR = mkdtempSync(join(tmpdir(), "leak-fixture-"));
+const FIXTURE_DIR = tempdir("leak-fixture-");
 const FIXTURE = join(FIXTURE_DIR, "canaries.json");
 writeFileSync(FIXTURE, JSON.stringify({
   token: 'CANARY-fake-leak-a1"q\\z&k=v w+/-not-a-secret',
@@ -100,7 +100,7 @@ export function scan(captureDir, canaries, expected = []) {
 }
 export const reportLine = (r) => `${r.status.padEnd(10)} ${r.surface} (files ${r.files}, matches ${r.count})${r.hits ? ` [${r.hits.join(", ")}]` : ""}${r.reason ? ` - ${r.reason}` : ""}`;
 
-const capture = () => mkdtempSync(join(tmpdir(), "leak-capture-"));
+const capture = () => tempdir("leak-capture-");
 const put = (dir, rel, text) => {
   const p = join(dir, rel);
   mkdirSync(join(p, ".."), { recursive: true });
@@ -201,8 +201,8 @@ register("./hooks.js", import.meta.url);
 const HELPER = new URL("../drover-agents/bin/drover-env-write", import.meta.url).pathname;
 const WRAPPER = new URL("../drover-agents/bin/drover-env", import.meta.url).pathname;
 const CAP = capture();
-const app = mkdtempSync(join(tmpdir(), "leak-app-"));
-const home = mkdtempSync(join(tmpdir(), "leak-home-"));
+const app = tempdir("leak-app-");
+const home = tempdir("leak-home-");
 const cfg = `${home}/.config/drover-herdr`;
 const envFile = (id = "w1") => `${cfg}/agents/${id}.json`;
 const note = (surface, text) => appendFileSync(join(CAP, `${surface}.txt`), text.endsWith("\n") ? text : text + "\n");
@@ -311,7 +311,7 @@ test("flow: editor save, reopen, replace, a refused save and a delete (screen, e
 // so a failure message that echoed the file would leak. The child prints nothing of its own, so any canary comes from the wrapper.
 function wrapperCase(name, { content = JSON.stringify({ version: 1, env: { GH_TOKEN: { value: CANARIES.token, secret: true }, GH_CONFIG_DIR: { value: "/fake/gh", secret: true }, OTHER_KEY: { value: CANARIES.other, secret: true } } }),
   fileMode = 0o600, dirMode = 0o700, link = false, args, expectOk = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "leak-wrap-"));
+  const root = tempdir("leak-wrap-");
   const dir = join(root, "agents");
   mkdirSync(dir, { mode: 0o700 });
   const p = join(dir, "bot.json");

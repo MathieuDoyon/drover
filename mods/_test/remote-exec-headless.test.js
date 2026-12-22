@@ -1,16 +1,15 @@
 // A3b fix round 1 (T-MWO2UYPADZC): the exec writer against the REAL headless board code (in process, a temp board), with an injected fault.
 import { test, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 const X = await import("../_lib/remote-exec.js");
 const HB = await import("../_lib/headless-board.js");
 
 const cleanup = [];
 afterEach(() => { for (const p of cleanup.splice(0)) fs.rmSync(p, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "hexec-")); cleanup.push(d); return d; };
+const tmp = () => { const d = tempdir("hexec-"); cleanup.push(d); return d; };
 
 test("F4: a directory-fsync EIO after the link publishes the card; the writer says unknown, and the retry of the same envelope adds nothing", async () => {
   const dir = tmp();

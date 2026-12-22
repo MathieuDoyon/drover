@@ -1,10 +1,10 @@
 // Part 1 of 3 of the `drover machines install` tests (split from machines-install.test.js by measured weight; the shared fixture is machines-install-fixture.js).
 import { test } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync, rmSync, chmodSync, mkdirSync, realpathSync, mkdtempSync } from "node:fs";
-import { spawnSync, spawn } from "node:child_process";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync, rmSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join, posix } from "node:path";
-import { tmpdir } from "node:os";
 import { spawnTracked, until, RT, privateWords, wholeWord, GEN, CURRENT, ENTRY, TASKS, CLI, M, SHIPPED, T_OLD, T_NEW, T_LATER, cleanup, machine, clone, source, redate, dateAll, edit, o, holdFiles, states, noWrites, noTilde, manifestOf, curId, sha, sha256, fresh, finder, line, forEachPoint, deferred, drainTicks, killSet, killPoints, assertSane, newest, DEAD } from "./machines-install-fixture.js";
 
 // ---------------------------------------------------------------------------------------------------------- 2. the finder
@@ -416,7 +416,7 @@ test("hold: a kill after the switch and before doctor leaves the hold; the re-ru
 
 test("review 7: the publish step is ONE rename: a failure at that point leaves no non-stage generation dir (and none without MANIFEST.json); an existing id is refused untouched", async () => {
   const { PUBLISH_PY } = await M();
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pub-")));
+  const root = realTempdir("pub-");
   cleanup.push(root);
   const gen = join(root, "gen");
   mkdirSync(join(gen, ".stage-1"), { recursive: true });

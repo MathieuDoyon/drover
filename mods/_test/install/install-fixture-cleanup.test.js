@@ -1,9 +1,9 @@
 // The shared install fixture must not rely on node:test after(): an interrupted test-file process still has to remove only the temp dirs it tracked.
 import { test, after } from "node:test";
+import { tempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { until } from "../stubs/until.js";
@@ -13,12 +13,12 @@ const FIXTURE = pathToFileURL(join(HERE, "install-fixture.js")).href;
 const scratch = [];
 after(() => { for (const d of scratch.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const workspace = () => {
-  const d = mkdtempSync(join(tmpdir(), "install-cleanup-test-"));
+  const d = tempdir("install-cleanup-test-");
   scratch.push(d);
   return d;
 };
 const stranger = () => {
-  const d = mkdtempSync(join(tmpdir(), "install-test-")); // same prefix, but not tracked by the child process
+  const d = tempdir("install-test-"); // same prefix, but not tracked by the child process
   scratch.push(d);
   return d;
 };

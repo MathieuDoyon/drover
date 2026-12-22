@@ -1,8 +1,7 @@
 // Shared by the B3b dialog tests (accept-guard, accept-render, accept-dialog): a fake host around the real Todos dialog and Tasks panel.
 // `gh` answers every env-wrapped gh call as READ-ONLY JSON; `trap` records every exec so a test can prove no write verb ever reached the host.
 import { register } from "node:module";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tempdir } from "./tempdirs.js";
 import { join } from "node:path";
 import { formatReview } from "../_lib/evidence.js";
 
@@ -57,7 +56,7 @@ export const rev = (o = {}) => card(3, { column: "review", run: "R-1", source: {
 export function host(tasks, { gh = (...a) => router()(...a), props = {}, remote = false, runSpawn = true, trap = false } = {}) {
   C.resetCache(); C.setSettings("drover-tasks", {}); C.setSettings("drover-runs", {}); C.setSettings("drover-wakeups", {}); C.setSettings("drover-todos", {});
   IO.resetRemoteWriter();
-  const home = mkdtempSync(join(tmpdir(), "accept-home-"));
+  const home = tempdir("accept-home-");
   const calls = { exec: 0, hc: 0, read: 0, write: 0, watch: 0, every: 0, spawn: 0, set: 0, agents: 0, terminals: 0, opened: [], log: [], writes: [] };
   const reads = {};
   const raw = { "drover.tasks": tasks, "drover.projects": [P], "drover.runs": [] };

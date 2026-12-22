@@ -1,14 +1,14 @@
 // drover-lane: the lane log helper (log | report). Scratch dirs only; the helper is spawned with python3 -I.
 import { test, after } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { factorySoul } from "./factory-soul-text.js";
 
 const BIN = new URL("../drover-agents/bin/drover-lane", import.meta.url).pathname;
-const SUITE = realpathSync(mkdtempSync(join(tmpdir(), "lane-suite-")));
+const SUITE = realTempdir("lane-suite-");
 after(() => {
   rmSync(SUITE, { recursive: true, force: true });
   assert.ok(!existsSync(SUITE), "the suite leaves no scratch root behind");

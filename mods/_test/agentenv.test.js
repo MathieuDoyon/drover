@@ -1,9 +1,9 @@
 // drover-env wrapper: fail closed, never prints a value, exec replaces the process. Fake canary values only.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawnSync, spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, chmodSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, symlinkSync, chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parseAgentEnv } from "../_lib/runs.js";
 
@@ -17,7 +17,7 @@ const entry = (v = CANARY) => ({ value: v, secret: true });
 
 // A disposable config home: <root>/agents (0700) with <id>.json (0600).
 function home(content, { id = "bot", fileMode = 0o600, dirMode = 0o700 } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "agentenv-"));
+  const root = tempdir("agentenv-");
   const dir = join(root, "agents");
   mkdirSync(dir, { mode: 0o700 });
   if (content !== undefined) {
@@ -113,7 +113,7 @@ test("fail closed: symlinked file, symlinked agents dir", () => {
   const real = home(file({ FOO: entry() }), { id: "real" });
   symlinkSync(real.path, h.path);
   failsClosed(h, undefined, "symlink file");
-  const root = mkdtempSync(join(tmpdir(), "agentenv-"));
+  const root = tempdir("agentenv-");
   symlinkSync(real.dir, join(root, "agents"));
   failsClosed({ root }, undefined, "symlink dir");
 });
@@ -128,7 +128,7 @@ test("fail closed: larger than 8 KiB (even if the JSON is valid)", () => {
 
 test("fail closed: missing file, missing agents dir, bad agent id", () => {
   failsClosed(home(undefined), undefined, "missing file");
-  failsClosed({ root: mkdtempSync(join(tmpdir(), "agentenv-")) }, undefined, "missing dir");
+  failsClosed({ root: tempdir("agentenv-") }, undefined, "missing dir");
   const h = good();
   for (const id of ["", "../bot", "a/b", "bot.json", "a b", "x".repeat(65), ".hidden"]) failsClosed(h, [id, "--", ...CHILD], `agent id ${JSON.stringify(id)}`);
 });
@@ -205,7 +205,7 @@ test("a deny-listed name can never override PATH or LD_PRELOAD in the child", ()
 });
 
 test("default config dir is ~/.config/drover-herdr, found via HOME (override unset)", () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "agentenv-home-"));
+  const fakeHome = tempdir("agentenv-home-");
   mkdirSync(join(fakeHome, ".config", "drover-herdr", "agents"), { recursive: true, mode: 0o700 });
   chmodSync(join(fakeHome, ".config", "drover-herdr", "agents"), 0o700);
   const p = join(fakeHome, ".config", "drover-herdr", "agents", "bot.json");
@@ -236,7 +236,7 @@ test("fail closed: config dir (parent) that is group/world-writable, even non-st
 
 test("fail closed: config dir is a symlink", () => {
   const real = good();
-  const link = join(mkdtempSync(join(tmpdir(), "agentenv-")), "cfg");
+  const link = join(tempdir("agentenv-"), "cfg");
   symlinkSync(real.root, link);
   failsClosed({ root: link }, undefined, "symlinked config dir");
 });
@@ -254,7 +254,7 @@ test("fail closed: a FIFO identity returns promptly with exit 1 (no hang)", () =
 // 0755 directory holding a valid file with another canary. The wrapper must keep using what it checked.
 test("swap race: agents/ replaced after its check is not followed", () => {
   const h = good();
-  const evil = mkdtempSync(join(tmpdir(), "agentenv-evil-"));
+  const evil = tempdir("agentenv-evil-");
   writeFileSync(join(evil, "bot.json"), file({ FOO: entry(CANARY2) }));
   chmodSync(join(evil, "bot.json"), 0o600);
   const harness = `
@@ -289,7 +289,7 @@ m.main(["drover-env", "bot", "--", "sh", "-c", 'echo "$FOO"'])
 
 test("fail closed: symlinked config dir spelled with a trailing slash, /. or /..", () => {
   const real = good();
-  const parent = mkdtempSync(join(tmpdir(), "agentenv-"));
+  const parent = tempdir("agentenv-");
   const link = join(parent, "link");
   symlinkSync(real.root, link);
   for (const spelling of [link + "/", link + "//", link + "/.", link + "/./", real.root + "/.."]) {

@@ -28,8 +28,40 @@ jobs:
       - name: Test
         run: |
           echo "nproc=$(nproc)"
-          node --test --test-concurrency=4 mods/_lib/*.test.js mods/_test/*.test.js
+          iso="$(mktemp -d)"
+          trap 'rm -rf -- "$iso"' EXIT
+          rc=0
+          TMPDIR="$iso" node --test --test-concurrency=4 mods/_lib/*.test.js mods/_test/*.test.js || rc=$?
+          leaks="$(find "$iso" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)"
+          if [ -n "$leaks" ]; then
+            echo "temp leak guard: entries left in isolated TMPDIR:"
+            printf '%s\n' "$leaks"
+            rc=1
+          fi
+          exit "$rc"
       - name: Public sync script
-        run: scripts/public-sync.test.sh
+        run: |
+          iso="$(mktemp -d)"
+          trap 'rm -rf -- "$iso"' EXIT
+          rc=0
+          TMPDIR="$iso" scripts/public-sync.test.sh || rc=$?
+          leaks="$(find "$iso" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)"
+          if [ -n "$leaks" ]; then
+            echo "temp leak guard: entries left in isolated TMPDIR:"
+            printf '%s\n' "$leaks"
+            rc=1
+          fi
+          exit "$rc"
       - name: Pre-PR gate script
-        run: scripts/pre-pr-gate.test.sh
+        run: |
+          iso="$(mktemp -d)"
+          trap 'rm -rf -- "$iso"' EXIT
+          rc=0
+          TMPDIR="$iso" scripts/pre-pr-gate.test.sh || rc=$?
+          leaks="$(find "$iso" -mindepth 1 -maxdepth 1 -exec basename {} \; | sort)"
+          if [ -n "$leaks" ]; then
+            echo "temp leak guard: entries left in isolated TMPDIR:"
+            printf '%s\n' "$leaks"
+            rc=1
+          fi
+          exit "$rc"

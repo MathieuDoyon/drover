@@ -5,9 +5,9 @@
 //     read, tempCreate, write, fsync, beforeLink, (final expiry check, fresh clock), link, afterLink, afterUnlink, dirFsync
 //   Board files: <dir>/board.<gen>.json, never deleted or overwritten. No sleeps: waits use until() or real promises (conv/10-testing.md).
 import { test, afterEach } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -22,7 +22,7 @@ const NOW = Date.UTC(2026, 5, 1, 12, 0, 0);
 const DAY = 24 * 60 * 60 * 1000;
 const cleanup = [];
 afterEach(() => { for (const p of cleanup.splice(0)) fs.rmSync(p, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "hb-")); cleanup.push(d); return d; };
+const tmp = () => { const d = tempdir("hb-"); cleanup.push(d); return d; };
 
 let seq = 0;
 const nonce = (tag = "n") => `${tag.replace(/[^A-Za-z0-9]/g, "")}-${String(++seq).padStart(8, "0")}`;

@@ -1,10 +1,10 @@
 // T-MWLGPS2QJQL S1: ensureWorktree recreates a gone worktree from the run's branch, in isolated real git fixtures.
 import { test, beforeEach, afterEach } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -17,7 +17,7 @@ const registered = () => git(["worktree", "list", "--porcelain"]).split("\n").fi
 const runOf = (o = {}) => ({ id: "R-OLD", task: "T-1", worktree: { repo, branch: "feat/T-1/card", path: wt }, terminals: [{ address: "t1", role: "leader", cwd: wt }], ...o });
 
 beforeEach(async () => {
-  tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "rw-")));
+  tmp = realTempdir("rw-");
   repo = path.join(tmp, "repo"); wt = path.join(tmp, "wt", "feat-T-1-card");
   await fs.mkdir(repo, { recursive: true });
   git(["init", "-q", "-b", "main"]); git(["commit", "-q", "--allow-empty", "-m", "init"]);

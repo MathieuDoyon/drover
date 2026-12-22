@@ -2,9 +2,9 @@
 // It stands where `hc exec --on <m>` and `hc file write --on <m>` stand: the REAL argv and stdin run on this computer with
 // HOME = a temp dir, cwd = that dir, no shell, no `~` expansion, and a PATH made only of the tools the fixture allows.
 // Nothing waits on a clock: each call does its work at once (the methods are async only because the real runner is, and so an `after` hook may await another actor), and a kill is an error thrown at a chosen call.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, lstatSync, readlinkSync, symlinkSync, chmodSync, realpathSync, existsSync, rmSync, cpSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, lstatSync, readlinkSync, symlinkSync, chmodSync, existsSync, rmSync, cpSync, statSync } from "node:fs";
+import { realTempdir } from "../../tempdirs.js";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname, isAbsolute, resolve } from "node:path";
 
 // The remote layout the plan fixes (all relative to the remote home).
@@ -24,7 +24,7 @@ const which = (name) => {
 // A1 spike found it, unless a test asks otherwise.
 //   hasher: "sha256sum" | "shasum" | "both" | "none"      timeout: whether timeout(1) exists      python: whether python3 exists
 export function makeMachine({ mktemp = "ok", hasher = "both", timeout = false, python = true, nodeOnPath = false, managerNode = "mise", name = "m1", homeName = "home" } = {}) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "mrt-")));
+  const root = realTempdir("mrt-");
   const home = join(root, homeName); // homeName may hold spaces and an apostrophe
   mkdirSync(home, { recursive: true });
   const bin = join(root, "bin");
@@ -132,7 +132,7 @@ export function snapshot(home) {
 export const symlinks = (home) => Object.entries(snapshot(home)).filter(([, v]) => v.startsWith("link ")).map(([k]) => k);
 // A copy of a remote home (links kept as links), to start many kill points from one prepared state.
 export function cloneMachine(machine) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "mrt-")));
+  const root = realTempdir("mrt-");
   cpSync(machine.root, root, { recursive: true, verbatimSymlinks: true });
   const rebase = (p) => p.replace(machine.root, root);
   const home = rebase(machine.home), bin = rebase(machine.bin);
@@ -149,7 +149,7 @@ export function cliProjects(machine) {
 
 // A source tree to install from: a copy of mods/drover-tasks (real files, real bytes) that a test may edit and re-date.
 export function copySource(from) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "msrc-")));
+  const root = realTempdir("msrc-");
   cpSync(from, root, { recursive: true, dereference: true, preserveTimestamps: true, filter: (p) => !p.endsWith(".png") && !p.endsWith(".svg") });
   return root;
 }

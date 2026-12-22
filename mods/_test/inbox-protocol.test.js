@@ -1,11 +1,11 @@
 // Inbox protocol 2: `ifRev` rejects a stale write, `ttlMs` drops an old request, op `protocol` is the probe (T-MWHVWQW21AG).
 // The consumer path runs for real (watchInbox over a temp inbox). No sleeps or tick counts: conditions via until().
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -17,7 +17,7 @@ const KEY = "drover.tasks", SEEN = "drover.inbox-seen";
 
 let home, inbox, host, statCalls, hold, noStat, resultWrites, onRead;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "iproto-home-"));
+  home = tempdir("iproto-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   statCalls = []; hold = null; noStat = false; resultWrites = []; onRead = null;

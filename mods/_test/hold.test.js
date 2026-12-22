@@ -8,17 +8,17 @@
 //   clear({ expectN, reason? }) -> { ok: true, record } | { ok: false, reason: "moved"|"error" }       (doctor: the newest must still be expectN)
 //   clearManual(note)           -> { ok: true, record }     record.reason === "manual", record.note === note; works on a damaged newest too
 import { test, afterEach } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import * as nodefs from "node:fs";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync, statSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const P = () => import("../_lib/publish.js");
 const H = () => import("../_lib/hold.js");
 const roots = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
-const dir = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "hold-"))); roots.push(d); return d; };
+const dir = () => { const d = realTempdir("hold-"); roots.push(d); return d; };
 const names = (d) => readdirSync(d).sort();
 const spyFs = (over = {}) => {
   const log = [];

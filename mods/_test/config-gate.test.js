@@ -3,15 +3,15 @@
 // it and drops anything in flight. Data keys and the drover CLI are never touched. drover-config, drover-tabs, drover-nav and drover-newtask
 // have no switch.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { readdirSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { register } from "node:module";
 
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], exec: async () => ({ code: 0, stdout: "[]", stderr: "" }), readTextFile: async () => null, home: "/h", appHome: "/a" };
-const TMP = mkdtempSync(join(tmpdir(), "gate-")); // the inbox consumers of Board/Tasks/Wakeups mkdir under appHome: keep it out of the real fs
+const TMP = tempdir("gate-"); // the inbox consumers of Board/Tasks/Wakeups mkdir under appHome: keep it out of the real fs
 const C = await import("../_lib/config.js");
 const { SCHEMA } = await import("../_lib/config-schema.js");
 const { default: Tabs } = await import(new URL("../drover-tabs/main.js", import.meta.url).href);

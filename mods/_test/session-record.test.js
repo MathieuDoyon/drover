@@ -1,9 +1,9 @@
 // T-MWLGPRPU53A: launch records each terminal's session id (Claude --session-id; Codex found by a per-terminal marker) and labels it.
 import { test, beforeEach, afterEach, mock } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { until, drain } from "./stubs/until.js";
 
@@ -27,7 +27,7 @@ const { launch, sessionSettle } = await import("../_lib/io.js");
 
 afterEach(async () => { mock.timers.reset?.(); mock.restoreAll(); if (tmp) await fs.rm(tmp, { recursive: true, force: true }); tmp = null; });
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sr-"));
+  tmp = tempdir("sr-");
   await fs.mkdir(path.join(tmp, ".config/drover-herdr/agents"), { recursive: true });
   n = 0; ids = new Map();
   sessionSettle.tries = 6; sessionSettle.ms = 0;

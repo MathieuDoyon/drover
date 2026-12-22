@@ -1,12 +1,11 @@
 // F7 review fix (T-MXTQGX8LG10): the data-dir soul wins in the editor's Open soul and in the share fingerprints, as it does at launch.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { readFile } from "node:fs/promises";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
 
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], closeCalls: [] };
@@ -21,7 +20,7 @@ const findNode = (n, id) => (n.id === id ? n : n.kids.map((k) => findNode(k, id)
 let app, hm, host, dataSouls, modSouls;
 const put = (dir, name, text) => writeFileSync(join(dir, `${name}.md`), text);
 beforeEach(() => {
-  app = mkdtempSync(join(tmpdir(), "soul-app-")); hm = mkdtempSync(join(tmpdir(), "soul-home-"));
+  app = tempdir("soul-app-"); hm = tempdir("soul-home-");
   modSouls = join(app, "mods/drover-agents/souls"); dataSouls = join(hm, ".config/drover-herdr/souls");
   mkdirSync(modSouls, { recursive: true }); mkdirSync(dataSouls, { recursive: true });
   put(modSouls, "_herd", "mod herd"); put(modSouls, "wrangler", "mod wrangler");

@@ -1,17 +1,17 @@
 // drover-lessons: the lessons writer (check|add|edit|rm|confirm|list|stale). Scratch --config dirs only, never ~/.config/drover-herdr.
 import { test, after } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import * as L from "../_lib/lessons.js";
 import { exportHerd } from "../_lib/herd-export.js";
 
 const BIN = new URL("../drover-agents/bin/drover-lessons", import.meta.url).pathname;
 // Every scratch dir (and the driver files) lives under one suite root that is removed when the suite ends.
-const SUITE = realpathSync(mkdtempSync(join(tmpdir(), "lessons-suite-")));
+const SUITE = realTempdir("lessons-suite-");
 const scratch = () => realpathSync(mkdtempSync(join(SUITE, "s-")));
 after(() => {
   const stack = [SUITE];

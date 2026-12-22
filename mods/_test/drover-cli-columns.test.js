@@ -1,9 +1,9 @@
 // T-MWIAJZZVPEL: the drover CLI names columns like the board (ready, in-progress); the stored ids (todo, doing) stay valid input and stay on the wire.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readdirSync, readFileSync, chmodSync, existsSync } from "node:fs";
 import { execFile, execFileSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COLUMNS, columnName } from "../_lib/store.js";
@@ -12,7 +12,7 @@ const CLI = join(dirname(fileURLToPath(import.meta.url)), "../drover-tasks/bin/d
 let home;
 const task = (id, column, title) => ({ id, column, title, priority: "P2", tags: [] });
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "ccol-"));
+  home = tempdir("ccol-");
   mkdirSync(join(home, "data/drover-inbox"), { recursive: true });
   writeFileSync(join(home, "shared.json"), JSON.stringify({ "drover.tasks": COLUMNS.map(([id], i) => task(`T-C${i}`, id, `in ${id}`)) }));
 });
@@ -110,7 +110,7 @@ test("usage lists the canonical names", async () => {
 // DROVER_WRITE_WAIT: milliseconds, a whole number in [0, 5000], polled every 250 ms (ceil). Anything else keeps the 5 s default = 20 polls.
 // A `sleep` shim first on PATH logs its argument and returns at once, so the poll count is observable without waiting and without a clock.
 const sleepCalls = (extraEnv, args) => {
-  const shim = mkdtempSync(join(tmpdir(), "csleep-"));
+  const shim = tempdir("csleep-");
   const log = join(shim, "calls.log");
   writeFileSync(join(shim, "sleep"), `#!/bin/sh\necho "$@" >> '${log}'\n`);
   chmodSync(join(shim, "sleep"), 0o755);

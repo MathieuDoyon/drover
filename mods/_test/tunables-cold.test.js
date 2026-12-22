@@ -1,14 +1,14 @@
 // Card 5 review round 1: a COLD View.init (nothing bound, nothing loaded) must still apply drover.config and the mod.json fallback
 // layer: overlay dialogs (task editor, wakeup dialog), the Tasks-only inbox consumer, and Room settings read for loadContext from Todos.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { register } from "node:module";
 
 register("./hooks.js", import.meta.url);
-const TMP = mkdtempSync(join(tmpdir(), "cold-"));
+const TMP = tempdir("cold-");
 globalThis.__host = { props: {}, state: {}, notified: [], exec: async () => ({ code: 0, stdout: "[]", stderr: "" }), readTextFile: async () => null, home: "/h", appHome: TMP };
 const C = await import("../_lib/config.js");
 const W = await import("../_lib/wake.js");

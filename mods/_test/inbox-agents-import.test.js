@@ -1,11 +1,11 @@
 // Inbox protocol 4 (T-MWJHXZ6Q72Q): agents-import (dry run + plan token + --confirm) and agents-export. The consumer is the only place that
 // validates and applies (herd-export.js); the CLI is a transport. The consumer path runs for real; waits use until(), never a sleep.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -29,7 +29,7 @@ const CANARY = "canary-env-value-7f3a9c";
 
 let home, inbox, host, sets, envFiles, envFail, envReads;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "iagents-home-"));
+  home = tempdir("iagents-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   const souls = join(home, "h/.config/drover-herdr/souls");

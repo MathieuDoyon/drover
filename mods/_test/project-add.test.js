@@ -1,10 +1,10 @@
 // Inbox op project-add: a headless Drover gets a project through the inbox (T-MWHVWQAOV5B). Real git on temp repos; no timing waits.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { execFile, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -15,7 +15,7 @@ const PKEY = "drover.projects";
 let home, inbox, host, gitCalls, hold;
 const git = (cwd, ...a) => spawnSync("git", a, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
 const mkRepo = ({ commit = true, branch = "master" } = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), "padd-repo-"));
+  const dir = tempdir("padd-repo-");
   git(dir, "init", "-q", "-b", branch);
   if (commit) git(dir, "commit", "-q", "--allow-empty", "-m", "c");
   return dir;
@@ -23,7 +23,7 @@ const mkRepo = ({ commit = true, branch = "master" } = {}) => {
 const snapshot = (dir) => JSON.stringify({ head: git(dir, "rev-parse", "--git-dir").stdout, refs: git(dir, "for-each-ref").stdout, st: git(dir, "status", "--porcelain").stdout, sym: git(dir, "symbolic-ref", "HEAD").stdout, tree: readdirSync(dir) });
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "padd-home-"));
+  home = tempdir("padd-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   gitCalls = [];
@@ -93,7 +93,7 @@ test("c. the branch check is Git's own, an argv call (check-ref-format --branch)
 });
 
 test("d. the repo must be a git repository on this machine: a missing path or a plain folder is an error", async () => {
-  const plain = mkdtempSync(join(tmpdir(), "padd-plain-"));
+  const plain = tempdir("padd-plain-");
   assert.match(await send({ name: "p", repo: plain }), /^error: .*not a git repository/i);
   assert.match(await send({ name: "p", repo: join(plain, "nope") }), /^error: /);
   assert.deepEqual(projects(), []);

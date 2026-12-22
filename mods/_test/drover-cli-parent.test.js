@@ -1,9 +1,9 @@
 // T-MWO3AW7QXPA: `drover task <id>` prints the parent card.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,7 @@ const CLI = join(dirname(fileURLToPath(import.meta.url)), "../drover-tasks/bin/d
 let home;
 const task = (id, title, extra = {}) => ({ id, column: "todo", title, priority: "P2", tags: [], ...extra });
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "cpar-"));
+  home = tempdir("cpar-");
   mkdirSync(join(home, "data/drover-inbox"), { recursive: true });
   writeFileSync(join(home, "shared.json"), JSON.stringify({ "drover.tasks": [
     task("T-P1", "The parent card"), task("T-ARCH", "Old parent", { archived: true }),

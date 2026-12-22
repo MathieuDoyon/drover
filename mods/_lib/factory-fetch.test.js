@@ -1,8 +1,8 @@
 import { test } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { createFactoryFetch, gitEnv, classifyFailure, blockedAddress, helperChain, LIMITS } from "./factory-fetch.js";
@@ -18,7 +18,7 @@ import { until } from "../_test/stubs/until.js";
 const SECRET = "gh" + "p_" + "ZZ9yX8wV7uT6sR5qP4oN3mL2kJ1iH0gF9eDc";
 const SENTINEL_NAME = "SENTINEL-RAN";
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ffetch-"));
+const tmp = () => tempdir("ffetch-");
 const git = (cwd, args, env = {}) => execFileSync("git", args, { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...env } });
 
 // The real exec: argv array, no shell, a hard timeout and a stdout cap, like the host's exec.

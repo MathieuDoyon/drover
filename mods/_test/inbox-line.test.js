@@ -1,9 +1,9 @@
 // Run line (T-MWO2HFSB34T): the inbox op `line`. Real consumer drain over a temp inbox, stubbed host (as inbox-expired-add.test.js). No sleeps: until().
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -14,7 +14,7 @@ const FAKE = String.fromCharCode(103, 104, 112, 95) + "a1B2".repeat(6); // built
 
 let home, inbox, host;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "iline-home-"));
+  home = tempdir("iline-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   host = globalThis.__host = { appHome: home, props: {}, notified: [], state: {}, agents: [], terminals: [], watchFolder: () => new Promise(() => {}) };

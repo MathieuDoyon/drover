@@ -4,10 +4,10 @@
 // note, move and archive through the real exec writer, and there is no way back to the inbox (the old store is untouched).
 // The laptop side is the real io.js on a stubbed host whose `hc` runs the argv on the fake machine. No sleeps: until() only.
 import { test } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { RT, until, M, o, machine, source, dateAll, T_NEW, cleanup } from "./machines-install-fixture.js";
@@ -127,7 +127,7 @@ test("scratch-machine rehearsal: install, doctor, migrate-in, read over exec, ad
 });
 
 test("the write script, run by a real sh with a stub hc: the JSON arrives on stdin and is in no argv", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "stubhc-")));
+  const dir = realTempdir("stubhc-");
   cleanup.push(dir);
   writeFileSync(join(dir, "hc"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${dir}/argv"\ncat > "${dir}/stdin"\n`);
   chmodSync(join(dir, "hc"), 0o755);

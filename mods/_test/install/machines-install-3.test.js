@@ -1,10 +1,10 @@
 // Part 3 of 3 of the `drover machines install` tests (split from machines-install.test.js by measured weight; the shared fixture is machines-install-fixture.js).
 import { test } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, symlinkSync, realpathSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { RT, GENERIC_LEAKS, wholeWord, runtimePrivateWords, SHARE, GEN, CURRENT, REPO, TASKS, FINDER, CLI, M, T_NEW, T_LATER, cleanup, machine, clone, source, dateAll, edit, o, holdDir, holdFiles, noWrites, noTilde, manifestOf, curId, fresh, finder, line, forEachPoint, killSet, newest, DEAD } from "./machines-install-fixture.js";
 
 test("finder: platform fixtures. No hasher at all, no timeout(1): exit 0 and no hasher line; shasum only: hasher=shasum; sha256sum only: hasher=sha256sum", () => {
@@ -118,7 +118,7 @@ test("every test argv runs on the remote: once in the install's verify step (bef
 });
 
 test("the `machines` verb reaches bin/drover-machines.mjs through a symlink, from an unrelated cwd", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "mlink-")));
+  const dir = realTempdir("mlink-");
   cleanup.push(dir);
   mkdirSync(join(dir, "elsewhere"));
   symlinkSync(CLI, join(dir, "drover"));

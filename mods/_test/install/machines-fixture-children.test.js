@@ -1,9 +1,9 @@
 // A machines test that throws after spawning must not leave its child running (T-MWQVKL1QR6L): the fixture tracks spawned children and reaps their process groups in afterEach.
 import { test } from "node:test";
+import { realTempdir } from "../tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, realpathSync } from "node:fs";
+import { readFileSync, existsSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { until, spawnTracked, reapChildren } from "./machines-install-fixture.js";
@@ -12,7 +12,7 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 // A killed descendant stays visible to kill(pid,0) as a zombie until init reaps it, and reapChildren only awaits the direct child's close: wait for the OS instead of checking once.
 // kill(-pgid,0) cannot replace this: a zombie-only group answers EPERM on macOS, and the fixture does not know the descendants.
 const gone = (pid, probe = alive, cap) => until(() => !probe(pid), `pid ${pid} is gone`, cap);
-const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), "mfc-")));
+const tmp = () => realTempdir("mfc-");
 const PROBE = join(dirname(fileURLToPath(import.meta.url)), "stubs/children-probe.js");
 const WATCHDOG_MS = 60000; // a bound, not a budget: if it fires the probe is killed and the test fails
 

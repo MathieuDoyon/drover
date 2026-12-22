@@ -1,9 +1,9 @@
 // Card 6: board defaults. visible_columns hides columns ON SCREEN ONLY (never in the data or the drover CLI); default_sort seeds each column.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { register } from "node:module";
 import { add, shiftVisible, COLUMNS } from "../_lib/store.js";
@@ -61,7 +61,7 @@ test("a hidden column leaves the board and the list view, but its cards stay in 
 });
 
 test("the drover CLI still lists the cards of a hidden column and keeps 6 columns", () => {
-  const home = mkdtempSync(join(tmpdir(), "drover-hidden-"));
+  const home = tempdir("drover-hidden-");
   writeFileSync(join(home, "shared.json"), JSON.stringify({ "drover.tasks": seed(), [CFG_KEY]: { "drover-board": { visible_columns: ["doing"] } } }));
   const run = (...a) => spawnSync(new URL("../drover-tasks/bin/drover", import.meta.url).pathname, a, { env: { ...process.env, HERDR_APP_HOME: home }, encoding: "utf8" });
   const all = run("tasks").stdout;

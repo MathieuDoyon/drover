@@ -1,9 +1,9 @@
 // F6 review round 1 (T-MXTQGZLC3XI): the soul writer is all-or-nothing, and a soul an import adds is the one a launch reads.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -15,7 +15,7 @@ const HE = await import("../_lib/herd-export.js");
 let app, hm, dataSouls, modSouls, host, failAt, rmFail, rmCalls;
 const put = (dir, name, text) => fs.writeFileSync(path.join(dir, `${name}.md`), text);
 beforeEach(() => {
-  app = fs.mkdtempSync(path.join(os.tmpdir(), "fs-app-")); hm = fs.mkdtempSync(path.join(os.tmpdir(), "fs-home-"));
+  app = tempdir("fs-app-"); hm = tempdir("fs-home-");
   modSouls = path.join(app, "mods/drover-agents/souls"); dataSouls = path.join(hm, ".config/drover-herdr/souls");
   fs.mkdirSync(modSouls, { recursive: true });
   put(modSouls, "_herd", "mod herd"); put(modSouls, "wrangler", "mod wrangler");

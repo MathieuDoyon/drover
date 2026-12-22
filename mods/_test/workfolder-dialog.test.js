@@ -1,9 +1,9 @@
 // The Config dialog: General group with an enum picker for the work folder, and the never-automatic move offer.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -21,7 +21,7 @@ const stored = () => globalThis.__host.state[KEY];
 
 // mode: stored work_folder; repoFiles: files to create in <repo>/.drover. Returns the view and the helper calls.
 async function open({ mode, repoFiles = [] } = {}) {
-  const repo = await fs.mkdtemp(path.join(os.tmpdir(), "wfd-"));
+  const repo = tempdir("wfd-");
   if (repoFiles.length) await fs.mkdir(path.join(repo, ".drover"));
   for (const f of repoFiles) await fs.writeFile(path.join(repo, ".drover", f), "x");
   const helper = [];

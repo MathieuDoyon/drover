@@ -1,14 +1,14 @@
 // discoverPrivateWords(): the private words plus whether the lookup was complete. No private word is spelled here: names are made up at run time.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { discoverPrivateWords, runtimePrivateWords, privateWords } from "./private-words.js";
 
 const rnd = (n) => Array.from({ length: n }, () => "abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 26)]).join("");
 const stubDir = (body) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pw-"));
+  const dir = tempdir("pw-");
   if (body !== null) { fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh\n${body}\n`); fs.chmodSync(path.join(dir, "hc"), 0o755); }
   return dir;
 };

@@ -1,10 +1,9 @@
 // T-MWLGPS2QJQL S1: resumeTerminal (open, readiness barrier, fallback, kill-confirm), the durable attempt record, the claim token and the scoped session patch.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
 const SID = "11111111-2222-4333-8444-555555555555";
@@ -21,7 +20,7 @@ let host, tmp, sim, io, R, S;
 //   status(read): "idle" | "working" | "blocked" | "running" (alive, no agent yet) | "gone";  delivered(read): the task reached the agent;  killFails: stays alive after terminal.kill.
 const OK = { status: () => "idle", delivered: () => true };
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "rt-"));
+  tmp = tempdir("rt-");
   io = await import("../_lib/io.js"); R = await import("../_lib/runs.js"); S = await import("../_lib/store.js");
   io.resumeSettle.tries = 6; io.resumeSettle.ms = 0; io.killSettle.tries = 3; io.killSettle.ms = 0;
   sim = { plan: [], terms: new Map(), n: 100, hc: [], calls: [], snap: 0, empty: new Set(), onGet: null };

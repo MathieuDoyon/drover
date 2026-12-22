@@ -1,7 +1,7 @@
 // Shared fixture for the asks-hook install tests (T-MWPK6KYSFZV). Everything lives in one scratch tree; the module runs with DROVER_TEST=1 so its seam
 // refuses any path outside that tree and the real ~/.claude and ~/.codex defaults. Never the real home.
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync, chmodSync, readdirSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, chmodSync, readdirSync, statSync } from "node:fs";
+import { realTempdir } from "./tempdirs.js";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
@@ -12,7 +12,7 @@ export const lib = await import(pathToFileURL(MOD).href);
 export const made = [];
 export const cleanup = () => { for (const d of made) { try { chmodSync(d, 0o700); } catch {} rmSync(d, { recursive: true, force: true }); } };
 export const sha = (b) => createHash("sha256").update(b).digest("hex");
-export const tmp = (p) => { const d = realpathSync(mkdtempSync(join(tmpdir(), p))); made.push(d); return d; };
+export const tmp = (p) => { const d = realTempdir(p); made.push(d); return d; };
 
 // a scratch world: home (with .claude/.codex dirs), app home with a launcher, a fake node
 export function world({ launcher = true, claudeDir = true, codexDir = true } = {}) {

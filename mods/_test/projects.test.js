@@ -1,19 +1,18 @@
 // The project editor dialog (drover-projects ProjectEditor) against a fake host: Save validates repos, adds or edits, one close only.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], closeCalls: [] };
 const { ProjectEditor } = await import("../drover-projects/main.js");
 
-const repo = mkdtempSync(join(tmpdir(), "proj-repo-"));
+const repo = tempdir("proj-repo-");
 execFileSync("git", ["init", "-q", repo]);
-const plain = mkdtempSync(join(tmpdir(), "proj-plain-"));
+const plain = tempdir("proj-plain-");
 
 let host;
 const cx = { timer: { after() {} }, notify() {} };

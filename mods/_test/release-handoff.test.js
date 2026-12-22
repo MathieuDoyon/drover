@@ -1,11 +1,11 @@
 // S7 release hand-off (T-MXI215X72NJ): the inbox op `release-handoff` through the REAL create, start and inbox paths.
 // A simulated Herdr and a fake squad stand in; the merge proof is made up. Nothing here merges or promotes real software.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { makeSim } from "./stubs/resume-sim.js";
 import { until } from "./stubs/until.js";
@@ -25,7 +25,7 @@ const GOOD_VIEW = { state: "MERGED", mergeCommit: { oid: SHA }, mergedAt: "2026-
 const sample = (pct) => JSON.stringify({ v: 1, os: "linux", cores: 4, load: { one: 1, five: 1, fifteen: 1 }, loadPerCore: 0.25, mem: { totalMb: 100, usedMb: pct, pct }, disks: { home: { totalMb: 1, freeMb: 1, pct: 5 }, tmp: { totalMb: 1, freeMb: 1, pct: 5 } } });
 const setMem = (pct) => { py.answer = () => ({ code: 0, stdout: sample(pct), stderr: "" }); };
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "rh-"));
+  tmp = tempdir("rh-");
   io = await import("../_lib/io.js"); C = await import("../_lib/config.js");
   C.resetCache(); C.setSettings("drover-runs", {}); io.resetLocalHealth();
   inbox = path.join(tmp, "data/drover-inbox");

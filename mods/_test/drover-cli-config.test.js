@@ -1,10 +1,10 @@
 // The real `drover config` script against the real consumer (#70). The CLI is a transport: the consumer validates and applies.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,7 +19,7 @@ let home, inbox, host, responder;
 const roots = []; // registered on creation, removed after each test (the timer is cleared first)
 beforeEach(() => {
   C.resetCache();
-  home = mkdtempSync(join(tmpdir(), "iccli-home-"));
+  home = tempdir("iccli-home-");
   roots.push(home);
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });

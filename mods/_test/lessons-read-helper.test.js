@@ -1,14 +1,14 @@
 // drover-lessons-read: a read-only, bounded, symlink-safe reader for the lesson files. Temp dirs only.
 import { test } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, symlinkSync, readdirSync, renameSync, rmSync, statSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, existsSync, symlinkSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "./stubs/until.js";
 
 const BIN = new URL("../drover-agents/bin/drover-lessons-read", import.meta.url).pathname;
-const root = () => realpathSync(mkdtempSync(join(tmpdir(), "lessons-read-")));
+const root = () => realTempdir("lessons-read-");
 const put = (p, text = "x") => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, text); };
 const run = (...args) => { const p = spawnSync(BIN, args, { encoding: "utf8", env: { PATH: process.env.PATH } }); return { code: p.status, out: p.stdout, err: p.stderr, json: p.status === 0 ? JSON.parse(p.stdout) : null }; };
 const tree = (dir) => readdirSync(dir, { recursive: true }).sort().join("|");

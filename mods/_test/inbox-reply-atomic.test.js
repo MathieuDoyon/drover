@@ -1,11 +1,11 @@
 // T-MWMKWXEHKUC: a reply is never visible empty or half-written. Consumer: hidden temp + mv -f (fallback: plain write). CLI: an empty result is not ready.
 // No sleeps or tick counts: the empty window is held open by a gate (conv/10-testing.md).
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, appendFileSync, chmodSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +15,7 @@ const IO = await import("../_lib/io.js");
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "../drover-tasks/bin/drover");
 
 let home, inbox;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), "irepl-")); inbox = join(home, "data/drover-inbox"); mkdirSync(inbox, { recursive: true }); });
+beforeEach(() => { home = tempdir("irepl-"); inbox = join(home, "data/drover-inbox"); mkdirSync(inbox, { recursive: true }); });
 
 // ---- CLI side: a bin dir whose `sleep` logs each poll, so the test knows the CLI looked at the empty file.
 const stubBin = () => {

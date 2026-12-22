@@ -1,9 +1,9 @@
 // Edit dialog S6: autosave (debounced field patches + flush), no footer, Archive in the header, Multica-style note composer.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -21,7 +21,7 @@ const seedTask = (extra = {}) => ({ id: "T-E", title: "t", desc: "d", priority: 
 
 beforeEach(() => {
   work.clear(); errors = []; timers = []; writes = 0;
-  const appHome = mkdtempSync(join(tmpdir(), "autosave-test-"));
+  const appHome = tempdir("autosave-test-");
   mkdirSync(`${appHome}/drover-tasks/images`, { recursive: true });
   host = globalThis.__host = {
     appHome, props: { overlay: "ov1", edit: "T-E", column: "todo" }, notified: [], closeCalls: [], state: {},

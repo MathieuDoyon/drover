@@ -5,9 +5,9 @@
 // Exit codes: 0 ok, 1 refused ({ok:false, code, error}), 2 usage, 69 E_NODE_NOT_FOUND (stderr). The board dir is $DROVER_BOARD_DIR.
 // Everything here runs on this machine in temp dirs: no hc --on, no ssh, no real home.
 import { test, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -17,7 +17,7 @@ const LAUNCHER = path.join(REPO, "mods/drover-tasks/bin/drover-headless");
 const NOW = () => Date.now();
 const cleanup = [];
 afterEach(() => { for (const p of cleanup.splice(0)) fs.rmSync(p, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "hcli-")); cleanup.push(d); return d; };
+const tmp = () => { const d = tempdir("hcli-"); cleanup.push(d); return d; };
 
 let seq = 0;
 const payload = (fields = {}) => ({ nonce: `cli-${String(++seq).padStart(8, "0")}`, issuedAt: NOW(), ttlMs: 60000, ...fields });

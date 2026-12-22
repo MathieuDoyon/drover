@@ -1,9 +1,9 @@
 // T-MWLGPS2QJQL S2: resumeSquad (whole squad), rollback, duplicates, cancel, recovery after a crash, the reaper, the inbox op.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { until, drain } from "./stubs/until.js";
 import { makeSim, OK, SID } from "./stubs/resume-sim.js";
@@ -30,7 +30,7 @@ const CARD = (o = {}) => ({ id: "T-1", title: "Card", desc: "Do it", column: "re
 
 let host, sim, tmp, io, S, R;
 beforeEach(async () => {
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "rs-"));
+  tmp = tempdir("rs-");
   io = await import("../_lib/io.js"); S = await import("../_lib/store.js"); R = await import("../_lib/runs.js");
   io.resumeSettle.tries = 6; io.resumeSettle.ms = 0; io.killSettle.tries = 3; io.killSettle.ms = 0; io.parkSettle.ms = 0; io.sessionSettle.tries = 3; io.sessionSettle.ms = 0;
   host = globalThis.__host = { appHome: "/app", home: tmp, props: {}, notified: [], agents: [], panes: [], spaces: [],

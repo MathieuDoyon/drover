@@ -1,10 +1,10 @@
 // C3: launch wires the drover-env wrapper when an agent has an env file; no file = argv unchanged;
 // a wrapper problem never falls back to the plain agent; run records hold no value.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -16,7 +16,7 @@ const FAKE = "fake-canary-value-123";
 let host, calls, tmp;
 beforeEach(async () => {
   calls = [];
-  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "c3-"));
+  tmp = tempdir("c3-");
   await fs.mkdir(path.join(tmp, ".config/drover-herdr/agents"), { recursive: true });
   // Real shapes: the mod fs cannot touch ~/.config (a denied call rejects with a code-less Error); readTextFile reads it (null when absent).
   host = globalThis.__host = { appHome: "/app", home: tmp, props: {}, notified: [], terminals: [], state: { "drover.agents": CFG },

@@ -1,16 +1,16 @@
 // `drover release-handoff`: arguments are checked before anything is queued, the protocol is probed first (6 needed), then one op is sent.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, unlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, unlinkSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "../drover-tasks/bin/drover");
 const SHA = "a".repeat(40);
 let home, inbox, timer, seen;
-beforeEach(() => { home = mkdtempSync(join(tmpdir(), "crh-")); inbox = join(home, "data/drover-inbox"); mkdirSync(inbox, { recursive: true }); writeFileSync(join(home, "shared.json"), "{}"); seen = []; });
+beforeEach(() => { home = tempdir("crh-"); inbox = join(home, "data/drover-inbox"); mkdirSync(inbox, { recursive: true }); writeFileSync(join(home, "shared.json"), "{}"); seen = []; });
 afterEach(() => { clearInterval(timer); rmSync(home, { recursive: true, force: true }); });
 const cli = (args) => new Promise((resolve) => execFile("bash", [CLI, ...args], { encoding: "utf8", env: { ...process.env, HERDR_APP_HOME: home, DROVER_CONFIG_WAIT: "3", DROVER_WRITE_WAIT: "0" } }, (e, stdout, stderr) => resolve({ code: e ? e.code : 0, stdout, stderr })));
 // A fake consumer: answers the probe with `protocol`, and the release op with `reply`. Records every op it saw.

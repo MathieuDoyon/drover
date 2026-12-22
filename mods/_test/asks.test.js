@@ -1,9 +1,9 @@
 // T-MWO3FDT7NKL (B4b): the asks state machine and the read-only scan helper. Pure state tests use plain Maps; the helper runs on a real temp dir.
 import { test, after } from "node:test";
+import { realTempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, chmodSync, realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, symlinkSync, linkSync, chmodSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseAskFile, cleanAsk, createAsksState, askReason, asksFresh, ASK_TTL_MS as TTL, ASK_TOOLS, terminalIdOk } from "../_lib/asks.js";
@@ -13,7 +13,7 @@ const BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "drover-tasks", 
 const lib = await import(pathToFileURL(join(BIN, "asks-lib.mjs")).href);
 const made = [];
 after(() => { for (const d of made) { try { chmodSync(d, 0o700); } catch {} rmSync(d, { recursive: true, force: true }); } });
-const tmp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), "asks-read-"))); made.push(d); return d; };
+const tmp = () => { const d = realTempdir("asks-read-"); made.push(d); return d; };
 // The helper trusts <home>/data and <home>/data/drover-asks (our uid, no link), like the producer. A bare mkdtemp dir sits in the shared temp root
 // (root-owned /tmp on Linux CI), which is correctly UNKNOWN; tests that run a scan use the real layout.
 const askdir = () => { const d = join(tmp(), "data", "drover-asks"); mkdirSync(d, { recursive: true }); return d; };

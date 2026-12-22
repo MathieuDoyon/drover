@@ -1,11 +1,11 @@
 // Inbox protocol 3 (T-MWIA1D6HO84): edit carries priority, tags, assignee, parent and project in ONE update; add carries assignee.
 // Strict, no coercion: a bad value changes nothing (no field, no rev bump). Omitted is not clear. The consumer path runs for real.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -17,7 +17,7 @@ const KEY = "drover.tasks", SEEN = "drover.inbox-seen";
 
 let home, inbox, host, statCalls, hold, noStat, resultWrites, onRead;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "iproto3-home-"));
+  home = tempdir("iproto3-home-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   statCalls = []; hold = null; noStat = false; resultWrites = []; onRead = null;

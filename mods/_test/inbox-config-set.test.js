@@ -1,10 +1,10 @@
 // Inbox protocol 5 (#70): `config-set` / `config-get` change ONE setting, drover-runs.max_parallel, on an agent's request.
 // The consumer is the only place that validates (config.js); the exact allowlist lives there, not in the CLI. The consumer path runs for real.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
@@ -21,7 +21,7 @@ const roots = []; // every fixture root is registered the moment it is made and 
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 beforeEach(() => {
   C.resetCache();
-  home = mkdtempSync(join(tmpdir(), "icfg-home-"));
+  home = tempdir("icfg-home-");
   roots.push(home);
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });

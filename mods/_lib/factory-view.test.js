@@ -1,7 +1,7 @@
 import { test } from "node:test";
+import { tempdir } from "../_test/tempdirs.js";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { factoryTree } from "./factory-export.js";
@@ -17,7 +17,7 @@ const C2 = "b".repeat(40);
 const URL1 = "https://github.com/acme/factory/tree/main/factory";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-view-"));
+const tmp = tempdir("factory-view-");
 const SENTINEL = path.join(tmp, "sentinel-ran");
 const LONG = `claude --model claude-sonnet-5-5 --append-system-prompt "${"x".repeat(3500)}"`;
 

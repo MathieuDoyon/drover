@@ -1,10 +1,10 @@
 // The real `drover agents export|import` script against the real consumer (T-MWJHXZ6Q72Q). The CLI is a transport: no validation in the shell.
 import { test, beforeEach, afterEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, unlinkSync, statSync, symlinkSync, chmodSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, unlinkSync, statSync, symlinkSync, chmodSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,8 +20,8 @@ const fileText = JSON.stringify({ format: HE.FORMAT, version: 1, exported: "2026
 
 let home, inbox, host, work, responder;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "icli-home-"));
-  work = mkdtempSync(join(tmpdir(), "icli-work-"));
+  home = tempdir("icli-home-");
+  work = tempdir("icli-work-");
   inbox = join(home, "data/drover-inbox");
   mkdirSync(inbox, { recursive: true });
   const souls = join(home, "h/.config/drover-herdr/souls");
@@ -206,7 +206,7 @@ test("a node that cannot load the core (exit 3) falls back to an open mod; any o
 
 test("headless export through a symlink installed elsewhere (the box1 ~/.local/bin/drover layout)", async () => {
   withShared();
-  const bin = mkdtempSync(join(tmpdir(), "icli-bin-"));
+  const bin = tempdir("icli-bin-");
   const link = join(bin, "drover");
   symlinkSync(CLI, link);
   const chain = join(bin, "drover2"); // a link to a link, relative target
@@ -220,7 +220,7 @@ test("headless export through a symlink installed elsewhere (the box1 ~/.local/b
 });
 
 test("headless export: the user's real home (HOME, not --home) becomes ~, and the local-path warnings are printed", async () => {
-  const H = mkdtempSync(join(tmpdir(), "icli-realhome-"));
+  const H = tempdir("icli-realhome-");
   const cfg = base();
   cfg.agents[0].command = `${SONNET} --add-dir ${H}/notes`;
   cfg.agents[0].instructions = `read ${H}/docs/a.md`;

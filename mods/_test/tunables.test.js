@@ -1,9 +1,9 @@
 // Drover Config card 5: tunables (Room, Runs, Wakeups, Todos) read through cfg(). Each default equals the old constant,
 // invalid values fall back, ended runs are pruned (never an unended one), and the CLI wake op follows the configured minimum.
 import { test, beforeEach } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "node:module";
@@ -103,7 +103,7 @@ test("addWake and reschedule: expiry follows expiry_hours", () => {
 });
 
 test("the CLI wake op (inbox) enforces the configured minimum, the same value as the dialog", async () => {
-  const tmp = mkdtempSync(join(tmpdir(), "tun-"));
+  const tmp = tempdir("tun-");
   Object.assign(globalThis.__host, { appHome: tmp, watchFolder: () => new Promise(() => {}), agents: [], terminals: [] });
   mkdirSync(join(tmp, "data/drover-inbox"), { recursive: true });
   const IO = await import("../_lib/io.js");

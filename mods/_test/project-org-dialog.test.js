@@ -1,11 +1,9 @@
 // The project dialog's Org field and Open lessons button (#57 L5): saved, cleared, validated; the button opens the org lessons.md and creates nothing.
 import { test } from "node:test";
+import { tempdir } from "./tempdirs.js";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 register("./hooks.js", import.meta.url);
 globalThis.__host = { props: {}, state: {}, notified: [], closeCalls: [] };
@@ -14,7 +12,7 @@ const { NODE } = await import(new URL("./stubs/el.js", import.meta.url).href);
 const { until, drain } = await import(new URL("./stubs/until.js", import.meta.url).href);
 const findNode = (n, id) => (n.id === id ? n : n.kids.map((k) => findNode(k, id)).find(Boolean));
 
-const repo = mkdtempSync(join(tmpdir(), "org-repo-"));
+const repo = tempdir("org-repo-");
 execFileSync("git", ["init", "-q", repo]);
 const HOME = "/home/u";
 const PROJECT_LESSONS = (id) => `${HOME}/.config/drover-herdr/projects/${id}/lessons.md`;
