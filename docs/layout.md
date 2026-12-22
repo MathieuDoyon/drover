@@ -1,6 +1,6 @@
 # The drover layout
 
-![The drover layout](assets/screens/todos.png)
+![The drover layout agent workspace](assets/screens/agents.png)
 
 `mods/_layouts/drover.json` is a Herdr layout: your usual window plus a Drover tab bar and a right column.
 

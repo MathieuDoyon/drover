@@ -4,11 +4,9 @@
 
 > **drover** (n.) — a person whose job is to move herds of cattle or sheep over long distances to new pasture.
 
-https://github.com/user-attachments/assets/03bab5ca-70f4-4c66-be9d-62cd9325c43b
+![Drover UI v2 demo: Board, agent workspace, squads and artifacts](docs/assets/drover-demo.gif)
 
-*Drover in 100 seconds: create a task, hand it to a squad, review the result.* [Player not showing? Watch the preview.](https://github.com/user-attachments/assets/03bab5ca-70f4-4c66-be9d-62cd9325c43b)
-
-[![Drover demo preview: creating a task on the Board](docs/assets/drover-demo.gif)](https://github.com/user-attachments/assets/03bab5ca-70f4-4c66-be9d-62cd9325c43b)
+*Drover UI v2 in ten seconds: the Board, an agent workspace with Room and Tasks, the factory-backed Squads screen, and agent artifacts.*
 
 Drover turns [Herdr](https://herdr.dev) into a place where you drive work, not just run terminals. Your **tasks are the herd**; **squads of agents** (Claude Code, Codex) are the drives; the **pasture** is merged, verified work. The name says what it does: it keeps the herd together, keeps it moving, and loses nothing on the way. It is a set of Herdr mods plus `hc`-based orchestration.
 
@@ -22,28 +20,9 @@ Drover turns [Herdr](https://herdr.dev) into a place where you drive work, not j
 
 ## The layout
 
-![The drover layout: tab bar, work area, and the Room and Tasks column](docs/assets/screens/todos.png)
+![The Drover agent workspace: T3 tabs, agent sidebar, and the Room and Tasks dock](docs/assets/screens/agents.png)
 
-The `drover` layout adds a left nav (`drover-nav`), a tab bar (`drover-tabs`) and a right column with the **Room** above **Tasks**. See [the layout](docs/layout.md).
-
-## See it work
-
-A real Drover orchestrating a real Cattle Drive (Trail Boss, Wrangler, Inspector) on a throwaway demo repository. The agents are real; the project and tasks are demo data.
-
-![The Drover agent reporting on a finished drive, with the Room and Tasks column on the right](docs/assets/screens/orchestrator.png)
-The Drover coordinator reports that the drive reached READY_FOR_PR; the Room shows the run and its squad, Tasks lists what needs you.
-
-![The Room panel showing the squad of a run: Trail Boss, Wrangler and Inspector](docs/assets/screens/squad.png)
-Inside a run, the Room shows its card, wakeups, PRs and the squad with each member's status.
-
-![An agent's terminal opened as an overlay from the agent list](docs/assets/screens/agent-overlay.png)
-Click an agent in `Agents N` to peek at its terminal in an overlay without leaving your tab.
-
-![The Runs screen listing the run and its members](docs/assets/screens/runs.png)
-Runs lists every run with its members' live status.
-
-![The Board with a card in Review](docs/assets/screens/board-review.png)
-The Board after the drive: the card moved to Review.
+The `drover` layout adds a left nav (`drover-nav`), T3-style project tabs and a right column with the **Room** above **Tasks**. The agent sidebar keeps live work visible without a separate Needs-you strip. See [the layout](docs/layout.md).
 
 ## The mods
 
@@ -93,6 +72,14 @@ The starter factory contains these agents:
 | Scout | Turns a task that is not ready into ready tasks |
 
 Squads: **Cattle Drive** (Trail Boss + Wrangler + Inspector, a feature that ends in a PR), **Stray Roundup** (Wrangler + Inspector, a small fix), **Scouting Party** (Scout + Inspector, ideas into ready tasks), plus Scoping and Dev + Reviewer. More in [Agents and the herd](docs/agents.md).
+
+![The Squads screen comparing the imported herd with the remote factory](docs/assets/screens/squads.png)
+
+## Work artifacts
+
+Agents write plans, scouting notes, reviews and lane logs to the work folder. The Artifacts screen groups those Markdown files by project and keeps them read-only in the app.
+
+![The Artifacts screen with a folder tree, filter popover and Markdown reader](docs/assets/screens/artifacts.png)
 
 ## Install
 
