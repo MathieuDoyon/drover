@@ -37,7 +37,7 @@ const setup = (state = {}) => {
 };
 const mount = async () => {
   const timers = [];
-  const cx = { notify() {}, spawn: (fn) => fn(cx), timer: { every: (...a) => timers.push(a), after() {} }, write_to_clipboard: (t) => { cx.clip = t; }, focus_handle: () => ({}) };
+  const cx = { notify() {}, stop_propagation() {}, spawn: (fn) => fn(cx), timer: { every: (...a) => timers.push(a), after() {} }, write_to_clipboard: (t) => { cx.clip = t; }, focus_handle: () => ({ focus: () => { cx.focuses = (cx.focuses ?? 0) + 1; } }) };
   const view = new Artifacts(); view.init({}, cx);
   await until(() => execs.some((e) => e[1] === "scan"), "scan started");
   await until(() => view.index, "scan done");
@@ -47,6 +47,19 @@ const render = (view, cx) => {
   globalThis.__rec = { ids: [], texts: [], md: [], inputs: [], svgs: [] };
   const root = view.render(cx);
   const r = { ...globalThis.__rec, root }; globalThis.__rec = null; return r;
+};
+const find = (n, id) => {
+  if (!n) return null;
+  if (n.id === id) return n;
+  for (const k of n.kids ?? []) { const hit = find(k, id); if (hit) return hit; }
+  return null;
+};
+const popover = (r, name) => find(r.root[NODE], `pop-${name}`);
+const openPopover = (view, cx, name) => {
+  const pop = popover(render(view, cx), name);
+  assert.ok(pop, `pop-${name} exists`);
+  pop.args.on_open_change[0](true, cx);
+  return render(view, cx);
 };
 beforeEach(() => setup());
 
@@ -168,6 +181,202 @@ test("the filter narrows and highlights; the selected file stays pinned with 'Hi
   assert.ok(r.texts.includes("Hidden by the filter"));
   assert.ok(r.texts.includes("selected · ui-v2/"));
   assert.ok(r.md.length === 1, "the reader still shows the selected file");
+});
+
+test("the project and order chips are controlled Popovers below their triggers; the triggers stay keyboard-focusable and own no click cycling", async () => {
+  const { view, cx } = await mount();
+  const r = render(view, cx);
+  for (const name of ["project", "order"]) {
+    const pop = popover(r, name);
+    assert.ok(pop, `pop-${name} is a Popover`);
+    assert.match(pop.args.anchor?.[0] ?? "", /^top_/, `${name} opens below its trigger`);
+    assert.deepEqual(pop.args.open, [false], `${name} starts closed`);
+    assert.ok(pop.calls.includes("on_open_change"), `${name} reports trigger, outside-press and Escape changes`);
+    assert.equal(find(r.root[NODE], `${name}-menu`), null, `${name} builds no menu while closed`);
+    const trig = find(r.root[NODE], `chip-${name}`);
+    assert.ok(trig, `chip-${name} remains the trigger`);
+    assert.ok(!trig.calls.includes("on_click"), `${name}: Popover owns the press; no click-cycle handler remains`);
+    assert.ok(trig.calls.includes("tab_index"), `${name}: keyboard focus can reach the trigger`);
+    assert.deepEqual(trig.args.role, ["button"], `${name}: trigger keeps button semantics`);
+  }
+});
+
+test("the project popover lists All projects and each scanned project by friendly name; selecting one filters and closes, and All projects clears the filter", async () => {
+  const { view, cx } = await mount();
+  let r = openPopover(view, cx, "project");
+  assert.ok(find(r.root[NODE], "project-menu"), "the project menu renders");
+  for (const text of ["All projects", "drover-herdr", "No project"]) assert.ok(r.texts.includes(text), text);
+  assert.ok(find(r.root[NODE], "project-option-all-active"), "All projects starts active");
+  assert.equal(find(r.root[NODE], "project-option-P-HERD-active"), null, "an inactive project has no active marker");
+
+  find(r.root[NODE], "project-option-P-HERD").args.on_click[0]({}, cx);
+  assert.equal(view.only, "P-HERD");
+  assert.equal(view.pop, null, "selecting closes the popover");
+  r = render(view, cx);
+  assert.equal(find(r.root[NODE], "project-menu"), null);
+  assert.ok(r.texts.includes("drover-herdr ▾"), "the trigger shows the selection");
+
+  r = openPopover(view, cx, "project");
+  assert.ok(find(r.root[NODE], "project-option-P-HERD-active"), "the selected project is marked active");
+  find(r.root[NODE], "project-option-all").args.on_click[0]({}, cx);
+  assert.equal(view.only, null);
+  assert.equal(view.pop, null);
+  assert.ok(render(view, cx).texts.includes("All projects ▾"));
+});
+
+test("the order popover lists every supported order; selecting one sorts and closes, with the active indicator on the current order", async () => {
+  const { view, cx } = await mount();
+  let r = openPopover(view, cx, "order");
+  assert.ok(find(r.root[NODE], "order-menu"), "the order menu renders");
+  for (const text of ["Newest first", "Name A–Z"]) assert.ok(r.texts.includes(text), text);
+  assert.ok(find(r.root[NODE], "order-option-newest-active"), "Newest first starts active");
+  assert.equal(find(r.root[NODE], "order-option-name-active"), null);
+
+  find(r.root[NODE], "order-option-name").args.on_click[0]({}, cx);
+  assert.equal(view.order, "name");
+  assert.equal(view.pop, null, "selecting closes the popover");
+  r = render(view, cx);
+  assert.equal(find(r.root[NODE], "order-menu"), null);
+  assert.ok(r.texts.includes("Name A–Z ▾"), "the trigger shows the selection");
+
+  r = openPopover(view, cx, "order");
+  assert.ok(find(r.root[NODE], "order-option-name-active"), "the selected order is marked active");
+  assert.equal(find(r.root[NODE], "order-option-newest-active"), null);
+});
+
+test("an open filter menu owns keyboard focus and its rows are listbox options, not separately tabbed buttons", async () => {
+  const { view, cx } = await mount();
+  for (const [name, menuId, rowId] of [["project", "project-menu", "project-option-all"], ["order", "order-menu", "order-option-newest"]]) {
+    const r = openPopover(view, cx, name);
+    assert.equal(popover(r, name).args.track_focus?.[0], view.menuFocus, `${name}: opening focus goes to the menu`);
+    const menu = find(r.root[NODE], menuId);
+    assert.equal(menu.args.track_focus?.[0], view.menuFocus, `${name}: the menu tracks that focus`);
+    assert.ok(menu.calls.includes("on_key_down"), `${name}: Up/Down/Enter are handled`);
+    const row = find(r.root[NODE], rowId);
+    assert.deepEqual(row.args.role, ["list_box_option"], `${name}: rows carry option semantics`);
+    assert.ok(!row.calls.includes("tab_index"), `${name}: arrow keys move inside one menu focus, not tab stops`);
+    popover(r, name).args.on_open_change[0](false, cx);
+  }
+});
+
+test("opening a filter menu focuses it and starts the highlight on the active choice", async () => {
+  const { view, cx } = await mount();
+  assert.equal(cx.focuses ?? 0, 0);
+  let r = openPopover(view, cx, "order");
+  assert.equal(cx.focuses, 1, "opening puts keyboard focus on the menu even when the press was a click");
+  assert.ok(find(r.root[NODE], "order-option-newest").calls.includes("aria_active_descendant"), "the active default order starts highlighted");
+
+  find(r.root[NODE], "order-option-name").args.on_click[0]({}, cx);
+  assert.equal(view.order, "name");
+  r = openPopover(view, cx, "order");
+  assert.equal(cx.focuses, 2, "reopening focuses the menu again");
+  assert.ok(find(r.root[NODE], "order-option-name").calls.includes("aria_active_descendant"), "the current order starts highlighted");
+  assert.ok(!find(r.root[NODE], "order-option-newest").calls.includes("aria_active_descendant"), "row 0 is not highlighted over the current order");
+
+  r = openPopover(view, cx, "project");
+  assert.equal(cx.focuses, 3);
+  find(r.root[NODE], "project-option-P-HERD").args.on_click[0]({}, cx);
+  assert.equal(view.only, "P-HERD");
+  r = openPopover(view, cx, "project");
+  assert.equal(cx.focuses, 4);
+  assert.ok(find(r.root[NODE], "project-option-P-HERD").calls.includes("aria_active_descendant"), "the current project starts highlighted");
+  assert.ok(!find(r.root[NODE], "project-option-all").calls.includes("aria_active_descendant"), "All projects is not highlighted over the current project");
+});
+
+test("the project menu caps its height and scrolls every project option", async () => {
+  setup();
+  scanFiles = Array.from({ length: 60 }, (_, i) => ({ rel: `P-${String(i).padStart(2, "0")}/f.md`, size: 10, mtime: NOW - i * 1000 }));
+  const { view, cx } = await mount();
+  const r = openPopover(view, cx, "project");
+  const menu = find(r.root[NODE], "project-menu");
+  assert.equal(typeof menu.args.max_h?.[0], "number", "the project menu has a maximum height");
+  const items = find(r.root[NODE], "project-items");
+  assert.ok(items, "the project rows live in their own items container");
+  assert.ok(items.calls.includes("overflow_y_scrollbar"), "the project rows scroll inside the capped menu");
+  assert.ok(items.calls.includes("min_h"), "the scroll container can shrink inside the capped menu");
+  assert.ok(view.menuScroll, "the menu scroll position has a handle");
+  assert.equal(items.args.track_scroll?.[0], view.menuScroll, "keyboard navigation can reveal rows in the scroll container");
+  const low = find(r.root[NODE], "project-option-P-59");
+  assert.ok(low, "even the lowest of many projects is in the scrollable list");
+  assert.ok(low.calls.includes("flex_none"), "rows keep their height so the list scrolls instead of squeezing");
+});
+
+test("moving the filter menu highlight reveals it in the scrollable rows", async () => {
+  setup();
+  scanFiles = Array.from({ length: 60 }, (_, i) => ({ rel: `P-${String(i).padStart(2, "0")}/f.md`, size: 10, mtime: NOW - i * 1000 }));
+  const { view, cx } = await mount();
+  globalThis.__scrolls = [];
+  let r = openPopover(view, cx, "project");
+  find(r.root[NODE], "project-menu").args.on_key_down[0]({ key: "down" }, cx);
+  assert.equal(globalThis.__scrolls.at(-1), 2, "Down reveals project row 1 (after the separator child)");
+
+  r = openPopover(view, cx, "order");
+  globalThis.__scrolls = [];
+  find(r.root[NODE], "order-menu").args.on_key_down[0]({ key: "down" }, cx);
+  assert.equal(globalThis.__scrolls.at(-1), 1, "Down reveals the second order row");
+  globalThis.__scrolls = undefined;
+});
+
+test("Up and Down move the filter menu highlight with wraparound, Enter picks the highlighted option, and Escape closes", async () => {
+  const { view, cx } = await mount();
+  let r = openPopover(view, cx, "order");
+  assert.ok(find(r.root[NODE], "order-option-newest").calls.includes("aria_active_descendant"), "the first order starts highlighted");
+  find(r.root[NODE], "order-menu").args.on_key_down[0]({ key: "down" }, cx);
+  r = render(view, cx);
+  assert.ok(find(r.root[NODE], "order-option-name").calls.includes("aria_active_descendant"), "Down highlights Name A–Z");
+  find(r.root[NODE], "order-menu").args.on_key_down[0]({ key: "enter" }, cx);
+  assert.equal(view.order, "name");
+  assert.equal(view.pop, null, "Enter picks and closes");
+
+  r = openPopover(view, cx, "project");
+  find(r.root[NODE], "project-menu").args.on_key_down[0]({ key: "up" }, cx);
+  r = render(view, cx);
+  assert.ok(find(r.root[NODE], "project-option-_free").calls.includes("aria_active_descendant"), "Up wraps to the last project option");
+  find(r.root[NODE], "project-menu").args.on_key_down[0]({ key: "enter" }, cx);
+  assert.equal(view.only, "_free");
+  assert.equal(view.pop, null);
+
+  r = openPopover(view, cx, "project");
+  find(r.root[NODE], "project-menu").args.on_key_down[0]({ key: "escape" }, cx);
+  assert.equal(view.pop, null, "Escape in the menu closes it");
+});
+
+test("outside press or Escape closes a filter popover; opening one closes the other and a stale close does not reopen or clear the new one", async () => {
+  const { view, cx } = await mount();
+  let r = openPopover(view, cx, "project");
+  assert.equal(view.pop, "project");
+  popover(r, "project").args.on_open_change[0](false, cx);
+  assert.equal(view.pop, null, "outside press / Escape closes");
+  assert.equal(find(render(view, cx).root[NODE], "project-menu"), null);
+
+  r = openPopover(view, cx, "project");
+  popover(r, "order").args.on_open_change[0](true, cx);
+  assert.equal(view.pop, "order", "opening order replaces project");
+  popover(r, "project").args.on_open_change[0](false, cx);
+  assert.equal(view.pop, "order", "the old popover's close is stale and ignored");
+  r = render(view, cx);
+  assert.deepEqual(popover(r, "project").args.open, [false]);
+  assert.deepEqual(popover(r, "order").args.open, [true]);
+  assert.equal(find(r.root[NODE], "project-menu"), null);
+  assert.ok(find(r.root[NODE], "order-menu"));
+});
+
+test("the project popover handles scanning and an empty scan without losing All projects", async () => {
+  const timers = [];
+  const cx = { notify() {}, spawn: (fn) => fn(cx), timer: { every: (...a) => timers.push(a), after() {} }, write_to_clipboard() {}, focus_handle: () => ({ focus: () => { cx.focuses = (cx.focuses ?? 0) + 1; } }) };
+  const view = new Artifacts(); view.init({}, cx);
+  popover(render(view, cx), "project").args.on_open_change[0](true, cx);
+  let r = render(view, cx);
+  assert.ok(r.texts.includes("Scanning projects…"), r.texts.join("|"));
+  assert.ok(find(r.root[NODE], "project-option-all"), "All projects is still available while scanning");
+  await until(() => view.index, "scan done");
+
+  setup();
+  scanFiles = [];
+  const empty = await mount();
+  r = openPopover(empty.view, empty.cx, "project");
+  assert.ok(r.texts.includes("All projects"));
+  assert.ok(r.texts.includes("No projects found"), r.texts.join("|"));
 });
 
 test("2,050 files open: one scan, a folded render makes few rows and stays under the budget", async () => {

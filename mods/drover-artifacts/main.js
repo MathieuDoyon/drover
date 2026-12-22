@@ -3,11 +3,12 @@
 // one async scan on open and on Refresh, each file read bounded (256 KB) only when selected. The tree is built in _lib/artifactspage.js and renders
 // the rows of open groups only. The reader is the kit's TextView.markdown with raw HTML OFF: a tag in a file shows as text, never as a node. Nothing is written.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextView, Popover, ScrollHandle } from "gpui-base";
 import { theme, exec, home, appHome } from "herdr";
 import { sidebarButton } from "./ui.js";
 import { loadProjects } from "./io.js";
-import { buildIndex, buildPage, readerHead, safeRel, absPath, EMPTY_TEXT, MAX_READ } from "./artifactspage.js";
+import { buildIndex, buildPage, readerHead, safeRel, absPath, EMPTY_TEXT, MAX_READ, ORDER_OPTIONS } from "./artifactspage.js";
+import { nextIndex } from "./tokenmenu.js";
 
 const ROOT = () => `${home()}/.config/drover-herdr/work`;
 const BIN = () => `${appHome()}/mods/drover-agents/bin/drover-artifacts`;
@@ -17,7 +18,9 @@ export default class Artifacts extends View {
   init(_props, cx) {
     this.index = null; // the scan, indexed; null until the first scan ends
     this.scanning = false; this.scanError = null; this.scanId = 0;
-    this.query = ""; this.order = "newest"; this.only = null;
+    this.query = ""; this.order = "newest"; this.only = null; this.pop = null; this.hi = 0;
+    this.menuFocus = cx.focus_handle();
+    this.menuScroll = ScrollHandle.new();
     this.open = {}; this.more = {}; // group key -> bool, set by clicks (the model's defaults decide the rest)
     this.selected = null; this.text = null; this.error = null; this.truncated = false; this.readId = 0; this.readKey = null;
     this.typing = false;
@@ -83,6 +86,24 @@ export default class Artifacts extends View {
   toggle(key, open, cx) { this.open = { ...this.open, [key]: open }; cx.notify(); }
   showMore(key, cx) { this.more = { ...this.more, [key]: true }; cx.notify(); }
 
+  setPop(key, open, cx, items = []) {
+    const next = open ? key : this.pop === key ? null : this.pop;
+    if (next === this.pop) return;
+    if (next) {
+      const current = items.findIndex((item) => item.active);
+      this.hi = current >= 0 ? current : 0;
+      this.menuFocus.focus();
+      this.revealMenu(next, this.hi);
+    }
+    this.pop = next;
+    cx.notify();
+  }
+  revealMenu(name, index) {
+    if (index >= 0) this.menuScroll.scroll_to_item(name === "project" && index > 0 ? index + 1 : index);
+  }
+  chooseProject(id, cx) { this.only = id; this.pop = null; cx.notify(); }
+  chooseOrder(order, cx) { if (ORDER_OPTIONS.some(([id]) => id === order)) this.order = order; this.pop = null; cx.notify(); }
+
   press(e, cx, fn) { if (e.key === "enter" || e.key === "space") { fn(); cx.notify(); cx.stop_propagation(); } }
 
   render(cx) {
@@ -125,8 +146,50 @@ export default class Artifacts extends View {
         .child(div().flex_none().text_size(11).text_color(t.dim).child(r.meta));
     };
 
-    const chipBtn = (id, label, action) => btn(id, label, action, { px: 10, size: 12 });
-    const cycleProject = (cx) => { const ids = pg?.projectIds ?? []; const i = this.only ? ids.indexOf(this.only) : -1; this.only = i + 1 < ids.length ? ids[i + 1] : null; };
+    const menuKey = (name, items) => (e, cx) => {
+      if (e.key === "escape") { this.setPop(name, false, cx); cx.stop_propagation(); return; }
+      if (e.key === "up" || e.key === "down") {
+        this.hi = nextIndex(this.hi, items.length, e.key);
+        this.revealMenu(name, this.hi);
+        cx.notify(); cx.stop_propagation();
+      } else if (e.key === "enter" && items[this.hi]) {
+        items[this.hi].action(cx);
+        cx.stop_propagation();
+      }
+    };
+    const menuBox = (name, id, w, items) => v_flex().id(id).w(w).max_h(300).p(4).rounded(10).bg(t.popover).border_1().border_color(t.input).text_size(13).text_color(t.foreground)
+      .track_focus(this.menuFocus).on_key_down(menuKey(name, items));
+    const menuRow = (id, label, { active = false, highlight = false, right = null, action }) => h_flex().id(id).role("list_box_option").aria_selected(active).h(30).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
+      .when(highlight, (el) => el.aria_active_descendant().bg(t.selected))
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
+      .child(div().w(14).flex_none().text_color(t.accent).when(active, (el) => el.id(`${id}-active`)).child(active ? "✓" : ""))
+      .child(div().flex_1().min_w(0).truncate().whitespace_nowrap().child(label))
+      .when(Boolean(right), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).font_family("JetBrains Mono").child(right)));
+    const menuRows = (prefix, items) => items.map((item, i) => menuRow(`${prefix}-${item.key}`, item.label, { ...item, highlight: i === this.hi }));
+    const chipTrigger = (id, label, open) => div().id(id).role("button").h(32).px(10).flex_none().flex().items_center().rounded(8).border_1().border_color(open ? t.accent : t.input).bg(open ? t.hover : t.raised)
+      .text_size(12).text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.88)).tab_index(0).child(label);
+    const filterPop = (name, trigger, menu, items) => Popover.new(`pop-${name}`).anchor("top_left").open(this.pop === name).on_open_change((v, cx) => this.setPop(name, v, cx, items))
+      .track_focus(this.menuFocus)
+      .trigger(trigger)
+      .content(this.pop === name ? menu().mt(4) : div());
+
+    const scannedProjects = pg?.projectOptions ?? [];
+    const projectItems = [
+      { key: "all", label: "All projects", active: !this.only, action: (cx) => this.chooseProject(null, cx) },
+      ...scannedProjects.map((p) => ({ key: p.id, label: p.name, active: this.only === p.id, right: p.tag, action: (cx) => this.chooseProject(p.id, cx) })),
+    ];
+    const orderItems = ORDER_OPTIONS.map(([id, label]) => ({ key: id, label, active: this.order === id, action: (cx) => this.chooseOrder(id, cx) }));
+    const projectRows = menuRows("project-option", projectItems);
+    const projectNote = !pg ? (this.scanning ? "Scanning projects…" : "No scan yet") : scannedProjects.length ? null : "No projects found";
+    const projectMenu = () => menuBox("project", "project-menu", 240, projectItems)
+      .child(v_flex().id("project-items").gap(1).min_h(0).overflow_y_scrollbar().track_scroll(this.menuScroll)
+        .child(projectRows[0])
+        .when(projectRows.length > 1, (el) => el.child(div().h(1).my(3).bg(t.border)).children(projectRows.slice(1))))
+      .when(Boolean(projectNote), (el) => el.child(div().px(10).h(30).flex().items_center().text_size(12).text_color(t.dim).child(projectNote)));
+    const orderMenu = () => menuBox("order", "order-menu", 180, orderItems)
+      .child(v_flex().id("order-items").gap(1).min_h(0).overflow_y_scrollbar().track_scroll(this.menuScroll).children(menuRows("order-option", orderItems)));
+    const orderLabel = pg?.orderLabel ?? `${ORDER_OPTIONS.find(([id]) => id === this.order)?.[1] ?? ORDER_OPTIONS[0][1]} ▾`;
+
     const filterField = h_flex().id("filter").role("search").h(34).px(10).gap(8).items_center().rounded(8).border_1().border_color(this.query ? t.accent : t.input).bg(t.raised)
       .child(svg("mods/drover-artifacts/icons/search.svg").size(15))
       .child(Input.new(this.input).flex_1().min_w(0).bg("#00000000").text_size(13).accessibility_label("Filter files"))
@@ -141,8 +204,8 @@ export default class Artifacts extends View {
       .child(v_flex().flex_none().gap(8).px(14).py(12).border_b_1().border_color(t.border)
         .child(filterField)
         .child(h_flex().gap(6).items_center().text_size(12).text_color(t.muted)
-          .child(chipBtn("chip-project", pg?.projectLabel ?? "All projects ▾", cycleProject))
-          .child(chipBtn("chip-order", pg?.orderLabel ?? "Newest first ▾", () => { this.order = this.order === "newest" ? "name" : "newest"; }))
+          .child(filterPop("project", chipTrigger("chip-project", pg?.projectLabel ?? "All projects ▾", this.pop === "project"), projectMenu, projectItems))
+          .child(filterPop("order", chipTrigger("chip-order", orderLabel, this.pop === "order"), orderMenu, orderItems))
           .child(div().flex_1())
           .child(div().id("count-line").child(pg?.countLine ?? ""))))
       .child(v_flex().id("tree").role("tree").accessibility_label("Markdown files by project").flex_1().min_h(0).overflow_y_scrollbar().gap(1).px(6).pt(6).pb(12).children(treeBody));

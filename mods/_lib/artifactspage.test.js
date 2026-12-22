@@ -136,6 +136,18 @@ test("the project chip narrows the tree to one project; the count line follows t
   assert.deepEqual(page(files).projectIds, ["P-HERD", "P-PAIR"]);
 });
 
+test("projectOptions lists every scanned project once in tree order with its friendly display name and tag", () => {
+  const files = [f("P-PAIR/a.md", at(12, 19, 18, 19)), f("P-HERD/b.md", at(12, 19, 19, 53)), f("_free/c.md", at(12, 11, 9, 0)), f("P-GONE/d.md", at(12, 10, 8, 0))];
+  assert.deepEqual(page(files).projectOptions, [
+    { id: "P-HERD", name: "drover-herdr", tag: null },
+    { id: "P-PAIR", name: "Pairstone", tag: null },
+    { id: "_free", name: "No project", tag: "_free" },
+    { id: "P-GONE", name: "Unknown project", tag: "P-GONE" },
+  ]);
+  assert.deepEqual(page(files, { order: "name" }).projectOptions.map((p) => p.id), ["P-HERD", "_free", "P-PAIR", "P-GONE"]);
+  assert.deepEqual(page(files, { query: "a", only: "P-PAIR" }).projectOptions.map((p) => p.id), ["P-HERD", "P-PAIR", "_free", "P-GONE"], "filtering never removes choices from the project menu");
+});
+
 test("meta: today shows HH:MM, this year 'Mon D', another year with the year; sizes in B and KB", () => {
   assert.equal(timeText(at(12, 19, 9, 5), NOW), "09:05");
   assert.equal(timeText(at(12, 11), NOW), "Dec 11");

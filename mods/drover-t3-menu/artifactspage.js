@@ -7,6 +7,7 @@ export const SHOW_FILES_FILTER = 5; // the same while a filter is on
 export const SHOW_SECTIONS = 6; // folders (with Lane logs and Loose files) per project before "Show N more folders"
 export const MAX_READ = 262144; // bytes of one file the reader loads
 export const MAX_FILES = 20000; // entries of one scan the page keeps (a runaway folder never grows the model)
+export const ORDER_OPTIONS = [["newest", "Newest first"], ["name", "Name A–Z"]];
 
 const BAD = /[\\\u0000-\u001f\u007f]/;
 // A path below the work folder: relative, no "." or ".." or empty part, no backslash or control character, ends in ".md" with a name before it. Else null.
@@ -144,8 +145,9 @@ export function buildPage(index, o = {}) {
   }
   return {
     header, rows, hiddenByFilter: hidden, projectIds,
+    projectOptions: projects.map((p) => ({ id: p.id, name: p.info.name, tag: p.info.tag })),
     countLine: q ? plural(hits, "match", "matches").replace(/^(\d[\d,]*) matchs?$/, "$1 match") : order === "name" ? "A–Z" : "newest first",
-    orderLabel: order === "name" ? "Name A–Z ▾" : "Newest first ▾",
+    orderLabel: `${ORDER_OPTIONS.find(([id]) => id === order)?.[1] ?? ORDER_OPTIONS[0][1]} ▾`,
     projectLabel: `${only ? projectInfo(only, names).name : "All projects"} ▾`,
     empty: rows.length ? null : files.length ? "no-match" : "none",
   };
