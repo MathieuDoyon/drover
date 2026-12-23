@@ -44,7 +44,7 @@ export default class DroverConfig extends View {
     this.keyState = new Map(); // shortcut id -> { state, message } read from keys.json
     this.keyErrors = new Map(); // shortcut id -> why the last switch was refused
     this.loadKeys();
-    this.mod = model.mods({})[0]?.mod;
+    this.mod = props()?.tab === FACTORY_TAB ? FACTORY_TAB : model.mods({})[0]?.mod;
     this.inherited = new Map(); // mod -> its mod.json `settings` (the layer under the override); loaded below
     this.synced = new Map(); // "<mod>/<key>" -> the text last put in the field; a field whose text differs holds a draft
     this.errors = new Map(); // "<mod>/<key>" -> message shown under the row
@@ -115,7 +115,10 @@ export default class DroverConfig extends View {
   // Check: the only network step of this page, and it only refreshes the catalog cache (factoryRefresh). A url that found a factory is saved to
   // drover.config, so it is the url the next open shows. The result is applied only if it still belongs to this url (the state machine's token).
   // The event cx is used only inside the handler (the Checking repaint); the completion repaints through the live context cx.spawn gives the work.
-  fxCheck(cx) { return this.fxRun(cx, () => this.fx.check()); }
+  fxCheck(cx) {
+    this.fx.setUrl?.(this.fxInput.value());
+    return this.fxRun(cx, () => this.fx.check());
+  }
   fxChoose(i, cx) { return this.fxRun(cx, () => this.fx.choose(i)); }
   fxRun(cx, start) {
     const done = start();
@@ -129,7 +132,7 @@ export default class DroverConfig extends View {
 
   fxSave() {
     const url = this.fx.view().saveUrl;
-    if (url === null || url === this.rowOf("drover-config", "factory_url").value) return;
+    if (url === null || url === current()["drover-config"]?.factory_url) return;
     const r = model.set(current(), "drover-config", "factory_url", url);
     if (r.ok) setShared(KEY, r.shared);
   }

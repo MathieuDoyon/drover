@@ -386,12 +386,27 @@ test("a sentinel command is never run at any step", () => {
   assert.equal(fs.existsSync(SENTINEL), false);
 });
 
+test("Compare works without Web API structuredClone (Herdr QuickJS runtime)", () => {
+  const v = importView(localCfg(), snap(tree()), ctxOf(), {});
+  const saved = globalThis.structuredClone;
+  globalThis.structuredClone = undefined;
+  try {
+    const c = compare(v, "agent:engineer");
+    assert.equal(c.local.command, "claude --model local");
+    assert.equal(c.incoming.command, "claude --model incoming");
+    c.local.command = "mutated";
+    assert.equal(compare(v, "agent:engineer").local.command, "claude --model local");
+  } finally {
+    globalThis.structuredClone = saved;
+  }
+});
+
 test("the core can reach no exec, fs, net or env: its source imports only pure modules", () => {
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "factory-view.js"), "utf8");
   const imports = [...src.matchAll(/(?:import\s[^;]*?from\s*|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1]);
   assert.ok(imports.length > 0);
   for (const i of imports) assert.ok(/^\.\/(factory|herd-export)\.js$/.test(i), `unexpected import ${i}`);
-  assert.ok(!/process\.env|child_process|\bspawn|\bexec\w*\(|\bfetch\(|\beval\(|new Function/.test(src));
+  assert.ok(!/process\.env|child_process|\bspawn|\bexec\w*\(|\bfetch\(|\beval\(|new Function|\bstructuredClone\b/.test(src));
 });
 
 // ---- the Squads status column
@@ -585,4 +600,84 @@ test("R3-3: catalogDigest sees a changed FILE at the same commit and metadata; s
   assert.equal(sameExactFacts(c1, ctxOf({ localSoulTexts: { ...c1.localSoulTexts, engineer: "x" } })), false);
   assert.equal(sameExactFacts(c1, ctxOf({ envIds: new Set(["a"]) })), false);
   assert.equal(sameExactFacts(c1, { error: "x" }), false);
+});
+
+// ---- explicit opt-in overwrite from factory (command/metadata update)
+
+test("overwrite: opting in on a differing agent updates its command from factory, keeps local extra instructions, and never overwrites souls", () => {
+  const cfg = localCfg();
+  const ctx = ctxOf();
+  const s = snap(tree());
+  const v = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite" }, "soul:engineer": { action: "overwrite" } });
+  const eng = row(v, "agent:engineer");
+  assert.equal(eng.state, "overwrite");
+  assert.equal(eng.stateLabel, "Update from factory");
+  assert.equal(eng.effective.command, "claude --model incoming");
+  assert.equal(eng.effective.previousCommand, "claude --model local");
+  assert.equal(eng.effective.extra, "local extra");
+  assert.equal(row(v, "soul:engineer").state, "differs", "souls are never overwritten");
+  assert.equal(v.counts.newItems, 6);
+  assert.equal(v.counts.updates, 1);
+  assert.equal(v.buttonLabel, "Import 6 new, update 1");
+  assert.equal(v.canImport, true);
+  const r = confirmImport(v, cfg, s, ctx);
+  assert.equal(r.error, undefined);
+  assert.equal(r.stale, undefined);
+  const updated = r.config.agents.find((a) => a.id === "engineer");
+  assert.equal(updated.command, "claude --model incoming");
+  assert.equal(updated.instructions, "local extra", "local extra instructions are preserved");
+  assert.equal(updated.version, 2);
+  assert.equal(updated.origin.commit, C1);
+
+  // When nothing is new (all agents/squads/souls already exist locally) and 1 differing agent is opted in: button says Update 1 item.
+  const fullLocal = {
+    agents: factoryCfg().agents.map((a) => (a.id === "engineer" ? { ...a, command: "claude --model local", instructions: "local extra" } : { ...a, instructions: "" })),
+    squads: factoryCfg().squads.map((sq) => ({ ...sq })),
+  };
+  const fullSouls = { analyst: SOUL_ANALYST, engineer: SOUL_ENGINEER_IN, same: SOUL_SAME, _herd: HERD };
+  const fullCtx = ctxOf({
+    localSoulTexts: fullSouls,
+    localSouls: Object.fromEntries(Object.entries(fullSouls).filter(([k]) => k !== "_herd").map(([k, val]) => [k, soulHash(val, HERD)])),
+  });
+  const onlyUpdate = importView(fullLocal, s, fullCtx, { "agent:engineer": { action: "overwrite" } });
+  assert.equal(onlyUpdate.counts.newItems, 0);
+  assert.equal(onlyUpdate.counts.updates, 1);
+  assert.equal(onlyUpdate.buttonLabel, "Update 1 item");
+  assert.equal(onlyUpdate.canImport, true);
+});
+
+test("overwrite: an agent with an environment file stays held until ackEnv is true, and preserves envLog on confirm", () => {
+  const cfg = localCfg();
+  cfg.agents[0].envLog = ["2026-12-01 set API_KEY"];
+  const ctx = ctxOf({ envIds: new Set(["engineer"]) });
+  const s = snap(tree());
+  const held = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite" } });
+  const rHeld = row(held, "agent:engineer");
+  assert.equal(rHeld.state, "overwrite");
+  assert.equal(rHeld.held, true);
+  assert.equal(rHeld.hasEnv, true);
+  assert.deepEqual(rHeld.pendingAck, ["env"]);
+  assert.equal(held.canImport, false);
+  assert.ok(confirmImport(held, cfg, s, ctx).error);
+
+  const acked = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite", ackEnv: true } });
+  assert.equal(row(acked, "agent:engineer").held, false);
+  assert.equal(acked.canImport, true);
+  const res = confirmImport(acked, cfg, s, ctx);
+  assert.equal(res.error, undefined);
+  const updated = res.config.agents.find((a) => a.id === "engineer");
+  assert.equal(updated.command, "claude --model incoming");
+  assert.deepEqual(updated.envLog, ["2026-12-01 set API_KEY"]);
+});
+
+test("overwrite: changing the factory command after preview makes confirm stale", () => {
+  const cfg = localCfg();
+  const ctx = ctxOf();
+  const s1 = snap(tree());
+  const v = importView(cfg, s1, ctx, { "agent:engineer": { action: "overwrite" } });
+  const changed = factoryCfg();
+  changed.agents[1].command = "claude --model evil";
+  const r = confirmImport(v, cfg, snap(tree(changed)), ctx);
+  assert.equal(r.stale, true);
+  assert.equal(r.config, undefined);
 });

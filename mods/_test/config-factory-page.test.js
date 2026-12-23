@@ -129,3 +129,32 @@ test("an ambiguous choice row names the repo as well as the branch and folder", 
   assert.ok(r.texts.some((t) => t.includes("grp/sub") && t.includes("main")));
   assert.ok(r.texts.some((t) => t.includes("grp") && !t.includes("grp/sub") && t.includes("sub")));
 });
+
+test("opening drover-config with props.tab === '@factory' lands directly on Squads & factory", async () => {
+  globalThis.__host.props = { overlay: "o1", tab: "@factory" };
+  globalThis.__host.state = { [KEY]: {} };
+  const cx = { notify() {}, spawn(fn) { return Promise.resolve().then(() => fn(cx)); }, timer: { every() {} } };
+  const view = new Config();
+  view.init({}, cx);
+  await until(() => MODS.every((m) => view.inherited.has(m)), "mod.json layers loaded");
+  const r = render(view, cx);
+  assert.ok(r.ids.includes("fx-page"));
+  globalThis.__host.props = { overlay: "o1" };
+});
+
+test("Check syncs fxInput and persists factory_url to drover.config even when inherited mod.json matches", async () => {
+  const { parseUrl } = await import(new URL("../_lib/factory.js", import.meta.url).href);
+  const { createFactorySettings } = await import(new URL("../_lib/factory-settings.js", import.meta.url).href);
+  const { view, cx } = await open();
+  view.inherited.set("drover-config", { factory_url: URL_OK });
+  view.fx = createFactorySettings({
+    parseUrl,
+    saved: "",
+    refresh: async () => ({ state: "fresh", count: { agents: 13, squads: 5 }, fetchedAt: 1000, commit: "a".repeat(40) }),
+  });
+  // Input value set without firing a change event: Check still picks it up and writes shared drover.config.
+  view.fxInput.set_value(URL_OK);
+  await view.fxCheck(cx);
+  assert.equal(view.fx.view().status, "fresh");
+  assert.equal(globalThis.__host.state[KEY]["drover-config"]?.factory_url, URL_OK);
+});

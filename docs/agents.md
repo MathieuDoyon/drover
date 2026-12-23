@@ -67,7 +67,7 @@ Then host it:
 3. In Drover, paste the link in the first-run prompt or in left nav → `Drover` → **Squads & factory** → **Factory URL**, then press **Check**.
 4. Open **Squads** → **Review import**, read every command and untrusted soul text, and click **Import** only when you want those local copies.
 
-A private repository uses your existing Git credential helper after the remote challenges git; never put a token in the URL. Refreshing the factory later never changes the copies you already imported: it only updates the catalog comparison, and **Review import** shows what would be added; rows that already exist and differ are kept unchanged, never overwritten.
+A private repository uses your existing Git credential helper after the remote challenges git; never put a token in the URL. Refreshing the factory later never changes the copies you already imported: it only updates the catalog comparison, and **Review import** shows what would be added. Rows that already exist and differ are kept unchanged by default; during **Review import**, you can explicitly pick **Update** (or **Update all differing agents**) to replace an agent's command and metadata from the factory after reviewing the full new command (local Extra instructions and environment variables stay preserved, with an explicit acknowledgement when an agent has environment variables; local soul files are never overwritten).
 
 ## The Main coordinator
 

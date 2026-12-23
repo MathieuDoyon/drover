@@ -490,7 +490,7 @@ class Picker {
 
 // ---- Factory import (F6). The dry run, Compare and the bar. Nothing here starts an agent: the only writes are the one Import click
 // (herd-export apply through confirmImport, then the new souls, then the config) and nothing at all for Cancel, Compare and Refresh.
-const PLAN_COLOR = { add: "#7fb2ff", differs: "#f5b544", skip: "#8e8e98" };
+const PLAN_COLOR = { add: "#7fb2ff", overwrite: "#7fb2ff", differs: "#f5b544", skip: "#8e8e98" };
 const AMBER = "#f5b544";
 const factoryDialog = (p) => openOverlay({ mod: "drover-agents", kind: "dialog", width: 860, height: 620, props: p });
 const same = sameJson;
@@ -548,11 +548,24 @@ class FactoryImportDialog {
     this.phase = this.view ? "ready" : "error";
   }
   // A pick changes the plan and its token: the plan is made again.
-  pick(key, on, cx) {
+  applyPicks(next, cx) {
     if (this.busy) return;
-    if (on) this.picks = { ...this.picks, [key]: { action: "skip" } }; else { const { [key]: _x, ...rest } = this.picks; this.picks = rest; }
+    this.picks = next;
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => { try { await this.reload(null, cx); } finally { this.busy = false; cx.notify(); } });
+  }
+  pick(key, val, cx) {
+    if (!val) { const { [key]: _x, ...rest } = this.picks; return this.applyPicks(rest, cx); }
+    this.applyPicks({ ...this.picks, [key]: val }, cx);
+  }
+  updateAllAgents(on, cx) {
+    const next = { ...this.picks };
+    if (on) {
+      for (const r of this.view?.rows ?? []) if (r.kind === "agent" && r.state === "differs") next[r.key] = { action: "overwrite" };
+    } else {
+      for (const k of Object.keys(next)) if (k.startsWith("agent:") && next[k]?.action === "overwrite") delete next[k];
+    }
+    this.applyPicks(next, cx);
   }
   // The click confirms the plan that was shown. ONE sequence, nothing is ever deleted:
   //   1 GATE FIRST: a stable plan (catalog files and local facts each read twice, equal) that is the confirmed plan (confirmImport token);
@@ -591,7 +604,13 @@ class FactoryImportDialog {
               if (ok) {
                 setShared(AGENTS_KEY, r.config);
                 published = true;
-                this.result = `Imported ${r.applied.length} new item${r.applied.length === 1 ? "" : "s"}. Nothing was started.`;
+                const added = r.applied.filter((x) => x.action !== "overwrite").length;
+                const updated = r.applied.filter((x) => x.action === "overwrite").length;
+                this.result = updated && added
+                  ? `Imported ${added} new item${added === 1 ? "" : "s"} and updated ${updated} from the factory. Nothing was started.`
+                  : updated
+                    ? `Updated ${updated} item${updated === 1 ? "" : "s"} from the factory. Nothing was started.`
+                    : `Imported ${added} new item${added === 1 ? "" : "s"}. Nothing was started.`;
                 this.view = null;
                 this.phase = "done";
               } else refused = true;
@@ -614,13 +633,30 @@ class FactoryImportDialog {
     if (r.kind === "agent" && r.effective) {
       const e = r.effective, box = (id, text, max) => textBox(t, `${r.key}-${id}`, text === "" ? "(none)" : text, max, ...this.more(`${r.key}-${id}`));
       if (r.state === "skip") out.push(div().text_size(11.5).text_color(t.dim).child("Identical to yours; a new squad of this plan uses it"));
-      out.push(this.label(t, r.state === "differs" ? "Your command (kept, used)" : "Command used"), box("cmd", e.command, 80));
-      out.push(this.label(t, "Your extra instructions"), box("extra", e.extra, 100));
-      out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
-      out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
-      if (e.incomingCommand !== undefined) {
-        out.push(this.label(t, "In the factory: command (not used)"), box("in-cmd", e.incomingCommand, 80));
-        out.push(this.label(t, "In the factory: soul text (not used; untrusted text)"), box("in-soul", e.incomingSoulText, 120));
+      if (r.state === "overwrite") {
+        out.push(this.label(t, "New command (will replace yours)"), box("cmd", e.command, 80));
+        out.push(this.label(t, "Previous command (replaced)"), box("prev-cmd", e.previousCommand, 80));
+        out.push(this.label(t, "Your extra instructions (kept)"), box("extra", e.extra, 100));
+        out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
+        out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
+        if (r.hasEnv) {
+          const envLabel = r.envNames?.length ? ` (${r.envNames.join(", ")})` : "";
+          out.push(u.chip(`ack-env-${r.key}`, `${r.ackEnv ? "☑" : "☐"} Keep existing environment${envLabel} with the new command`, r.ackEnv,
+            (_e, cx) => this.pick(r.key, { ...(this.picks[r.key] ?? { action: "overwrite" }), action: "overwrite", ackEnv: !r.ackEnv }, cx)));
+        }
+        if (r.pendingAck?.includes("soul") || r.ackSoul) {
+          out.push(u.chip(`ack-soul-${r.key}`, `${r.ackSoul ? "☑" : "☐"} Import without soul (only extra instructions apply)`, r.ackSoul,
+            (_e, cx) => this.pick(r.key, { ...(this.picks[r.key] ?? { action: "overwrite" }), action: "overwrite", ackSoul: !r.ackSoul }, cx)));
+        }
+      } else {
+        out.push(this.label(t, r.state === "differs" ? "Your command (kept, used)" : "Command used"), box("cmd", e.command, 80));
+        out.push(this.label(t, "Your extra instructions"), box("extra", e.extra, 100));
+        out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
+        out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
+        if (e.incomingCommand !== undefined) {
+          out.push(this.label(t, "In the factory: command (not used)"), box("in-cmd", e.incomingCommand, 80));
+          out.push(this.label(t, "In the factory: soul text (not used; untrusted text)"), box("in-soul", e.incomingSoulText, 120));
+        }
       }
     } else if (r.kind === "agent") {
       out.push(this.label(t, "Launch command"), textBox(t, `${r.key}-cmd`, r.command, 80, ...this.more(`${r.key}-cmd`)));
@@ -634,10 +670,17 @@ class FactoryImportDialog {
   }
   planRow(t, u, r) {
     const color = r.state === "blocked" ? t.blocked : PLAN_COLOR[r.state];
-    const picked = Boolean(this.picks[r.key]);
-    const control = r.state === "add" ? u.chip(`skip-${r.key}`, "Skip", false, (_e, cx) => this.pick(r.key, true, cx))
-      : r.state === "skip" && picked ? u.chip(`unskip-${r.key}`, "Add", false, (_e, cx) => this.pick(r.key, false, cx))
-      : r.state === "differs" ? u.chip(`compare-${r.key}`, "Compare", false, () => factoryDialog({ factoryCompare: r.key })) : div();
+    const picked = this.picks[r.key];
+    const compareBtn = u.chip(`compare-${r.key}`, "Compare", false, () => factoryDialog({ factoryCompare: r.key }));
+    const control = r.state === "add" ? u.chip(`skip-${r.key}`, "Skip", false, (_e, cx) => this.pick(r.key, { action: "skip" }, cx))
+      : r.state === "skip" && picked?.action === "skip" ? u.chip(`unskip-${r.key}`, "Add", false, (_e, cx) => this.pick(r.key, null, cx))
+      : r.state === "differs" ? (r.kind === "soul" ? compareBtn : h_flex().gap(6)
+        .child(u.chip(`update-${r.key}`, "Update", false, (_e, cx) => this.pick(r.key, { action: "overwrite" }, cx)))
+        .child(compareBtn))
+      : r.state === "overwrite" ? h_flex().gap(6)
+        .child(u.chip(`keep-${r.key}`, "Keep mine", false, (_e, cx) => this.pick(r.key, null, cx)))
+        .child(compareBtn)
+      : div();
     return h_flex().id(`row-${r.key}`).gap(10).py(8).items_start().border_b_1().border_color(t.border)
       .child(div().flex_none().w(150).text_size(12.5).font_semibold().text_color(color).child(r.stateLabel))
       .child(div().flex_none().w(190).min_w(0).text_size(12.5).child(`${r.kind[0].toUpperCase()}${r.kind.slice(1)} ${r.name || r.id || "?"}`))
@@ -662,9 +705,17 @@ class FactoryImportDialog {
     const staleLine = badge ? ` · ${badge}` : "";
     const identical = v.rows.filter((r) => r.state === "skip" && !this.picks[r.key] && !r.inUse);
     const listed = v.rows.filter((r) => !identical.includes(r));
+    const differsAgents = v.rows.filter((r) => r.kind === "agent" && r.state === "differs").length;
+    const overwriteAgents = v.rows.filter((r) => r.kind === "agent" && r.state === "overwrite").length;
+    const bulkRow = differsAgents || overwriteAgents
+      ? [h_flex().id("bulk-agent-updates").gap(8).items_center()
+          .children(differsAgents ? [u.chip("update-all-agents", `Update all differing agents (${differsAgents})`, false, (_e, cx) => this.updateAllAgents(true, cx))] : [])
+          .children(overwriteAgents ? [u.chip("keep-all-agents", "Keep all mine", false, (_e, cx) => this.updateAllAgents(false, cx))] : [])]
+      : [];
     const body = v_flex().id("import-body").flex_1().min_h(0).overflow_y_scrollbar().gap(8)
       .child(div().text_size(11.5).text_color(t.dim).child(`${v.source} · dry run, nothing written yet${staleLine}`))
       .children(paras.slice(0, 3).map((p) => para(t, p)))
+      .children(bulkRow)
       .child(h_flex().gap(10).pb(4).border_b_1().border_color(t.border).children(["Plan", "Item", "Detail"].map((h, i) => div().flex_none().w(i === 0 ? 150 : i === 1 ? 190 : 120).text_size(11.5).text_color(t.dim).child(h))))
       .children(listed.map((r) => this.planRow(t, u, r)))
       .children(identical.length ? [this.identicalRow(t, identical)] : [])
@@ -684,10 +735,11 @@ class FactoryImportDialog {
 class FactoryCompareDialog {
   constructor() { this.phase = "loading"; this.c = null; this.shown = {}; }
   async load(cx) {
-    let r;
     const yielder = typeof cx?.sleep === "function" ? () => cx.sleep(0) : undefined;
-    try { r = await factoryPlanFor({}, undefined, false, yielder); } catch { r = {}; }
-    this.c = r.view ? compare(r.view, props().factoryCompare) : null;
+    try {
+      const r = await factoryPlanFor({}, undefined, false, yielder);
+      this.c = r.view ? compare(r.view, props().factoryCompare) : null;
+    } catch { this.c = null; }
     this.phase = this.c ? "ready" : "error";
   }
   more(id) { return [this.shown[id], (_e, cx) => { this.shown[id] = (this.shown[id] ?? CHUNK) + CHUNK; cx.notify(); }]; }
@@ -736,6 +788,7 @@ export default class Agents extends View {
   init(_props, cx) {
     bind({ shared, modSettings });
     this.tab = "squads"; // the Squads | Agents switch of the page
+    this.barSeq = 0;
     const p = props() ?? {};
     this.dialog = p.pick ? new Picker() : p.agent !== undefined ? new AgentEditor() : p.squad !== undefined ? new SquadEditor() : p.export ? new ExportDialog() : p.import ? new ImportDialog() : p.factoryImport ? new FactoryImportDialog() : p.factoryCompare ? new FactoryCompareDialog() : null;
     if (!this.dialog) {
@@ -820,28 +873,53 @@ export default class Agents extends View {
 
   // The factory bar. On open: ask the network at most once per 5 minutes, else show the cache. The Refresh button always asks (force).
   // It replaces only the catalog cache: an imported copy is never touched here.
-  loadBar(cx, force) {
+  syncBar(cx) {
+    if (!this.started) return;
+    const url = factoryServices.url();
+    if (this.barUrl !== undefined && url !== this.barUrl) this.loadBar(cx, false, { inRender: true });
+  }
+
+  loadBar(cx, force, { inRender = false } = {}) {
     const S = factoryServices;
-    if (this.bar?.busy) return;
     const url = S.url();
-    if (!url) { this.bar = { loaded: true, none: true }; return cx.notify(); }
+    const urlChanged = this.barUrl !== undefined && this.barUrl !== url;
+    if (this.bar?.busy && !urlChanged) return;
+    const seq = ++this.barSeq;
+    this.barUrl = url;
+    if (!url) {
+      this.bar = { loaded: true, none: true, url: "" };
+      if (!inRender) cx.notify();
+      return;
+    }
     const parsed = S.parse(url);
-    if (!parsed.ok) { this.bar = { loaded: true, url, error: parsed.message ?? "The factory address is not valid" }; return cx.notify(); }
+    if (!parsed.ok) {
+      this.bar = { loaded: true, url, error: parsed.message ?? "The factory address is not valid" };
+      if (!inRender) cx.notify();
+      return;
+    }
     const ask = force || Date.now() - S.autoAt >= AUTO_MS;
     if (ask && !force) S.autoAt = Date.now();
-    this.bar = { ...this.bar, busy: true, url };
-    cx.notify();
+    const prev = this.bar?.url === url ? this.bar : null;
+    this.bar = { ...(prev ?? {}), none: false, busy: true, url };
+    if (!inRender) cx.notify();
     cx.spawn(async (cx) => {
       const bar = { loaded: true, busy: false, url };
       try {
-        const res = ask ? await S.refresh(parsed, { force }) : await S.read(parsed);
+        let res = ask ? await S.refresh(parsed, { force }) : await S.read(parsed);
+        if (urlChanged && !ask && res?.state === "unavailable" && !res.error) res = await S.refresh(parsed, { force: false });
+        if (seq !== this.barSeq || S.url() !== url) return;
         bar.res = res;
         const r = await factoryPlanFor({}, res, false, typeof cx?.sleep === "function" ? () => cx.sleep(0) : undefined);
+        if (seq !== this.barSeq || S.url() !== url) return;
         bar.view = r.view ?? null;
         bar.snapshot = r.snapshot ?? null;
-        const meta = { url, commit: res.commit, fetchedAt: res.fetchedAt, lastTry: res.lastTry, stale: res.state === "stale", unavailable: !r.view && res.state === "unavailable", error: res.error };
+        const meta = { url, commit: res.commit, fetchedAt: res.fetchedAt, lastTry: res.lastTry, stale: res.state === "stale", unavailable: !r.view && res.state === "unavailable", error: res.error, branch: res.resolved?.branch, folder: res.resolved?.folder };
         bar.bv = barView(meta, r.view?.counts ?? null, { now: Date.now(), importedCommits: importedCommits(loadConfig()) });
-      } catch { bar.error = "The check failed; the last copy is kept"; bar.bv = barView({ url, unavailable: !this.bar?.view }, null, { now: Date.now() }); }
+      } catch {
+        if (seq !== this.barSeq || S.url() !== url) return;
+        bar.error = "The check failed; the last copy is kept";
+        bar.bv = barView({ url, unavailable: !prev?.view }, null, { now: Date.now() });
+      }
       this.bar = bar;
       cx.notify();
     });
@@ -865,6 +943,7 @@ export default class Agents extends View {
     if (this.dialog) return this.dialog.render(cx);
     this.ensureStarted(cx);
     { const g = gated("drover-agents"); if (g) return g; }
+    this.syncBar(cx);
     const t = theme(), u = ui(t), cfg = loadConfig();
     const envs = this.counts(cfg, cx);
     // ▶ starts the agent or squad with no task, in a new tab of this space (Drover, a free helper),
@@ -921,7 +1000,7 @@ export default class Agents extends View {
         .child(sidebarButton(t, "mods/drover-agents/icons/clipboard-list.svg")))
       .child(v_flex().id("list").flex_1().min_h(0).overflow_y_scrollbar().px(24).py(16).gap(14)
         .when(this.firstRunVisible(), (el) => el.child(this.firstRunView(t, u)))
-        .child(factoryBarView(t, u, this.bar, { refresh: (_e, bcx) => this.loadBar(bcx ?? cx, true), review: () => factoryDialog({ factoryImport: true }), settings: () => openOverlay({ mod: "drover-config", kind: "dialog", width: 860, height: 620 }) }))
+        .child(factoryBarView(t, u, this.bar, { refresh: (_e, bcx) => this.loadBar(bcx ?? cx, true), review: () => factoryDialog({ factoryImport: true }), settings: () => openOverlay({ mod: "drover-config", kind: "dialog", width: 860, height: 620, props: { tab: "@factory" } }) }))
         // What the old screen offered and the artboard does not draw: where ▶ Start opens, Export and Import.
         .child(h_flex().id("tools").flex_wrap().gap(10).items_center().child(opensIn).child(div().flex_1())
           .child(u.button("export", "Export…", false, () => dialog({ export: true }, true)))

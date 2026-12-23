@@ -23,7 +23,9 @@ export const WORDING = {
 };
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const buttonLabel = (n) => `Import ${plural(n, "new item")}`;
+export const buttonLabel = (n, updates = 0) => (updates > 0
+  ? (n > 0 ? `Import ${n} new, update ${updates}` : `Update ${plural(updates, "item")}`)
+  : `Import ${plural(n, "new item")}`);
 
 export function dialogText({ agents, squads, source, commit }) {
   return WORDING.template
@@ -40,7 +42,7 @@ export function sourceOf(url) {
   return `${u.host}/${u.repo}${u.folder ? `/${u.folder}` : ""}`;
 }
 
-const STATE = { add: ["add", "Add"], keep: ["differs", "Differs · yours kept"], skip: ["skip", "Skip"], blocked: ["blocked", "Blocked"] };
+const STATE = { add: ["add", "Add"], overwrite: ["overwrite", "Update from factory"], keep: ["differs", "Differs · yours kept"], skip: ["skip", "Skip"], blocked: ["blocked", "Blocked"] };
 
 // Why a row is blocked, in words. A secret-shaped value is never echoed: only the field and the rule name.
 function reasonOf(blocked) {
@@ -52,16 +54,29 @@ function reasonOf(blocked) {
   }).join("; ");
 }
 
-// Only "skip" is a choice the person can make here. Copy and overwrite stay out of a factory import.
+// Choices the person can make in Review import: skip a new item, or explicitly overwrite a differing agent/squad (with required acks).
+// Souls remain add/skip/keep-only and are never overwritten.
 function sanitizePicks(picks) {
   const out = {};
   if (!isObj(picks)) return out;
-  for (const k of Object.keys(picks).sort()) if (/^(agent|squad|soul):/.test(k) && isObj(picks[k]) && picks[k].action === "skip") out[k] = { action: "skip" };
+  for (const k of Object.keys(picks).sort()) {
+    if (!/^(agent|squad|soul):/.test(k) || !isObj(picks[k])) continue;
+    const v = picks[k];
+    if (k.startsWith("soul:")) {
+      if (v.action === "skip") out[k] = { action: "skip" };
+      continue;
+    }
+    const e = {};
+    if (v.action === "skip" || v.action === "overwrite") e.action = v.action;
+    if (v.ackEnv === true) e.ackEnv = true;
+    if (v.ackSoul === true) e.ackSoul = true;
+    if (Object.keys(e).length) out[k] = e;
+  }
   return out;
 }
 
 const empty = (extra) => ({
-  ok: false, errors: [], rows: [], counts: { agents: 0, squads: 0, newItems: 0, held: 0, differs: 0, skip: 0, blocked: 0 },
+  ok: false, errors: [], rows: [], counts: { agents: 0, squads: 0, newItems: 0, updates: 0, held: 0, differs: 0, skip: 0, blocked: 0 },
   buttonLabel: buttonLabel(0), canImport: false, why: "", text: "", token: null, picks: {}, commit: "", url: "", source: "", ...extra,
 });
 
@@ -181,6 +196,7 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
       key: r.key, kind: r.kind, id: r.id, name: r.name, state, stateLabel,
       reason: r.action === "blocked" ? reasonOf(r.blocked) : "",
       warnings: (r.warnings ?? []).map((w) => w.text),
+      pendingAck: Array.isArray(r.pendingAck) ? r.pendingAck.slice() : [],
       held: Array.isArray(r.pendingAck) && r.pendingAck.length > 0,
     };
     if (r.kind === "agent") {
@@ -188,18 +204,24 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
       row.instructions = it ? textOf(soulTexts, it.soul) : "";
       row.soul = it?.soul ?? "";
       row.inUse = used.has(r.id);
+      row.hasEnv = Boolean(r.hasEnv);
+      row.envNames = Array.isArray(r.envNames) ? r.envNames.slice() : [];
+      row.ackEnv = chosen[r.key]?.ackEnv === true;
+      row.ackSoul = chosen[r.key]?.ackSoul === true;
       if (r.existing) row.localCommand = r.existing.command;
-      if (it && (row.inUse || state === "differs" || state === "add")) {
-        // What a start would really use: your agent when you have one (command, Extra instructions), else the incoming one; the soul and the shared rules as they will be.
+      if (it && (row.inUse || state === "differs" || state === "add" || state === "overwrite")) {
+        // What a start would really use: your agent when kept, or the incoming command/soul when added or explicitly updated (preserving your Extra instructions).
         const mine = r.existing;
-        const soulName = mine ? mine.soul ?? "" : it.soul ?? "";
+        const takingIncoming = !mine || state === "overwrite";
+        const soulName = takingIncoming ? it.soul ?? "" : mine.soul ?? "";
         row.effective = {
-          command: mine ? mine.command : it.command,
+          command: takingIncoming ? it.command : mine.command,
           extra: mine ? mine.instructions ?? "" : "",
           soul: soulName,
           soulText: soulUsed(soulName),
           sharedRules: soulUsed("_herd"),
-          ...(mine ? { incomingCommand: it.command, incomingSoulText: textOf(soulTexts, it.soul) } : {}),
+          ...(mine && state !== "overwrite" ? { incomingCommand: it.command, incomingSoulText: textOf(soulTexts, it.soul) } : {}),
+          ...(mine && state === "overwrite" ? { previousCommand: mine.command } : {}),
         };
       }
       if (it) {
@@ -227,16 +249,18 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
     return row;
   });
 
-  const writes = plan.rows.filter((r) => (r.action === "add" || r.action === "copy" || r.action === "overwrite") && !(r.pendingAck ?? []).length).length;
+  const adds = plan.rows.filter((r) => (r.action === "add" || r.action === "copy") && !(r.pendingAck ?? []).length).length;
+  const updates = plan.rows.filter((r) => r.action === "overwrite" && !(r.pendingAck ?? []).length).length;
+  const writes = adds + updates;
   const counts = {
-    agents: parsed.count.agents, squads: parsed.count.squads, newItems: writes,
+    agents: parsed.count.agents, squads: parsed.count.squads, newItems: adds, updates,
     held: rows.filter((r) => r.held).length, differs: rows.filter((r) => r.state === "differs").length,
     skip: rows.filter((r) => r.state === "skip").length, blocked: rows.filter((r) => r.state === "blocked").length,
   };
   let why = "";
   if (snapshot.stale === true) why = "The factory is offline: this is the last copy that was fetched. Refresh before importing.";
   else if (counts.blocked) why = `${plural(counts.blocked, "row")} blocked: a blocked row stops the whole plan. Fix the factory, then refresh.`;
-  else if (counts.held) why = "A row needs an acknowledgement that this view does not offer.";
+  else if (counts.held) why = "Tick the acknowledgement on each held item before confirming.";
   else if (writes === 0) why = "Nothing new to import.";
   const canImport = why === "";
   // Rows carry the full soul texts only so the person can read them. Small plans keep the exact legacy token bytes;
@@ -251,7 +275,7 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
   const token = sha256(stableJson({ v: 1, commit, url, plan: plan.token, rows: rowsDigest }));
 
   const view = {
-    ok: true, errors: [], stale: snapshot.stale === true, rows, counts, buttonLabel: buttonLabel(writes), canImport, why, token, picks: chosen, commit, url, source,
+    ok: true, errors: [], stale: snapshot.stale === true, rows, counts, buttonLabel: buttonLabel(adds, updates), canImport, why, token, picks: chosen, commit, url, source,
     text: dialogText({ agents: parsed.count.agents, squads: parsed.count.squads, source, commit }),
     cancelLabel: WORDING.cancel,
   };
@@ -277,9 +301,10 @@ export function confirmImport(view, cfg, snapshot, ctx = {}, picks) {
 export const cancelImport = () => ({ written: false });
 
 // Compare is read-only: a copy of what is local and what is incoming. null for a row that cannot be compared.
+// Pure ES JSON deep copy so it runs identically in Herdr's QuickJS runtime.
 export function compare(view, key) {
   const d = isObj(view) && view.details && own(view.details, key) ? view.details[key] : null;
-  return d ? structuredClone(d) : null;
+  return d ? JSON.parse(JSON.stringify(d)) : null;
 }
 
 const same = (a, b) => a.name === b.name && a.leader === b.leader && stableJson(a.members.map((m) => ({ agent: m.agent, role: m.role }))) === stableJson(b.members.map((m) => ({ agent: m.agent, role: m.role })));

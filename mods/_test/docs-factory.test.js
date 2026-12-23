@@ -22,8 +22,9 @@ test("agents documentation gives the factory layout, hosting URL forms, and priv
   const text = read("docs/agents.md");
   for (const s of ["`factory.md`", "`agents/<id>.md`", "`agents/_herd.md`", "`squads/<id>.md`", "GitHub", "GitLab", "public or private", "credential helper", "never put a token in the URL"]) assert.ok(text.includes(s), s);
   assert.ok(!text.includes("squads/<id>.json"), "the implemented squad file extension is .md");
-  assert.ok(text.includes("rows that already exist and differ are kept unchanged, never overwritten"), "factory updates never overwrite local rows");
-  assert.ok(!text.includes("added, kept or overwritten"), "factory import offers no overwrite path");
+  assert.ok(text.includes("Rows that already exist and differ are kept unchanged by default"), "factory updates keep local rows by default");
+  assert.ok(text.includes("Refreshing the factory later never changes the copies you already imported"), "refresh never overwrites local rows");
+  assert.ok(text.includes("explicitly pick **Update**"), "Review import documents explicit opt-in updates");
 });
 
 test("factory publishing docs require reading the whole exported herd before pushing", () => {

@@ -472,3 +472,148 @@ test("R1: the dialog line carries the time the catalog was last checked when it 
   const { v, cx } = await dialog();
   assert.match(text(draw(v, cx).rec), /Last checked \d\d:\d\d · offline/);
 });
+
+test("bar: setting a factory URL while Squads is open reloads the bar immediately, even with nothing new to import", async () => {
+  let activeUrl = "";
+  S.url = () => activeUrl;
+  const full = fcfg();
+  host.state["drover.agents"] = {
+    agents: full.agents.map((a) => ({ ...a, instructions: "" })),
+    squads: full.squads.map((s) => ({ ...s })),
+  };
+  const allSouls = { analyst: "# Soul: Analyst (a)\nCareful.\n", engineer: SOUL_ENG_IN, same: "# Soul: Same (s)\nSame.\n", _herd: "# Herd\n" };
+  S.facts = async () => ({
+    envIds: new Set(), home: "/home/me", supported: 1,
+    localSouls: Object.fromEntries(Object.entries(allSouls).filter(([k]) => k !== "_herd").map(([k, v]) => [k, soulHash(v, allSouls._herd)])),
+    localSoulTexts: allSouls,
+  });
+  const { v, cx } = await panel((x) => x.bar?.loaded);
+  assert.ok(text(draw(v, cx).rec).includes("No factory set"));
+
+  activeUrl = URL1;
+  draw(v, cx);
+  await until(() => v.bar?.loaded && !v.bar?.none && !v.bar?.busy, "bar reloaded after factory_url set");
+  const { root, rec } = draw(v, cx);
+  const t = text(rec);
+  assert.ok(!t.includes("No factory set"), "no longer says No factory set");
+  assert.ok(t.includes("github.com/acme/factory · main · /factory"), t);
+  assert.ok(t.includes("0 new"), `shows 0 new when nothing to import: ${t}`);
+  assert.ok(findNode(root, "factory-refresh"));
+  assert.ok(findNode(root, "factory-review"));
+});
+
+test("bar: switching or clearing the factory URL while Squads is open updates the bar and drops stale in-flight loads", async () => {
+  const URL2 = "https://github.com/acme/other/tree/main/factory";
+  let activeUrl = URL1;
+  S.url = () => activeUrl;
+  let releaseFirst;
+  S.refresh = (p, o) => {
+    calls.refresh.push({ repo: p.repo, ...o });
+    if (p.repo === "acme/factory") return new Promise((r) => { releaseFirst = () => r(fetched(tree(), { url: "https://github.com/acme/factory" })); });
+    return Promise.resolve(fetched(tree(), { url: "https://github.com/acme/other" }));
+  };
+  S.read = async (p) => fetched(tree(), { url: `https://github.com/${p.repo}` });
+
+  const { v, cx } = await mount({});
+  await until(() => v.bar?.busy && v.bar?.url === URL1, "first URL load in flight");
+
+  activeUrl = URL2;
+  draw(v, cx);
+  await until(() => v.bar?.loaded && !v.bar?.busy && v.bar?.url === URL2, "second URL loaded");
+  releaseFirst();
+  await drain();
+  assert.ok(text(draw(v, cx).rec).includes("github.com/acme/other · main · /factory"), "stale first load did not overwrite second URL");
+
+  activeUrl = "";
+  const cleared = draw(v, cx);
+  assert.ok(text(cleared.rec).includes("No factory set"), "clearing URL resets bar to No factory set");
+  assert.equal(findNode(cleared.root, "factory-review"), undefined);
+});
+
+test("bar: Change in Settings opens drover-config directly on the Squads & factory tab", async () => {
+  S.url = () => "";
+  const { v, cx } = await panel((x) => x.bar?.loaded);
+  click(draw(v, cx).root, "factory-settings", cx);
+  const o = opened.at(-1);
+  assert.equal(o.mod, "drover-config");
+  assert.deepEqual(o.props, { tab: "@factory" });
+});
+
+test("dialog: Update on a differing agent replaces its command from factory while keeping local extra instructions, even with 0 new items", async () => {
+  const full = fcfg();
+  host.state["drover.agents"] = {
+    agents: full.agents.map((a) => (a.id === "engineer" ? { ...a, command: "claude --model local", instructions: "local extra" } : { ...a, instructions: "" })),
+    squads: full.squads.map((s) => ({ ...s })),
+  };
+  const allSouls = { analyst: "# Soul: Analyst (a)\nCareful.\n", engineer: SOUL_ENG_IN, same: "# Soul: Same (s)\nSame.\n", _herd: "# Herd\n" };
+  S.facts = async () => ({
+    envIds: new Set(), home: "/home/me", supported: 1,
+    localSouls: Object.fromEntries(Object.entries(allSouls).filter(([k]) => k !== "_herd").map(([k, val]) => [k, soulHash(val, allSouls._herd)])),
+    localSoulTexts: allSouls,
+  });
+  const { v, cx } = await dialog();
+  const initial = draw(v, cx);
+  assert.equal(v.dialog.view.canImport, false, "nothing opted in yet");
+  assert.ok(findNode(initial.root, "update-agent:engineer"));
+  assert.ok(findNode(initial.root, "update-all-agents"));
+
+  click(initial.root, "update-agent:engineer", cx);
+  await until(() => v.dialog.view?.canImport === true, "engineer marked for update");
+  const armed = draw(v, cx);
+  const t = text(armed.rec);
+  assert.ok(t.includes("Update from factory"));
+  assert.ok(t.includes("New command (will replace yours)"));
+  assert.ok(t.includes("claude --model incoming"));
+  assert.ok(t.includes("Previous command (replaced)"));
+  assert.ok(t.includes("claude --model local"));
+  assert.ok(t.includes("Update 1 item"));
+  assert.ok(findNode(armed.root, "keep-agent:engineer"));
+
+  sets.length = 0;
+  click(armed.root, "import", cx);
+  await until(() => sets.length > 0, "updated agent saved");
+  await drain();
+  const saved = host.state["drover.agents"].agents.find((a) => a.id === "engineer");
+  assert.equal(saved.command, "claude --model incoming");
+  assert.equal(saved.instructions, "local extra");
+  assert.equal(saved.version, 2);
+  assert.ok(text(draw(v, cx).rec).includes("Updated 1 item from the factory. Nothing was started."));
+});
+
+test("dialog: Update all differing agents selects all differing agents and enforces env ack before confirming", async () => {
+  const full = fcfg();
+  host.state["drover.agents"] = {
+    agents: full.agents.map((a) => (a.id === "engineer"
+      ? { ...a, command: "claude --model local-eng", instructions: "keep eng", envLog: ["2026-12-01 set TOKEN"] }
+      : a.id === "same" ? { ...a, command: "claude --model local-same", instructions: "" } : { ...a, instructions: "" })),
+    squads: full.squads.map((s) => ({ ...s })),
+  };
+  const allSouls = { analyst: "# Soul: Analyst (a)\nCareful.\n", engineer: SOUL_ENG_IN, same: "# Soul: Same (s)\nSame.\n", _herd: "# Herd\n" };
+  S.facts = async () => ({
+    envIds: new Set(["engineer"]), home: "/home/me", supported: 1,
+    localSouls: Object.fromEntries(Object.entries(allSouls).filter(([k]) => k !== "_herd").map(([k, val]) => [k, soulHash(val, allSouls._herd)])),
+    localSoulTexts: allSouls,
+  });
+  const { v, cx } = await dialog();
+  click(draw(v, cx).root, "update-all-agents", cx);
+  await until(() => v.dialog.view?.rows.filter((r) => r.state === "overwrite").length === 2, "both differing agents selected");
+  assert.equal(v.dialog.view.canImport, false, "held until engineer env ack is ticked");
+  sets.length = 0;
+  const heldDraw = draw(v, cx);
+  click(heldDraw.root, "import", cx);
+  await drain();
+  assert.deepEqual(sets, [], "cannot confirm while env ack is missing");
+  assert.ok(findNode(heldDraw.root, "keep-all-agents"));
+
+  click(heldDraw.root, "ack-env-agent:engineer", cx);
+  await until(() => v.dialog.view?.canImport === true, "env ack ticked");
+  click(draw(v, cx).root, "import", cx);
+  await until(() => sets.length > 0, "both updated agents saved");
+  await drain();
+  const eng = host.state["drover.agents"].agents.find((a) => a.id === "engineer");
+  const same = host.state["drover.agents"].agents.find((a) => a.id === "same");
+  assert.equal(eng.command, "claude --model incoming");
+  assert.equal(eng.instructions, "keep eng");
+  assert.deepEqual(eng.envLog, ["2026-12-01 set TOKEN"]);
+  assert.equal(same.command, "claude --model x");
+});
