@@ -3,7 +3,7 @@ schema_version: 1
 id: "trail-boss"
 name: "Trail Boss"
 role: "Leader of a Cattle Drive"
-command: "claude --model claude-sonnet-5-5 --effort medium --permission-mode auto"
+command: "claude --model claude-sonnet-5-6 --effort medium --permission-mode auto"
 version: 1
 ---
 # Soul: Trail Boss (leader of a Cattle Drive)

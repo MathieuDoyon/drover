@@ -3,7 +3,7 @@ schema_version: 1
 id: "architect"
 name: "Architect"
 role: "Scoping squad"
-command: "claude --model claude-opus-5-5 --effort high --permission-mode auto"
+command: "claude --model claude-opus-5-6 --effort high --permission-mode auto"
 version: 1
 ---
 # Soul: Architect (Scoping squad)

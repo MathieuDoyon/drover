@@ -68,7 +68,7 @@ test("the parsed factory keeps the tracked meaning: commands, souls, leaders, me
   const scoping = source.squads.find((s) => s.id === "scoping");
   assert.equal(scoping.leader, "pm");
   assert.deepEqual(scoping.members.map((m) => m.agent), ["architect", "qa", "security", "writer", "scout"]);
-  assert.equal(source.agents.find((a) => a.id === "wrangler-2").command, "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium");
+  assert.equal(source.agents.find((a) => a.id === "wrangler-2").command, "codex --no-daemon --model gpt-6.2-sol -c model_reasoning_effort=medium");
   for (const name of Object.keys(source.souls)) assert.equal(parsed.souls[name], source.souls[name].replace(/\r\n/g, "\n"), name);
 });
 

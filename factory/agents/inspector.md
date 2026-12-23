@@ -3,7 +3,7 @@ schema_version: 1
 id: "inspector"
 name: "Inspector"
 role: "The brand inspector"
-command: "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium"
+command: "codex --no-daemon --model gpt-6.2-sol -c model_reasoning_effort=medium"
 version: 1
 ---
 # Soul: Inspector (the brand inspector)

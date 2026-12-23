@@ -3,7 +3,7 @@ schema_version: 1
 id: "wrangler"
 name: "Wrangler"
 role: "The hand that writes the code"
-command: "claude --model claude-sonnet-5-5 --effort medium --permission-mode auto"
+command: "claude --model claude-sonnet-5-6 --effort medium --permission-mode auto"
 version: 1
 ---
 # Soul: Wrangler (the hand that writes the code)

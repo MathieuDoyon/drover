@@ -3,7 +3,7 @@ schema_version: 1
 id: "writer"
 name: "Writer"
 role: "Scoping squad"
-command: "claude --model claude-sonnet-5-5 --effort medium --permission-mode auto"
+command: "claude --model claude-sonnet-5-6 --effort medium --permission-mode auto"
 version: 1
 ---
 # Soul: Writer (Scoping squad)

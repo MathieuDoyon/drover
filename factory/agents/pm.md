@@ -3,7 +3,7 @@ schema_version: 1
 id: "pm"
 name: "PM"
 role: "Leader of a Scoping squad"
-command: "claude --model claude-sonnet-5-5 --effort medium --permission-mode auto"
+command: "claude --model claude-sonnet-5-6 --effort medium --permission-mode auto"
 version: 1
 ---
 # Soul: PM (leader of a Scoping squad)

@@ -54,7 +54,7 @@ class AgentEditor {
     this.fallbackLocked = Boolean(this.agent?.id === "drover" && !cfg.agents.some((a) => a.id !== this.agent.id && a.coordinator === true));
     const a = this.agent ?? { name: "", command: "claude", instructions: "" };
     this.name = InputState.new({ placeholder: "Opus dev", value: a.name });
-    this.command = InputState.new({ placeholder: "claude --model claude-opus-5-5", value: a.command });
+    this.command = InputState.new({ placeholder: "claude --model claude-opus-5-6", value: a.command });
     this.instructions = TextareaState.new({ placeholder: "Soul / standing instructions, sent before every task", value: a.instructions, rows: 6 });
     this.error = null;
     this.rows = [];

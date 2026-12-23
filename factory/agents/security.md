@@ -3,7 +3,7 @@ schema_version: 1
 id: "security"
 name: "Security"
 role: "Scoping squad"
-command: "codex --no-daemon --model gpt-6.1-sol -c model_reasoning_effort=medium"
+command: "codex --no-daemon --model gpt-6.2-sol -c model_reasoning_effort=medium"
 version: 1
 ---
 # Soul: Security (Scoping squad)
