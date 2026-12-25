@@ -513,9 +513,13 @@ export function factoryFile(f) {
 }
 
 // The local facts a factory confirm binds: the soul hashes and the text of every local soul.
-const factsOf = (ctx) => (isObj(ctx?.localSoulTexts)
-  ? sha256(stableJson({ souls: isObj(ctx.localSouls) ? ctx.localSouls : {}, texts: Object.fromEntries(Object.keys(ctx.localSoulTexts).map((k) => [k, sha256(String(ctx.localSoulTexts[k]))])) }))
-  : null);
+// legacySouls: the names whose text was read from the legacy installed mod file (no data copy). Bound too, so a data copy that appears is a change.
+const legacyOf = (ctx) => (Array.isArray(ctx?.legacySouls) ? ctx.legacySouls.filter((n) => typeof n === "string").sort() : []);
+const factsInput = (ctx) => {
+  const legacy = legacyOf(ctx);
+  return stableJson({ souls: isObj(ctx.localSouls) ? ctx.localSouls : {}, texts: Object.fromEntries(Object.keys(ctx.localSoulTexts).map((k) => [k, sha256(String(ctx.localSoulTexts[k]))])), ...(legacy.length ? { legacy } : {}) });
+};
+const factsOf = (ctx) => (isObj(ctx?.localSoulTexts) ? sha256(factsInput(ctx)) : null);
 
 export function factoryPlan(cfg, factory, ctx = {}, choices = {}) {
   return plan(cfg, factoryFile(factory), { ...ctx, factory }, choices);
@@ -545,7 +549,7 @@ export async function prewarmFactoryPlan(cfg, factory, ctx = {}, yielder) {
     if (typeof text === "string") await soulHashAsync(text, herd, yielder);
   }
   if (isObj(ctx?.localSoulTexts)) for (const k of Object.keys(ctx.localSoulTexts).sort()) await sha256Async(String(ctx.localSoulTexts[k]), yielder);
-  if (isObj(ctx?.localSoulTexts)) await sha256Async(stableJson({ souls: isObj(ctx.localSouls) ? ctx.localSouls : {}, texts: Object.fromEntries(Object.keys(ctx.localSoulTexts).map((k) => [k, sha256(String(ctx.localSoulTexts[k]))])) }), yielder);
+  if (isObj(ctx?.localSoulTexts)) await sha256Async(factsInput(ctx), yielder);
   if (isObj(factory) && isObj(factory.origin) && Array.isArray(factory.agents) && Array.isArray(factory.squads) && isObj(factory.souls)) {
     const fileText = factoryFile(factory);
     const supported = ctx.supported ?? VERSION;
@@ -570,7 +574,7 @@ function normChoices(c) {
     const v = c[key];
     if (!/^(agent|squad|soul):/.test(key) || !isObj(v)) continue;
     const e = {};
-    if (key.startsWith("soul:")) { if (v.action === "skip") out[key] = { action: "skip" }; continue; } // a soul is added or kept, never overwritten
+    if (key.startsWith("soul:")) { if (v.action === "skip" || v.action === "overwrite") out[key] = { action: v.action }; continue; } // a soul file: skip a missing one, or replace an existing differing one
     if (CHOICES.includes(v.action)) e.action = v.action;
     if (v.ackEnv === true) e.ackEnv = true;
     if (v.ackSoul === true) e.ackSoul = true;
@@ -634,10 +638,11 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
     let action = "add";
     if (has) {
       if (mine === text) action = "skip";
+      else if (c.action === "overwrite" && mine !== undefined) action = "overwrite"; // only a file whose text is known: the write is guarded by it
       else { action = "keep"; warnings.push({ code: "soul-differs", text: `Your ${name} soul differs from the sender's; yours is kept`, field: "text" }); }
     } else if (c.action === "skip") action = "skip";
-    if (action === "add") addedSouls.add(name);
-    rows.push({ ...base, action, blocked: [], warnings, item: { name, text }, ...(has ? { existing: { text: mine ?? "" } } : {}) });
+    if (action === "add" || action === "overwrite") addedSouls.add(name);
+    rows.push({ ...base, action, blocked: [], warnings, item: { name, text }, ...(has ? { existing: { text: mine ?? "", ...(legacyOf(ctx).includes(name) ? { legacy: true } : {}) } } : {}) });
   });
 
   file.agents.forEach((raw, i) => {
@@ -775,11 +780,14 @@ export function plan(cfg, text, ctx = {}, choices = {}) {
         if (r?.action === "keep" && r.existing && r.item) clashes.push({ agent: ref, localCommand: r.existing.command, incomingCommand: r.item.command });
       }
     }
+    // A factory squad that is not written (a new one left out, an existing one not overwritten) does not need its agents: the references stay as they are
+    // and nothing blocks. A JSON import keeps its rule: every squad must resolve.
+    const untaken = Boolean(inc) && !blocked.length && (cfg.squads.some((s) => s.id === item.id) ? norm[key]?.action !== "overwrite" : norm[key]?.action === "skip");
     if (!blocked.length) {
       const resolve = (id) => {
         const hit = avail.has(id) ? avail.get(id) : cfgAgentIds.has(id) ? id : undefined;
         if (hit) return hit;
-        blocked.push({ code: hit === null ? "ref-unavailable" : "ref-missing", ref: scanSecrets(id).length ? "" : id });
+        if (!untaken) blocked.push({ code: hit === null ? "ref-unavailable" : "ref-missing", ref: scanSecrets(id).length ? "" : id });
         return id;
       };
       item.leader = resolve(item.leader);
@@ -854,10 +862,17 @@ export function apply(cfg, p, ctx = {}) {
     if (r.pendingAck.length) { held.push(r.key); continue; }
     const it = r.item;
     if (r.kind === "soul") {
-      // A soul is only ever added: one that exists now (here, or in the data dir) is never replaced.
-      if (r.action !== "add" || !SOUL_KEY.test(String(it.name)) || scanSecrets(String(it.name)).length || typeof it.text !== "string" || !it.text.trim() || scanSecrets(it.text).length) return { error: "The plan has a soul it cannot write" };
-      if (!isObj(ctx.localSoulTexts) || own(ctx.localSoulTexts, it.name)) return { stale: true };
-      souls.push({ name: it.name, text: it.text });
+      // A soul is added when its file is missing now, or replaced when it still holds exactly the text that was previewed.
+      if (!["add", "overwrite"].includes(r.action) || !SOUL_KEY.test(String(it.name)) || scanSecrets(String(it.name)).length || typeof it.text !== "string" || !it.text.trim() || scanSecrets(it.text).length) return { error: "The plan has a soul it cannot write" };
+      if (!isObj(ctx.localSoulTexts)) return { stale: true };
+      if (r.action === "add") {
+        if (own(ctx.localSoulTexts, it.name)) return { stale: true };
+        souls.push({ name: it.name, text: it.text });
+      } else {
+        const expected = r.existing?.text;
+        if (typeof expected !== "string" || !own(ctx.localSoulTexts, it.name) || ctx.localSoulTexts[it.name] !== expected) return { stale: true };
+        souls.push({ name: it.name, text: it.text, replace: true, expected, ...(r.existing?.legacy === true ? { legacy: true } : {}) });
+      }
       applied.push({ key: r.key, action: r.action, id: it.name });
       continue;
     }

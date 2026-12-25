@@ -114,5 +114,5 @@ test("long-content tokens keep the old behavior matrix: stable rebuilds, any con
   assert.equal(one.token, two.token);
   const changed = { ...files, "agents/a7.md": `${files["agents/a7.md"]}x` };
   assert.notEqual(importView(cfg, snap(changed), ctx, {}).token, one.token);
-  assert.notEqual(importView(cfg, snap(files), ctx, { "agent:a7": { action: "skip" } }).token, one.token);
+  assert.notEqual(importView(cfg, snap(files), ctx, { "squad:s7": { add: false } }).token, one.token);
 });

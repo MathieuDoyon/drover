@@ -76,19 +76,19 @@ const withBlocked = () => {
 
 // ---- the four plan states
 
-test("plan: add, 'Differs · yours kept', skip and blocked (with the reason) are told apart", () => {
+test("plan: new, update available, up to date and blocked are told apart in plain words", () => {
   const v = view(localCfg(), snap(withBlocked()));
   assert.equal(v.ok, true, JSON.stringify(v.errors));
-  assert.deepEqual([row(v, "agent:analyst").state, row(v, "agent:analyst").stateLabel], ["add", "Add"]);
-  assert.deepEqual([row(v, "agent:engineer").state, row(v, "agent:engineer").stateLabel], ["differs", "Differs · yours kept"]);
-  assert.deepEqual([row(v, "agent:same").state, row(v, "agent:same").stateLabel], ["skip", "Skip"]);
-  assert.deepEqual([row(v, "squad:twin").state, row(v, "squad:twin").stateLabel], ["skip", "Skip"]);
-  assert.deepEqual([row(v, "squad:old").state, row(v, "squad:old").stateLabel], ["differs", "Differs · yours kept"]);
+  assert.deepEqual([row(v, "agent:analyst").state, row(v, "agent:analyst").stateLabel], ["new", "New agent"]);
+  assert.deepEqual([row(v, "agent:engineer").state, row(v, "agent:engineer").stateLabel], ["update", "Update available"]);
+  assert.equal(row(v, "agent:same"), undefined, "an identical agent collapses");
+  assert.ok(v.upToDate.agents.includes("same") && v.upToDate.squads.includes("twin"));
+  assert.deepEqual([row(v, "squad:old").state, row(v, "squad:old").stateLabel], ["update", "Update available"]);
   const b = row(v, "agent:leak");
   assert.deepEqual([b.state, b.stateLabel], ["blocked", "Blocked"]);
   assert.ok(b.reason.length > 0);
   assert.ok(!JSON.stringify(v).includes(GHP), "the secret is never echoed");
-  assert.equal(b.command, "", "a blocked row shows no text of the file");
+  assert.equal(b.command ?? "", "", "a blocked row shows no text of the file");
 });
 
 test("plan: a squad that uses a clashing agent shows that agent with the local command, apart from the incoming one", () => {
@@ -101,15 +101,16 @@ test("plan: a squad that uses a clashing agent shows that agent with the local c
 
 // ---- every command and instruction in full
 
-test("rows show every command and instruction in full, never cut", () => {
+test("rows keep every command and instruction in full for Details; the line shown is short", () => {
   const v = view();
   assert.equal(row(v, "agent:long").command, LONG);
   assert.equal(row(v, "agent:long").command.length, LONG.length);
+  assert.ok(row(v, "agent:long").commandLine.length <= 100);
   assert.equal(row(v, "agent:analyst").instructions, SOUL_ANALYST);
   assert.equal(row(v, "agent:engineer").instructions, SOUL_ENGINEER_IN);
-  assert.equal(row(v, "soul:analyst").text, SOUL_ANALYST);
+  assert.equal(row(v, "rules:_herd").instructions, HERD);
+  assert.equal(v.rows.some((r) => r.key.startsWith("soul:")), false);
   assert.deepEqual(row(v, "squad:team").members, [{ agent: "analyst", role: "Analyst" }, { agent: "engineer", role: "Builder" }]);
-  assert.ok(!/…|\.\.\.$/.test(row(v, "agent:long").command));
 });
 
 test("markdown stays inert text: instructions are plain strings, no html is made", () => {
@@ -123,69 +124,43 @@ test("markdown stays inert text: instructions are plain strings, no html is made
 
 // ---- counts, button, writes
 
-test("button label is 'Import N new items' and N equals the real writes", () => {
-  const cfg = localCfg();
-  const ctx = ctxOf();
-  const v = importView(cfg, snap(tree()), ctx, {});
-  const real = apply(cfg, v.plan, ctx);
-  assert.equal(real.error, undefined);
-  assert.equal(v.counts.newItems, real.applied.length + real.held.length);
-  assert.equal(v.counts.newItems, 6);
-  assert.equal(v.buttonLabel, "Import 6 new items");
-  assert.equal(v.canImport, true);
-  const one = importView(cfg, snap(tree()), ctx, { "agent:analyst": { action: "skip" }, "agent:trap": { action: "skip" }, "agent:long": { action: "skip" }, "squad:team": { action: "skip" }, "soul:_herd": { action: "skip" } });
-  const real1 = apply(cfg, one.plan, ctx);
-  assert.equal(one.counts.newItems, real1.applied.length);
-  assert.equal(one.buttonLabel, `Import ${real1.applied.length} new item${real1.applied.length === 1 ? "" : "s"}`);
-});
-
-test("nothing new: the button says 0 and Import is disabled", () => {
-  const v = view(localCfg(), snap(tree(factoryCfg())), ctxOf(), Object.fromEntries(["agent:analyst", "agent:trap", "agent:long", "squad:team", "soul:analyst", "soul:_herd"].map((k) => [k, { action: "skip" }])));
-  assert.equal(v.counts.newItems, 0);
-  assert.equal(v.buttonLabel, "Import 0 new items");
+test("nothing ticked: the button is disabled and the footer says why", () => {
+  const off = Object.fromEntries(["agent:analyst", "agent:trap", "agent:long", "squad:team"].map((k) => [k, { add: false }]));
+  off["rules:_herd"] = { restore: false };
+  off["agent:analyst"] = { add: false };
+  const v = view(localCfg(), snap(tree(factoryCfg())), ctxOf(), off);
   assert.equal(v.canImport, false);
+  assert.equal(v.buttonLabel, "Import");
+  assert.match(v.footer.reason, /nothing is ticked/i);
 });
 
-test("counts: totals of the factory plus new and differs", () => {
+test("counts: totals of the factory plus what is new and what differs", () => {
   const v = view();
   assert.equal(v.counts.agents, 5);
   assert.equal(v.counts.squads, 3);
-  assert.equal(v.counts.differs, 3); // engineer agent, engineer soul, old squad
+  assert.equal(v.counts.differs, 2); // engineer agent, old squad
+  assert.equal(v.counts.newItems, 5); // analyst, trap, long, team and the missing shared rules
 });
 
 // ---- the wording of section 8
 
-const expectedText = (n, m, source, commit) => [
-  `Import a local copy of ${n} and ${m} from ${source} at ${commit}.`,
-  "Review every launch command and instruction below, including existing agents that these squads use. The list shows the full command, not a short form.",
-  "Items that already exist and differ are kept unchanged. Compare shows the differences.",
-  "Importing runs nothing. A command runs only when you start an agent or squad, and then it runs with your user permissions.",
-  "Agent instructions come from the factory and are untrusted text. Drover does not run them in a sandbox and does not audit them.",
-  "Refreshing the factory never changes the copies you imported. No environment values or secrets are imported.",
-  "Clicking Import confirms this exact plan.",
-].join("\n\n");
-
-test("wording: the section 8 text is shown verbatim with the brackets filled", () => {
+test("wording: one header line (source @ short commit) and one short safety line", () => {
   const v = view();
-  assert.equal(v.text, expectedText("5 agents", "3 squads", "github.com/acme/factory/factory", C1));
-  assert.ok(WORDING.template.includes("[N agents]") && WORDING.template.includes("[M squads]") && WORDING.template.includes("[host/repository/folder]") && WORDING.template.includes("[resolved commit]"));
+  assert.equal(v.header, `github.com/acme/factory/factory @ ${C1.slice(0, 7)}`);
+  assert.equal(v.fullCommit, C1);
+  assert.equal(v.text, `${v.header}\n${WORDING.safety}`);
   assert.equal(WORDING.cancel, "Cancel");
-});
-
-test("wording: one agent and one squad read as singular", () => {
-  const cfg = { agents: [{ id: "solo", name: "Solo", command: "claude", version: 1 }], squads: [{ id: "one", name: "One", leader: "solo", members: [{ agent: "solo", role: "Lead" }], version: 1 }] };
-  const v = importView({ agents: [], squads: [] }, snap(tree(cfg, {})), ctxOf({ localSouls: {}, localSoulTexts: {} }), {});
-  assert.ok(v.text.startsWith(`Import a local copy of 1 agent and 1 squad from github.com/acme/factory/factory at ${C1}.`), v.text);
+  assert.equal(WORDING.safety.includes("\n"), false);
+  assert.ok(WORDING.safety.length < 130);
 });
 
 test("wording: no claim of a sandbox, an audit, safety, a live link or an automatic update", () => {
-  const all = [WORDING.template, view().text, view().buttonLabel, WORDING.cancel].join("\n");
-  const rest = all.split("Drover does not run them in a sandbox and does not audit them.").join("");
+  const all = [WORDING.safety, view().text, view().buttonLabel, WORDING.cancel].join("\n");
   for (const re of [/sandbox/i, /audit/i, /\bsafe/i, /\bsecure/i, /verified/i, /\btrusted\b/i, /\bscan/i, /\blive\b/i, /\bsync/i, /auto-?(matic|update)/i, /always up/i, /kept up to date/i, /\bproof\b|\bproves?\b/i]) {
-    assert.ok(!re.test(rest), `the wording must not say ${re}`);
+    assert.ok(!re.test(all), `the wording must not say ${re}`);
   }
   assert.ok(all.includes("untrusted text"));
-  assert.ok(all.includes("does not audit them"));
+  assert.ok(all.includes("runs nothing"));
 });
 
 // ---- who may confirm
@@ -226,7 +201,7 @@ test("confirm: the same inputs confirm and write exactly the previewed rows", ()
   const r = confirmImport(v, cfg, s, ctx);
   assert.equal(r.stale, undefined);
   assert.equal(r.error, undefined);
-  assert.equal(r.applied.length, v.counts.newItems);
+  assert.equal(r.applied.length, 6, "3 new agents, 1 squad, the instructions of analyst and the shared rules");
   assert.ok(r.config.agents.some((a) => a.id === "analyst" && a.origin.commit === C1));
   assert.deepEqual(r.souls.map((x) => x.name).sort(), ["_herd", "analyst"]);
   assert.equal(r.config.agents.find((a) => a.id === "engineer").command, "claude --model local", "yours is kept");
@@ -274,9 +249,9 @@ test("confirm: a different choice is a different plan and needs a new preview", 
   const ctx = ctxOf();
   const s = snap(tree());
   const v = importView(cfg, s, ctx, {});
-  const v2 = importView(cfg, s, ctx, { "agent:trap": { action: "skip" } });
+  const v2 = importView(cfg, s, ctx, { "agent:trap": { add: false } });
   assert.notEqual(v.token, v2.token);
-  assert.equal(confirmImport(v, cfg, s, ctx, { "agent:trap": { action: "skip" } }).stale, true);
+  assert.equal(confirmImport(v, cfg, s, ctx, { "agent:trap": { add: false } }).stale, true);
 });
 
 test("confirm: a plan that cannot be confirmed is refused, and a repeated click adds nothing twice", () => {
@@ -345,9 +320,7 @@ test("Compare is read-only and shows local and incoming command, instructions, c
   const sq = compare(v, "squad:old");
   assert.equal(sq.local.name, "Old local");
   assert.equal(sq.incoming.name, "Old factory");
-  const so = compare(v, "soul:engineer");
-  assert.equal(so.local.soulText, SOUL_ENGINEER_LOCAL);
-  assert.equal(so.incoming.soulText, SOUL_ENGINEER_IN);
+  assert.equal(compare(v, "soul:engineer"), null, "an instructions file is compared inside its agent, never as a row");
   assert.equal(compare(v, "agent:nope"), null);
   assert.equal(compare(v, "agent:analyst").local, null, "a new item has nothing local to compare");
 });
@@ -364,7 +337,7 @@ test("refresh: a newer snapshot never changes an imported copy, it only shows a 
   const changed = factoryCfg();
   changed.agents[0].command = "claude --model changed";
   const next = importView(imported, snap(tree(changed), { commit: C2 }), ctxOf({ localSouls: { ...ctx.localSouls, analyst: "h" }, localSoulTexts: { ...ctx.localSoulTexts, analyst: SOUL_ANALYST, _herd: HERD } }), {});
-  assert.equal(row(next, "agent:analyst").state, "differs");
+  assert.equal(row(next, "agent:analyst").state, "update");
   assert.equal(JSON.stringify(imported), frozen);
   assert.equal(imported.agents.find((a) => a.id === "analyst").command, "claude --model claude-sonnet-5-5");
   assert.equal(imported.agents.find((a) => a.id === "analyst").origin.commit, C1);
@@ -484,10 +457,10 @@ test("R1-1: a secret-shaped incoming soul is never shown or compared, even when 
   const files = tree();
   files["agents/engineer.md"] += `\nNote: ${GHP}\n`;
   const v = view(localCfg(), snap(files));
-  assert.equal(row(v, "soul:engineer").state, "blocked");
+  assert.equal(row(v, "agent:engineer").state, "blocked", "the agent that uses a blocked soul is blocked");
   assert.ok(!JSON.stringify(v).includes(GHP), "no token in the serialized view");
   for (const k of Object.keys(v.details)) assert.ok(!JSON.stringify(compare(v, k)).includes(GHP), `no token in compare ${k}`);
-  assert.equal(row(v, "agent:engineer").instructions, "", "an agent whose soul is blocked shows no soul text");
+  assert.equal(row(v, "agent:engineer").instructions ?? "", "", "an agent whose soul is blocked shows no soul text");
   assert.equal(v.canImport, false);
 });
 
@@ -506,67 +479,19 @@ const withCrew = () => {
   return c;
 };
 
-test("R1-2: an agent a NEW squad uses stays inspectable when it is a skip: effective local command, extra instructions, soul and shared rules", () => {
-  const v = view(localWithExtras(), snap(tree(withCrew())), ctxWithSouls());
-  const same = row(v, "agent:same");
-  assert.equal(same.state, "skip");
-  assert.equal(same.inUse, true);
-  assert.equal(same.effective.command, "claude --model x");
-  assert.equal(same.effective.extra, "keep me: my own extra instructions");
-  assert.equal(same.effective.soulText, "# Soul: Same (same)\nMY differing soul.\n");
-  assert.equal(same.effective.sharedRules, "local shared rules");
-  assert.equal(same.effective.incomingSoulText, SOUL_SAME, "the incoming soul stays apart");
-  assert.deepEqual(row(v, "squad:crew").uses, ["same", "engineer"]);
-});
-
-test("R1-2: a differing agent used by a new squad shows its kept local extra, soul and rules apart from the incoming ones", () => {
-  const v = view(localWithExtras(), snap(tree(withCrew())), ctxWithSouls());
-  const e = row(v, "agent:engineer");
-  assert.equal(e.state, "differs");
-  assert.equal(e.inUse, true);
-  assert.equal(e.effective.command, "claude --model local");
-  assert.equal(e.effective.extra, "local extra");
-  assert.equal(e.effective.soulText, SOUL_ENGINEER_LOCAL);
-  assert.equal(e.effective.sharedRules, "local shared rules");
-  assert.equal(e.effective.incomingCommand, "claude --model incoming");
-  assert.equal(e.effective.incomingSoulText, SOUL_ENGINEER_IN);
-});
-
-test("R1-2: an agent no new squad uses is not marked in use", () => {
-  const v = view(localWithExtras(), snap(tree(withCrew())), ctxWithSouls());
-  assert.equal(row(v, "agent:analyst").inUse, true, "team (new) uses analyst");
-  assert.equal(row(v, "agent:trap").inUse, false);
-});
-
 // ---- review round 2 (T-MXTQGZLC3XI job 4)
 import { sameConfirmedPlan, sameCatalog, catalogDigest, sameExactFacts } from "./factory-view.js";
 
-test("R2-3: a new agent whose soul is kept locally shows the LOCAL soul text as 'Soul used', with no local agent record", () => {
-  const cfg = { agents: [{ id: "helper", name: "Helper", soul: "helper", command: "claude --model h", version: 1 }], squads: [{ id: "tm", name: "Tm", leader: "helper", members: [], version: 1 }] };
+test("R2-3: a new agent whose soul file exists locally and differs uses yours, and the row says so", () => {
+  const cfg = { agents: [{ id: "helper", name: "Helper", soul: "helper", command: "claude --model h", version: 1 }], squads: [] };
   const files = tree(cfg, { helper: "INCOMING SOUL\n", _herd: HERD });
   const ctx = ctxOf({ localSoulTexts: { helper: "LOCAL SOUL\n", _herd: "local rules" }, localSouls: { helper: soulHash("LOCAL SOUL\n", "local rules") } });
   const v = importView({ agents: [], squads: [] }, snap(files), ctx, {});
-  assert.equal(row(v, "soul:helper").state, "differs");
   const h = row(v, "agent:helper");
-  assert.equal(h.state, "add");
-  assert.equal(h.effective.soulText, "LOCAL SOUL\n");
-  assert.equal(h.effective.sharedRules, "local rules");
-});
-
-test("R2-3: a new soul that this plan adds is what a new agent uses; a soul you chose to skip is used by nobody", () => {
-  const v = view();
-  assert.equal(row(v, "agent:analyst").effective.soulText, SOUL_ANALYST);
-  const skipped = view(localCfg(), snap(tree()), ctxOf(), { "soul:analyst": { action: "skip" } });
-  assert.equal(row(skipped, "agent:analyst").effective.soulText, "");
-});
-
-test("R2-3: every newly added agent has effective detail, also one no squad uses", () => {
-  const v = view();
-  const t = row(v, "agent:trap");
-  assert.equal(t.inUse, false);
-  assert.deepEqual(Object.keys(t.effective).sort(), ["command", "extra", "sharedRules", "soul", "soulText"]);
-  assert.equal(t.effective.command, `touch ${SENTINEL}`);
-  assert.equal(row(v, "agent:long").effective.command, LONG);
+  assert.equal(h.state, "new");
+  assert.ok(h.warnings.some((w) => /helper\.md differs from the factory's; yours is used/.test(w)));
+  const r = confirmImport(v, { agents: [], squads: [] }, snap(files), ctx);
+  assert.equal(r.souls.some((x) => x.name === "helper"), false, "your file is never replaced by an add");
 });
 
 test("R2-1/2: sameConfirmedPlan: equal plans and a created soul that now exists are the same plan; other changes are not", () => {
@@ -579,7 +504,7 @@ test("R2-1/2: sameConfirmedPlan: equal plans and a created soul that now exists 
   // the soul this run wrote now exists locally with the same text: its row reads skip, the plan is still the confirmed one
   const written = ctxOf({ localSoulTexts: { ...ctx.localSoulTexts, analyst: SOUL_ANALYST }, localSouls: { ...ctx.localSouls, analyst: soulHash(SOUL_ANALYST, "") } });
   const after = importView(cfg, s, written, {});
-  assert.equal(row(after, "soul:analyst").state, "skip");
+  assert.equal(after.plan.rows.find((r) => r.key === "soul:analyst").action, "skip");
   assert.equal(sameConfirmedPlan(a, after, ["analyst"]), true);
   assert.equal(sameConfirmedPlan(a, after, []), false, "without having written it, a soul that appeared is a change");
   const edited = ctxOf({ localSoulTexts: { ...ctx.localSoulTexts, analyst: `${SOUL_ANALYST}edited\n` }, localSouls: { ...ctx.localSouls, analyst: "h" } });
@@ -604,21 +529,16 @@ test("R3-3: catalogDigest sees a changed FILE at the same commit and metadata; s
 
 // ---- explicit opt-in overwrite from factory (command/metadata update)
 
-test("overwrite: opting in on a differing agent updates its command from factory, keeps local extra instructions, and never overwrites souls", () => {
+test("update: ticking a differing agent replaces its command AND its instructions file, keeps Extra instructions", () => {
   const cfg = localCfg();
   const ctx = ctxOf();
   const s = snap(tree());
-  const v = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite" }, "soul:engineer": { action: "overwrite" } });
+  const v = importView(cfg, s, ctx, { "agent:engineer": { update: true } });
   const eng = row(v, "agent:engineer");
-  assert.equal(eng.state, "overwrite");
-  assert.equal(eng.stateLabel, "Update from factory");
-  assert.equal(eng.effective.command, "claude --model incoming");
-  assert.equal(eng.effective.previousCommand, "claude --model local");
-  assert.equal(eng.effective.extra, "local extra");
-  assert.equal(row(v, "soul:engineer").state, "differs", "souls are never overwritten");
-  assert.equal(v.counts.newItems, 6);
+  assert.equal(eng.state, "update");
+  assert.deepEqual(eng.changes, ["command", "instructions"]);
   assert.equal(v.counts.updates, 1);
-  assert.equal(v.buttonLabel, "Import 6 new, update 1");
+  assert.equal(v.buttonLabel, "Restore 1, add 4, update 1");
   assert.equal(v.canImport, true);
   const r = confirmImport(v, cfg, s, ctx);
   assert.equal(r.error, undefined);
@@ -628,40 +548,42 @@ test("overwrite: opting in on a differing agent updates its command from factory
   assert.equal(updated.instructions, "local extra", "local extra instructions are preserved");
   assert.equal(updated.version, 2);
   assert.equal(updated.origin.commit, C1);
+  assert.deepEqual(r.souls.find((x) => x.name === "engineer"), { name: "engineer", text: SOUL_ENGINEER_IN, replace: true, expected: SOUL_ENGINEER_LOCAL });
 
-  // When nothing is new (all agents/squads/souls already exist locally) and 1 differing agent is opted in: button says Update 1 item.
+  // Everything else already there: only the update is left, and the button says so.
   const fullLocal = {
     agents: factoryCfg().agents.map((a) => (a.id === "engineer" ? { ...a, command: "claude --model local", instructions: "local extra" } : { ...a, instructions: "" })),
     squads: factoryCfg().squads.map((sq) => ({ ...sq })),
   };
-  const fullSouls = { analyst: SOUL_ANALYST, engineer: SOUL_ENGINEER_IN, same: SOUL_SAME, _herd: HERD };
+  const fullSouls = { analyst: SOUL_ANALYST, engineer: SOUL_ENGINEER_LOCAL, same: SOUL_SAME, _herd: HERD };
   const fullCtx = ctxOf({
     localSoulTexts: fullSouls,
     localSouls: Object.fromEntries(Object.entries(fullSouls).filter(([k]) => k !== "_herd").map(([k, val]) => [k, soulHash(val, HERD)])),
   });
-  const onlyUpdate = importView(fullLocal, s, fullCtx, { "agent:engineer": { action: "overwrite" } });
-  assert.equal(onlyUpdate.counts.newItems, 0);
-  assert.equal(onlyUpdate.counts.updates, 1);
-  assert.equal(onlyUpdate.buttonLabel, "Update 1 item");
+  const onlyUpdate = importView(fullLocal, s, fullCtx, { "agent:engineer": { update: true } });
+  assert.equal(onlyUpdate.buttonLabel, "Update 1");
   assert.equal(onlyUpdate.canImport, true);
+  assert.equal(importView(fullLocal, s, fullCtx, {}).canImport, false, "nothing ticked");
 });
 
-test("overwrite: an agent with an environment file stays held until ackEnv is true, and preserves envLog on confirm", () => {
+test("update: an agent with an environment file shows its acknowledgement in its row until ackEnv is true, and keeps envLog on confirm", () => {
   const cfg = localCfg();
   cfg.agents[0].envLog = ["2026-12-01 set API_KEY"];
   const ctx = ctxOf({ envIds: new Set(["engineer"]) });
   const s = snap(tree());
-  const held = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite" } });
+  const held = importView(cfg, s, ctx, { "agent:engineer": { update: true } });
   const rHeld = row(held, "agent:engineer");
-  assert.equal(rHeld.state, "overwrite");
   assert.equal(rHeld.held, true);
   assert.equal(rHeld.hasEnv, true);
   assert.deepEqual(rHeld.pendingAck, ["env"]);
+  assert.equal(rHeld.acks[0].checked, false);
   assert.equal(held.canImport, false);
+  assert.match(held.footer.reason, /engineer/i);
   assert.ok(confirmImport(held, cfg, s, ctx).error);
 
-  const acked = importView(cfg, s, ctx, { "agent:engineer": { action: "overwrite", ackEnv: true } });
+  const acked = importView(cfg, s, ctx, { "agent:engineer": { update: true, ackEnv: true } });
   assert.equal(row(acked, "agent:engineer").held, false);
+  assert.equal(row(acked, "agent:engineer").acks[0].checked, true);
   assert.equal(acked.canImport, true);
   const res = confirmImport(acked, cfg, s, ctx);
   assert.equal(res.error, undefined);
@@ -670,11 +592,66 @@ test("overwrite: an agent with an environment file stays held until ackEnv is tr
   assert.deepEqual(updated.envLog, ["2026-12-01 set API_KEY"]);
 });
 
+// ---- T-MY1LDH4BY3G: the confirmations that hold the button are listed for the fixed footer
+
+const twoEnvCfg = () => { const c = localCfg(); c.agents[1] = { ...c.agents[1], command: "claude --model other" }; return c; };
+const twoEnvCtx = () => ctxOf({ envIds: new Set(["engineer", "same"]), localSouls: { engineer: soulHash(SOUL_ENGINEER_LOCAL, ""), same: soulHash(SOUL_SAME, "") } });
+const confs = (v) => v.footer.confirmations;
+
+test("confirmations: all ticked with one env agent lists one unticked confirmation naming the agent, with names only", () => {
+  const cfg = localCfg();
+  cfg.agents[0].envLog = ["2026-12-01 set GH_CONFIG_DIR"];
+  const ctx = ctxOf({ envIds: new Set(["engineer"]) });
+  const v = importView(cfg, snap(tree()), ctx, { "agent:engineer": { update: true } });
+  assert.equal(v.canImport, false);
+  assert.equal(confs(v).length, 1);
+  assert.deepEqual({ ...confs(v)[0], label: undefined }, { key: "agent:engineer", name: "Engineer", kind: "env", checked: false, label: undefined });
+  assert.equal(confs(v)[0].label, "Engineer: keep GH_CONFIG_DIR with the new command");
+  assert.match(v.footer.reason, /confirmation above/);
+  assert.ok(v.footer.reason.includes("Engineer"));
+});
+
+test("confirmations: two env agents, one ticked keeps the button off, both ticked turn it on", () => {
+  const cfg = twoEnvCfg(), s = snap(tree()), ctx = twoEnvCtx();
+  const none = importView(cfg, s, ctx, { "agent:engineer": { update: true }, "agent:same": { update: true } });
+  assert.deepEqual(confs(none).map((c) => [c.key, c.checked]), [["agent:engineer", false], ["agent:same", false]]);
+  const one = importView(cfg, s, ctx, { "agent:engineer": { update: true, ackEnv: true }, "agent:same": { update: true } });
+  assert.equal(one.canImport, false);
+  assert.deepEqual(confs(one).map((c) => [c.key, c.checked]), [["agent:engineer", true], ["agent:same", false]]);
+  const both = importView(cfg, s, ctx, { "agent:engineer": { update: true, ackEnv: true }, "agent:same": { update: true, ackEnv: true } });
+  assert.equal(both.canImport, true);
+  assert.deepEqual(confs(both).map((c) => c.checked), [true, true], "ticked ones stay listed so they can be undone");
+});
+
+test("confirmations: a new agent that brings its own soul needs no soul confirmation (the soul kind only arises when the factory has no soul text, which a valid factory file never lacks)", () => {
+  const v = importView(localCfg(), snap(tree()), ctxOf(), {});
+  assert.equal(row(v, "agent:analyst").state, "new");
+  assert.deepEqual(confs(v).filter((c) => c.kind === "soul"), []);
+  assert.equal(v.canImport, true);
+});
+
+test("confirmations: unticking the row removes its confirmation", () => {
+  const cfg = localCfg(), ctx = ctxOf({ envIds: new Set(["engineer"]) });
+  const on = importView(cfg, snap(tree()), ctx, { "agent:engineer": { update: true, ackEnv: true } });
+  assert.equal(confs(on).length, 1);
+  const off = importView(cfg, snap(tree()), ctx, { "agent:engineer": { update: false, ackEnv: true } });
+  assert.deepEqual(confs(off), []);
+});
+
+test("confirmations: a disabled button always has a reason, whatever is ticked", () => {
+  const cfg = twoEnvCfg(), s = snap(tree()), ctx = twoEnvCtx();
+  for (const e of [{}, { update: true }]) for (const f of [{}, { update: true }, { update: true, ackEnv: true }]) {
+    const v = importView(cfg, s, ctx, { "agent:engineer": e, "agent:same": f });
+    if (!v.canImport) assert.ok(v.footer.reason.length > 0);
+    if (v.footer.confirmations.some((c) => !c.checked)) assert.equal(v.canImport, false);
+  }
+});
+
 test("overwrite: changing the factory command after preview makes confirm stale", () => {
   const cfg = localCfg();
   const ctx = ctxOf();
   const s1 = snap(tree());
-  const v = importView(cfg, s1, ctx, { "agent:engineer": { action: "overwrite" } });
+  const v = importView(cfg, s1, ctx, { "agent:engineer": { update: true } });
   const changed = factoryCfg();
   changed.agents[1].command = "claude --model evil";
   const r = confirmImport(v, cfg, snap(tree(changed)), ctx);

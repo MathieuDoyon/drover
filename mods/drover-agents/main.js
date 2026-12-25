@@ -9,7 +9,7 @@ import { bind, isEnabled, whenLoaded, ready as cfgReady } from "./config.js";
 import { gated, sidebarButton } from "./ui.js";
 import { buildSquadsPage, EMPTY_TEXT } from "./squadspage.js";
 import { toChoices as toChoicesOf, allTicked, toggle, lockedAgents, exportView, previewImport, applyImport, settleFacts, soulNames, labelOf } from "./herd-share.js";
-import { importView, confirmImport, prewarmImport, sameConfirmedPlan, sameLocalFacts, sameCatalog, sameExactFacts, compare, squadStatus, barView } from "./factory-view.js";
+import { importView, setAllUpdates, confirmImport, prewarmImport, sameConfirmedPlan, sameLocalFacts, sameCatalog, sameExactFacts, compare, squadStatus, barView } from "./factory-view.js";
 import { parseFactory } from "./factory.js";
 import { sameJson } from "./herd-export.js";
 import { createFactorySettings, DEFAULT_URL } from "./factory-settings.js";
@@ -490,7 +490,7 @@ class Picker {
 
 // ---- Factory import (F6). The dry run, Compare and the bar. Nothing here starts an agent: the only writes are the one Import click
 // (herd-export apply through confirmImport, then the new souls, then the config) and nothing at all for Cancel, Compare and Refresh.
-const PLAN_COLOR = { add: "#7fb2ff", overwrite: "#7fb2ff", differs: "#f5b544", skip: "#8e8e98" };
+const PLAN_COLOR = { add: "#7fb2ff", new: "#7fb2ff", update: "#7fb2ff", "instructions-missing": "#f5b544", "up-to-date": "#8e8e98" };
 const AMBER = "#f5b544";
 const factoryDialog = (p) => openOverlay({ mod: "drover-agents", kind: "dialog", width: 860, height: 620, props: p });
 const same = sameJson;
@@ -532,10 +532,11 @@ async function factoryPlanFor(picks, res, verify = false, yielder) {
 const CHANGED_BASE = "The factory or your agents changed since the preview.";
 const CHANGED = `${CHANGED_BASE} Review the new plan, then click Import again.`;
 const retainedMessage = (n) => `Import did not finish. ${n} new soul files were saved; no agents or squads were added. Review the retained files before retrying.`;
-const para = (t, text, color) => div().text_size(12).text_color(color ?? t.muted).child(text);
+// "Restore 4, add 1, update 2" -> "restored 4, added 1, updated 2"
+const doneText = (label) => label.split(", ").map((p) => p.toLowerCase().replace(/^restore\b/, "restored").replace(/^add\b/, "added").replace(/^update\b/, "updated")).join(", ");
 
 class FactoryImportDialog {
-  constructor() { this.phase = "loading"; this.picks = {}; this.view = null; this.error = null; this.result = null; this.busy = false; this.shown = {}; this.problem = null; }
+  constructor() { this.phase = "loading"; this.picks = {}; this.view = null; this.error = null; this.result = null; this.busy = false; this.shown = {}; this.problem = null; this.open = {}; this.showSource = false; }
   async load(cx) { await this.reload(null, cx); }
   async reload(note, cx) {
     let r;
@@ -547,40 +548,35 @@ class FactoryImportDialog {
     this.error = note;
     this.phase = this.view ? "ready" : "error";
   }
-  // A pick changes the plan and its token: the plan is made again.
+  // A tick changes the plan and its token: the plan is made again.
   applyPicks(next, cx) {
     if (this.busy) return;
     this.picks = next;
     this.busy = true; cx.notify();
     cx.spawn(async (cx) => { try { await this.reload(null, cx); } finally { this.busy = false; cx.notify(); } });
   }
-  pick(key, val, cx) {
-    if (!val) { const { [key]: _x, ...rest } = this.picks; return this.applyPicks(rest, cx); }
-    this.applyPicks({ ...this.picks, [key]: val }, cx);
+  // patch: { restore: true } | { ackEnv: true } ... for one row. A false ack is dropped (an ack is only ever on).
+  pick(key, patch, cx) {
+    const cur = { ...(this.picks[key] ?? {}), ...patch };
+    for (const k of ["ackEnv", "ackSoul"]) if (cur[k] !== true) delete cur[k];
+    this.applyPicks({ ...this.picks, [key]: cur }, cx);
   }
-  updateAllAgents(on, cx) {
-    const next = { ...this.picks };
-    if (on) {
-      for (const r of this.view?.rows ?? []) if (r.kind === "agent" && r.state === "differs") next[r.key] = { action: "overwrite" };
-    } else {
-      for (const k of Object.keys(next)) if (k.startsWith("agent:") && next[k]?.action === "overwrite") delete next[k];
-    }
-    this.applyPicks(next, cx);
-  }
+  updateAll(on, cx) { this.applyPicks(setAllUpdates(this.picks, this.view, on), cx); }
   // The click confirms the plan that was shown. ONE sequence, nothing is ever deleted:
   //   1 GATE FIRST: a stable plan (catalog files and local facts each read twice, equal) that is the confirmed plan (confirmImport token);
-  //   2 create-only soul writes (an existing file is never overwritten);
+  //   2 soul writes: a missing file is created, an existing one is replaced only while it still holds the previewed text (writeSouls guards it);
   //   3 a stable plan again; the second GATE: same catalog content, same herd, the confirmed rows, the local facts as before except the souls written,
   //     and every soul written still holding exactly its text;
   //   4 publish in the same synchronous step as that gate (no await between them).
   // Any refusal or exception after a write keeps the files this run created and says so (the exact message); the next preview sees them as your souls.
+  // A file this run REPLACED gets its previous text back, but only while it still holds what this import wrote; otherwise it is left and named.
   confirm(cx) {
     if (this.busy || !this.view?.canImport) return;
     const reviewed = this.view;
     this.busy = true; this.error = null; cx.notify();
     cx.spawn(async (cx) => {
       const S = factoryServices;
-      let written = [], published = false, refused = false, error = null, note = null;
+      let written = [], replaced = [], published = false, refused = false, error = null, note = null, staleNote = null;
       try {
         const yielder = typeof cx?.sleep === "function" ? () => cx.sleep(0) : undefined;
         const first = await factoryPlanFor(reviewed.picks, undefined, true, yielder);
@@ -592,10 +588,11 @@ class FactoryImportDialog {
           else {
             if (r.souls.length) {
               const w = await S.writeSouls(r.souls);
-              if (w.error) error = w.retained ? retainedMessage(w.retained) : w.error;
-              else written = r.souls.filter((x) => w.created.includes(x.name));
+              if (w.stale) { refused = true; if (w.restored?.length || w.left?.length || w.retained) staleNote = w.error; } // a file changed since the preview: show the new plan, keep what was restored or kept
+              else if (w.error) error = w.restored?.length || w.left?.length ? w.error : w.retained ? retainedMessage(w.retained) : w.error;
+              else { written = r.souls.filter((x) => w.created.includes(x.name)); replaced = Array.isArray(w.replaced) ? w.replaced : []; }
             }
-            if (!error) {
+            if (!error && !refused) {
               const last = await factoryPlanFor(reviewed.picks, undefined, true, yielder);
               const names = written.map((x) => x.name);
               const ok = Boolean(last.view) && same(loadConfig(), first.cfg) && sameCatalog(last.res, first.res)
@@ -604,13 +601,7 @@ class FactoryImportDialog {
               if (ok) {
                 setShared(AGENTS_KEY, r.config);
                 published = true;
-                const added = r.applied.filter((x) => x.action !== "overwrite").length;
-                const updated = r.applied.filter((x) => x.action === "overwrite").length;
-                this.result = updated && added
-                  ? `Imported ${added} new item${added === 1 ? "" : "s"} and updated ${updated} from the factory. Nothing was started.`
-                  : updated
-                    ? `Updated ${updated} item${updated === 1 ? "" : "s"} from the factory. Nothing was started.`
-                    : `Imported ${added} new item${added === 1 ? "" : "s"}. Nothing was started.`;
+                this.result = `Done: ${doneText(reviewed.footer.label)}. Nothing was started.`;
                 this.view = null;
                 this.phase = "done";
               } else refused = true;
@@ -618,8 +609,13 @@ class FactoryImportDialog {
           }
         }
       } catch { error = "The import failed. Review the plan again before retrying."; }
-      if (!published && written.length) { refused = true; error = null; note = retainedMessage(written.length); }
-      else if (refused) note = CHANGED;
+      let back = null;
+      if (!published && replaced.length) {
+        try { back = await S.restoreSouls(replaced); } catch { back = { restored: [], left: replaced.map((x) => x.name), message: `${replaced.map((x) => `${x.name}.md`).join(", ")} could not be put back: check it.` }; }
+      }
+      const created = written.length - replaced.length;
+      if (!published && written.length) { refused = true; error = null; note = `${created > 0 ? retainedMessage(created) : "Import did not finish; no agents or squads were added."}${back?.message ? ` ${back.message}` : ""}`; }
+      else if (refused) note = staleNote ?? CHANGED;
       this.busy = false;
       if (note) await this.reload(note, cx); else if (error) this.error = error;
       cx.notify();
@@ -627,107 +623,89 @@ class FactoryImportDialog {
   }
   more(id) { return [this.shown[id], (_e, cx) => { this.shown[id] = (this.shown[id] ?? CHUNK) + CHUNK; cx.notify(); }]; }
   label(t, text) { return div().pt(4).text_size(11).text_color(t.dim).child(text); }
-  detail(t, u, r) {
-    if (r.state === "blocked") return [div().text_size(12).text_color(t.blocked).child(`✕ ${r.reason}`)];
+  // Details, closed by default: the full command, the full instructions, the squad's people.
+  details(t, r) {
+    const box = (id, text, max) => textBox(t, `${r.key}-${id}`, text === "" || text == null ? "(none)" : text, max, ...this.more(`${r.key}-${id}`));
     const out = [];
-    if (r.kind === "agent" && r.effective) {
-      const e = r.effective, box = (id, text, max) => textBox(t, `${r.key}-${id}`, text === "" ? "(none)" : text, max, ...this.more(`${r.key}-${id}`));
-      if (r.state === "skip") out.push(div().text_size(11.5).text_color(t.dim).child("Identical to yours; a new squad of this plan uses it"));
-      if (r.state === "overwrite") {
-        out.push(this.label(t, "New command (will replace yours)"), box("cmd", e.command, 80));
-        out.push(this.label(t, "Previous command (replaced)"), box("prev-cmd", e.previousCommand, 80));
-        out.push(this.label(t, "Your extra instructions (kept)"), box("extra", e.extra, 100));
-        out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
-        out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
-        if (r.hasEnv) {
-          const envLabel = r.envNames?.length ? ` (${r.envNames.join(", ")})` : "";
-          out.push(u.chip(`ack-env-${r.key}`, `${r.ackEnv ? "☑" : "☐"} Keep existing environment${envLabel} with the new command`, r.ackEnv,
-            (_e, cx) => this.pick(r.key, { ...(this.picks[r.key] ?? { action: "overwrite" }), action: "overwrite", ackEnv: !r.ackEnv }, cx)));
-        }
-        if (r.pendingAck?.includes("soul") || r.ackSoul) {
-          out.push(u.chip(`ack-soul-${r.key}`, `${r.ackSoul ? "☑" : "☐"} Import without soul (only extra instructions apply)`, r.ackSoul,
-            (_e, cx) => this.pick(r.key, { ...(this.picks[r.key] ?? { action: "overwrite" }), action: "overwrite", ackSoul: !r.ackSoul }, cx)));
-        }
-      } else {
-        out.push(this.label(t, r.state === "differs" ? "Your command (kept, used)" : "Command used"), box("cmd", e.command, 80));
-        out.push(this.label(t, "Your extra instructions"), box("extra", e.extra, 100));
-        out.push(this.label(t, `Soul used${e.soul ? ` (${e.soul}; untrusted text)` : ""}`), box("soul", e.soulText, 120));
-        out.push(this.label(t, "Shared rules (_herd)"), box("rules", e.sharedRules, 100));
-        if (e.incomingCommand !== undefined) {
-          out.push(this.label(t, "In the factory: command (not used)"), box("in-cmd", e.incomingCommand, 80));
-          out.push(this.label(t, "In the factory: soul text (not used; untrusted text)"), box("in-soul", e.incomingSoulText, 120));
-        }
-      }
-    } else if (r.kind === "agent") {
-      out.push(this.label(t, "Launch command"), textBox(t, `${r.key}-cmd`, r.command, 80, ...this.more(`${r.key}-cmd`)));
-      if (r.soul) out.push(this.label(t, `Instructions (soul ${r.soul}; untrusted text)`), textBox(t, `${r.key}-ins`, r.instructions || "(none)", 120, ...this.more(`${r.key}-ins`)));
+    if (r.kind === "agent") {
+      out.push(this.label(t, r.localCommand !== undefined && r.localCommand !== r.command ? "Factory command" : "Launch command"), box("cmd", r.command, 80));
+      if (r.localCommand !== undefined && r.localCommand !== r.command) out.push(this.label(t, "Your command"), box("mine-cmd", r.localCommand, 80));
+      if (r.usesLocalInstructions) {
+        out.push(this.label(t, `Instructions in use (${r.soul}.md; yours)`), box("mine-ins", r.localInstructions, 120));
+        out.push(this.label(t, "In the factory (not used; untrusted text)"), box("ins", r.instructions, 120));
+      } else if (r.soul) out.push(this.label(t, `Instructions (${r.soul}.md; untrusted text)`), box("ins", r.instructions, 120));
+      if (!r.usesLocalInstructions && r.localInstructions && r.localInstructions !== r.instructions) out.push(this.label(t, `Your instructions (${r.soul || "file"})`), box("mine-ins", r.localInstructions, 120));
+      if (r.extra) out.push(this.label(t, "Your extra instructions (kept)"), box("extra", r.extra, 100));
+    } else if (r.kind === "rules") {
+      out.push(this.label(t, "Shared rules (untrusted text)"), box("ins", r.instructions, 120));
+      if (r.localInstructions) out.push(this.label(t, "Your shared rules"), box("mine-ins", r.localInstructions, 120));
     } else if (r.kind === "squad") {
       out.push(div().text_size(12).text_color(t.muted).child(`Leader ${r.leader} · members ${r.members.map((m) => `${m.agent}${m.role ? ` (${m.role})` : ""}`).join(", ") || "none"}`));
-      for (const c of r.clashes ?? []) out.push(this.label(t, `${c.agent} clashes with yours: your command is used`), textBox(t, `${r.key}-${c.agent}-mine`, c.localCommand, 60, ...this.more(`${r.key}-${c.agent}-mine`)), this.label(t, "the factory's command (not used)"), textBox(t, `${r.key}-${c.agent}-theirs`, c.incomingCommand, 60, ...this.more(`${r.key}-${c.agent}-theirs`)));
-    } else if (r.kind === "soul") out.push(this.label(t, "Soul text (untrusted text)"), textBox(t, `${r.key}-text`, r.text || "(none)", 120, ...this.more(`${r.key}-text`)));
-    for (const w of r.warnings ?? []) out.push(div().text_size(11.5).text_color(t.dim).child(`⚠ ${w}`));
+      for (const c of r.clashes ?? []) out.push(this.label(t, `${c.agent} clashes with yours: your command is used`), box(`${c.agent}-mine`, c.localCommand, 60), this.label(t, "the factory's command (not used)"), box(`${c.agent}-theirs`, c.incomingCommand, 60));
+    }
     return out;
   }
-  planRow(t, u, r) {
-    const color = r.state === "blocked" ? t.blocked : PLAN_COLOR[r.state];
-    const picked = this.picks[r.key];
-    const compareBtn = u.chip(`compare-${r.key}`, "Compare", false, () => factoryDialog({ factoryCompare: r.key }));
-    const control = r.state === "add" ? u.chip(`skip-${r.key}`, "Skip", false, (_e, cx) => this.pick(r.key, { action: "skip" }, cx))
-      : r.state === "skip" && picked?.action === "skip" ? u.chip(`unskip-${r.key}`, "Add", false, (_e, cx) => this.pick(r.key, null, cx))
-      : r.state === "differs" ? (r.kind === "soul" ? compareBtn : h_flex().gap(6)
-        .child(u.chip(`update-${r.key}`, "Update", false, (_e, cx) => this.pick(r.key, { action: "overwrite" }, cx)))
-        .child(compareBtn))
-      : r.state === "overwrite" ? h_flex().gap(6)
-        .child(u.chip(`keep-${r.key}`, "Keep mine", false, (_e, cx) => this.pick(r.key, null, cx)))
-        .child(compareBtn)
-      : div();
-    return h_flex().id(`row-${r.key}`).gap(10).py(8).items_start().border_b_1().border_color(t.border)
-      .child(div().flex_none().w(150).text_size(12.5).font_semibold().text_color(color).child(r.stateLabel))
-      .child(div().flex_none().w(190).min_w(0).text_size(12.5).child(`${r.kind[0].toUpperCase()}${r.kind.slice(1)} ${r.name || r.id || "?"}`))
-      .child(v_flex().flex_1().min_w(0).gap(3).children(this.detail(t, u, r)))
-      .child(div().flex_none().child(control));
+  partChip(u, r, p) {
+    const locked = p.locked === true;
+    const text = `${p.checked ? "☑" : "☐"} ${p.label}${locked ? ` (brought by ${p.implied.join(", ")})` : ""}`;
+    return u.chip(`part-${r.key}-${p.id}`, text, p.checked, locked ? () => {} : (_e, cx) => this.pick(r.key, { [p.id]: !p.checked }, cx));
   }
-  identicalRow(t, rows) {
-    const n = (k) => rows.filter((r) => r.kind === k).length;
-    const parts = [[n("squad"), "squad"], [n("agent"), "agent"], [n("soul"), "soul"]].filter(([c]) => c).map(([c, k]) => `${c} ${k}${c === 1 ? "" : "s"}`);
-    return h_flex().id("row-identical").gap(10).py(8).items_start()
-      .child(div().flex_none().w(150).text_size(12.5).font_semibold().text_color(PLAN_COLOR.skip).child("Skip"))
-      .child(div().flex_none().w(190).text_size(12.5).child(parts.join(", ")))
-      .child(div().flex_1().text_size(12).text_color(t.dim).child("Identical to yours"));
+  planRow(t, u, r) {
+    const color = r.state === "blocked" ? t.blocked : PLAN_COLOR[r.state] ?? t.muted;
+    const open = this.open[r.key] === true;
+    const lines = [];
+    if (r.state === "blocked") lines.push(div().text_size(12).text_color(t.blocked).child(`✕ ${r.reason}`));
+    if (r.kind === "agent" && r.state === "new") lines.push(div().id(`line-${r.key}`).text_size(11.5).text_color(t.muted).child(r.commandLine));
+    if (r.note) lines.push(div().text_size(11.5).text_color(t.dim).child(r.note));
+    if (r.changes?.length && r.kind !== "squad" && r.state !== "new") lines.push(div().text_size(11.5).text_color(t.muted).child(`Changes: ${r.changes.join(" and ")}`));
+    for (const p of r.parts ?? []) if (!p.checked && p.coveredBy?.length) lines.push(div().text_size(11.5).text_color(t.dim).child(`${p.label}: brought by ${p.coveredBy.join(", ")}`));
+    for (const c of r.comesAlong ?? []) lines.push(div().text_size(11.5).text_color(t.dim).child(`+ ${c}`));
+    if (r.warning) lines.push(div().text_size(11.5).text_color(AMBER).child(`⚠ ${r.warning}`));
+    for (const w of r.warnings ?? []) lines.push(div().text_size(11.5).text_color(t.dim).child(`⚠ ${w}`));
+    if (open) lines.push(...this.details(t, r));
+    const head = h_flex().gap(8).items_center().flex_wrap()
+      .children((r.parts ?? []).map((p) => this.partChip(u, r, p)))
+      .child(div().text_size(12.5).font_semibold().child(r.label ?? `${r.kind === "squad" ? "Squad " : ""}${r.name || r.id || "?"}`))
+      .child(div().text_size(12).font_semibold().text_color(color).child(r.stateLabel));
+    const tools = h_flex().flex_none().gap(6)
+      .children(r.state === "blocked" ? [] : [u.chip(`compare-${r.key}`, "Compare", false, () => factoryDialog({ factoryCompare: r.key })), u.chip(`details-${r.key}`, open ? "Hide details" : "Details", open, (_e, cx) => { this.open[r.key] = !open; cx.notify(); })]);
+    return h_flex().id(`row-${r.key}`).gap(10).py(8).items_start().border_b_1().border_color(t.border)
+      .child(v_flex().flex_1().min_w(0).gap(3).child(head).children(lines))
+      .child(tools);
   }
   render(cx) {
     const t = theme(), u = ui(t), v = this.view;
     if (this.phase === "loading") return u.frame("Import from factory", div().flex_1().text_size(12).text_color(t.dim).child("Reading the factory…"), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))).h_full();
     if (this.phase === "done") return u.frame("Import from factory", div().id("import-body").flex_1().text_size(13).child(this.result), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("close", "Close", false, close))).h_full();
     if (!v) return u.frame("Import from factory", v_flex().id("import-body").flex_1().gap(6).child(div().text_size(13).text_color(t.blocked).child(this.problem ?? "The factory is unavailable")), h_flex().flex_none().pt(14).child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))).h_full();
-    const paras = v.text ? v.text.split("\n\n") : [];
     const badge = this.res?.state === "stale" ? barView({ url: v.url, fetchedAt: this.res.fetchedAt, lastTry: this.res.lastTry, stale: true }, null, {}).staleBadge : null;
-    const staleLine = badge ? ` · ${badge}` : "";
-    const identical = v.rows.filter((r) => r.state === "skip" && !this.picks[r.key] && !r.inUse);
-    const listed = v.rows.filter((r) => !identical.includes(r));
-    const differsAgents = v.rows.filter((r) => r.kind === "agent" && r.state === "differs").length;
-    const overwriteAgents = v.rows.filter((r) => r.kind === "agent" && r.state === "overwrite").length;
-    const bulkRow = differsAgents || overwriteAgents
-      ? [h_flex().id("bulk-agent-updates").gap(8).items_center()
-          .children(differsAgents ? [u.chip("update-all-agents", `Update all differing agents (${differsAgents})`, false, (_e, cx) => this.updateAllAgents(true, cx))] : [])
-          .children(overwriteAgents ? [u.chip("keep-all-agents", "Keep all mine", false, (_e, cx) => this.updateAllAgents(false, cx))] : [])]
+    const top = v_flex().flex_none().gap(3).pb(6)
+      .child(h_flex().gap(8).items_center()
+        .child(div().id("import-header").flex_1().min_w(0).truncate().text_size(12.5).font_semibold().child(`${v.header}${badge ? ` · ${badge}` : ""}`))
+        .child(u.chip("details-source", this.showSource ? "Hide details" : "Details", this.showSource, (_e, cx) => { this.showSource = !this.showSource; cx.notify(); })))
+      .child(div().id("import-safety").text_size(11.5).text_color(t.muted).child(v.safety))
+      .children(this.showSource ? [div().id("import-source").text_size(11.5).text_color(t.dim).child(`Commit ${v.fullCommit} · ${v.url}`)] : []);
+    const bulk = v.updateAll.available
+      ? [h_flex().id("bulk-updates").gap(8).items_center().child(u.chip("update-all", `${v.updateAll.on ? "☑" : "☐"} Update all (${v.updateAll.available})`, v.updateAll.on, (_e, cx) => this.updateAll(!v.updateAll.on, cx)))]
       : [];
-    const body = v_flex().id("import-body").flex_1().min_h(0).overflow_y_scrollbar().gap(8)
-      .child(div().text_size(11.5).text_color(t.dim).child(`${v.source} · dry run, nothing written yet${staleLine}`))
-      .children(paras.slice(0, 3).map((p) => para(t, p)))
-      .children(bulkRow)
-      .child(h_flex().gap(10).pb(4).border_b_1().border_color(t.border).children(["Plan", "Item", "Detail"].map((h, i) => div().flex_none().w(i === 0 ? 150 : i === 1 ? 190 : 120).text_size(11.5).text_color(t.dim).child(h))))
-      .children(listed.map((r) => this.planRow(t, u, r)))
-      .children(identical.length ? [this.identicalRow(t, identical)] : [])
+    const list = v_flex().id("import-body").flex_1().min_h(0).overflow_y_scrollbar().gap(2)
+      .children(bulk)
+      .children(v.rows.map((r) => this.planRow(t, u, r)))
+      .children(v.upToDate ? [div().id("row-up-to-date").py(8).text_size(12).text_color(t.dim).child(v.upToDate.line)] : [])
       .children(v.ok ? [] : v.errors.map((e) => div().text_size(12).text_color(t.blocked).child(e)))
-      .child(v_flex().id("import-warning").gap(5).p(10).rounded(8).border_1().border_color(AMBER).children(paras.slice(3, 5).map((p) => para(t, p, t.foreground))))
-      .children(paras.slice(5).map((p) => para(t, p)))
-      .child(!v.canImport && v.why ? div().id("import-why").text_size(12.5).text_color(AMBER).child(v.why) : div())
       .child(this.error ? div().id("import-note").text_size(12.5).text_color(AMBER).child(this.error) : div());
-    return u.frame("Import from factory", body,
-      h_flex().flex_none().pt(14).gap(8).items_center()
-        .child(div().flex_1()).child(u.button("cancel", "Cancel", false, close))
-        .child(btn(t, u, "import", this.busy ? "Importing…" : v.buttonLabel, true, v.canImport && !this.busy, (_e, cx) => this.confirm(cx)))).h_full();
+    const reason = !v.canImport && v.footer.reason ? v.footer.reason : "";
+    // The confirmations that hold the button live here, in the fixed footer, so they can be ticked without scrolling to a row. Own scroll when there are many.
+    const confs = v.footer.confirmations ?? [];
+    const confirmBox = confs.length
+      ? [v_flex().id("import-confirmations").flex_none().max_h(96).min_h(0).overflow_y_scrollbar().gap(4).pt(8)
+        .children(confs.map((c) => u.chip(`ack-${c.kind}-${c.key}`, `${c.checked ? "☑" : "☐"} ${c.label}`, c.checked, (_e, cx) => this.pick(c.key, { [c.kind === "env" ? "ackEnv" : "ackSoul"]: !c.checked }, cx))))]
+      : [];
+    return u.frame("Import from factory", v_flex().flex_1().min_h(0).gap(2).child(top).child(list).children(confirmBox),
+      h_flex().flex_none().pt(14).gap(10).items_center()
+        .child(div().id("import-why").flex_1().min_w(0).text_size(12.5).text_color(AMBER).child(reason))
+        .child(u.button("cancel", "Cancel", false, close))
+        .child(btn(t, u, "import", this.busy ? "Importing…" : v.footer.label, true, v.canImport && !this.busy, (_e, cx) => this.confirm(cx)))).h_full();
   }
 }
 
@@ -746,9 +724,9 @@ class FactoryCompareDialog {
   side(t, title, id, d) {
     const field = (name, text, max = 100) => [div().pt(6).text_size(11).text_color(t.dim).child(name), textBox(t, `${id}-${name}`, text === "" || text == null ? "(none)" : String(text), max, ...this.more(`${id}-${name}`))];
     const rows = !d ? [div().pt(6).text_size(12).text_color(t.dim).child("Not in your herd")]
-      : this.c.kind === "agent" ? [...field("Name", d.name, 40), ...field("Soul", d.soul, 40), ...field("Command", d.command, 120), ...field("Extra instructions", d.instructions, 120), ...field("Soul text", d.soulText, 220)]
+      : this.c.kind === "agent" ? [...(d.name !== undefined ? [...field("Name", d.name, 40), ...field("Soul", d.soul, 40), ...field("Command", d.command, 120), ...field("Extra instructions (kept)", d.instructions, 120)] : [...field("Soul", d.soul, 40)]), ...field(`Instructions${d.soul ? ` (${d.soul}.md${d.name === undefined ? "; yours, in use" : ""})` : ""}`, d.soulText, 220)]
       : this.c.kind === "squad" ? [...field("Name", d.name, 40), ...field("Leader", d.leader, 40), ...field("Members", (d.members ?? []).map((m) => `${m.agent}${m.role ? ` (${m.role})` : ""}`).join("\n"), 120)]
-      : field("Soul text", d.soulText, 300);
+      : field("Shared rules", d.soulText, 300);
     return v_flex().id(id).flex_1().min_w(0).gap(2).child(div().text_size(12).font_semibold().child(title)).children(rows);
   }
   render() {

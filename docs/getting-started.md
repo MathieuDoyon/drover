@@ -18,7 +18,7 @@ You can **build and host your own squad factory** instead of using the public st
 2. Export them as a factory folder: `drover agents export --factory <dir>`.
 3. Edit `factory.md` so its name and description describe your herd. A factory carries soul texts, not per-agent Extra instructions. The export contains the whole saved herd, including soul texts, and its secret scan is best effort: read every generated file before publishing.
 4. Commit and push the reviewed folder to a github.com or gitlab.com repository, public or private. It can be the repository root or a subfolder.
-5. Point Drover at its URL in the first-run prompt, or later in left nav → `Drover` → **Squads & factory** → **Factory URL** → **Check**. Then open **Squads** → **Review import** and import only after reading the dry run.
+5. Point Drover at its URL in the first-run prompt, or later in left nav → `Drover` → **Squads & factory** → **Factory URL** → **Check**. Then open **Squads** → **Review import** (one row per agent, ticked boxes are what the button will do) and import only after reading the rows; **Details** hold the full commands and the untrusted instructions.
 
 Private repositories use your existing Git credential helper; never put a token in the URL. The folder layout, URL forms and update rules are in [Agents and the herd](agents.md#build-and-host-your-own-squad-factory); a shorter walk-through is in [Share a herd](guides/share-a-herd.md#build-and-host-a-squad-factory).
 

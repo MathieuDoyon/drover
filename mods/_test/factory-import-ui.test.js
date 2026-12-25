@@ -60,10 +60,10 @@ const ctx = () => ({
 });
 const fetched = (files, over = {}) => ({ state: "fresh", commit: C1, fetchedAt: Date.now() - 3 * 60000, lastTry: Date.now() - 3 * 60000, error: null, message: "", files, count: { agents: 4, squads: 3 }, url: "https://github.com/acme/factory", ...over });
 
-let host, sets, opened, closed, current, calls, writes, removed;
+let host, sets, opened, closed, current, calls, writes, removed, restores;
 const S = IO.factoryServices;
 beforeEach(() => {
-  sets = []; removed = []; opened = []; closed = 0; calls = { refresh: [], read: 0 }; writes = [];
+  sets = []; removed = []; restores = []; opened = []; closed = 0; calls = { refresh: [], read: 0 }; writes = [];
   current = fetched(tree());
   const state = new Proxy({ "drover.agents": localCfg(), "drover.projects": [], "drover.runs": [] }, { set(o, k, v) { sets.push(k); o[k] = v; return true; } });
   host = globalThis.__host = { props: {}, state, notified: [], closeCalls: [], home: "/h", appHome: "/app", terminals: [], execCalls: [], closeOverlay() { closed++; }, openOverlay: (o) => opened.push(o), readTextFile: async () => null, exec: async (...a) => { host.execCalls.push(a); return { code: 0, stdout: "" }; }, hc: (...a) => { host.hcCalls = [...(host.hcCalls ?? []), a]; } };
@@ -71,7 +71,8 @@ beforeEach(() => {
   S.refresh = async (_p, o) => { calls.refresh.push(o); return current; };
   S.read = async () => { calls.read++; return current; };
   S.facts = async () => withWrites(ctx());
-  S.writeSouls = async (souls) => { writes.push(souls); return { created: souls.map((x) => x.name) }; };
+  S.writeSouls = async (souls) => { writes.push(souls); return { created: souls.map((x) => x.name), ...(souls.some((x) => x.replace) ? { replaced: souls.filter((x) => x.replace).map((x) => ({ name: x.name, previous: x.expected, text: x.text })) } : {}) }; };
+  S.restoreSouls = async (rep) => { restores.push(rep); return { restored: rep.map((x) => x.name), left: [], message: `Put back the previous text of ${rep.map((x) => `${x.name}.md`).join(", ")}.` }; };
   S.autoAt = 0;
 });
 
@@ -96,39 +97,49 @@ const text = (rec) => rec.texts.join("\n");
 
 // ---- FactoryImport: the four states, the wording, the full commands
 
-test("dialog: add, 'Differs · yours kept', skip and blocked (with the reason) are told apart", async () => {
+test("dialog: new, update available, up to date and blocked are told apart in plain words, one row per agent", async () => {
   const files = tree();
   files["agents/leak.md"] = `---\nschema_version: 1\nid: "leak"\nname: "Leak"\nrole: "Leaky"\ncommand: "claude --token ${GHP}"\nversion: 1\n---\n`;
   current = fetched(files, { count: { agents: 5, squads: 3 } });
   const { v, cx } = await dialog();
   const { root, rec } = draw(v, cx);
   const t = text(rec);
-  for (const id of ["row-agent:analyst", "row-agent:engineer", "row-squad:old", "row-agent:leak"]) assert.ok(findNode(root, id), `${id} is a row`);
-  assert.match(t, /\bAdd\b/);
-  assert.match(t, /Differs · yours kept/);
-  assert.match(t, /Skip/);
+  for (const id of ["row-agent:analyst", "row-agent:engineer", "row-squad:old", "row-agent:leak", "row-rules:_herd"]) assert.ok(findNode(root, id), `${id} is a row`);
+  assert.equal(findNode(root, "row-soul:analyst"), undefined, "no separate soul rows");
+  assert.match(t, /New agent/);
+  assert.match(t, /Update available/);
   assert.match(t, /Blocked/);
-  assert.match(t, /Identical to yours/);
+  assert.match(t, /Shared rules/);
+  assert.match(t, /up to date/);
   assert.match(t, /Looks like a secret in command/);
   assert.ok(!t.includes(GHP), "the secret value is never drawn");
 });
 
-test("dialog: the title, the source line and the section 8 text are shown as written", async () => {
+test("dialog: the title, one header line and one safety line; the full commit only in Details", async () => {
   const { v, cx } = await dialog();
-  const { rec } = draw(v, cx);
-  const t = text(rec);
+  let { root, rec } = draw(v, cx);
+  let t = text(rec);
   assert.ok(t.includes("Import from factory"));
-  assert.ok(t.includes(`github.com/acme/factory/factory · dry run, nothing written yet`));
-  for (const p of v.dialog.view.text.split("\n\n")) assert.ok(t.includes(p), `paragraph shown: ${p.slice(0, 40)}`);
-  assert.ok(t.includes("Drover does not run them in a sandbox and does not audit them."));
-  assert.ok(t.includes(`at ${C1}.`));
-  assert.ok(!/Same as drover agents import/.test(t), "the artboard footer line is replaced by section 8");
+  assert.ok(t.includes(`github.com/acme/factory/factory @ ${C1.slice(0, 7)}`));
+  assert.ok(t.includes(v.dialog.view.safety));
+  assert.ok(t.includes("untrusted text"));
+  assert.ok(!t.includes(C1), "the full commit is in Details");
+  assert.ok(!/Same as drover agents import/.test(t));
+  click(root, "details-source", cx);
+  ({ rec } = draw(v, cx)); t = text(rec);
+  assert.ok(t.includes(C1));
 });
 
-test("dialog: every command in full, a kept command beside the incoming one, long text in a scroll box", async () => {
+test("dialog: a new agent shows its command on one line; Details (closed) hold the full command and both commands of a differing one", async () => {
   const { v, cx } = await dialog();
-  const { root, rec } = draw(v, cx);
-  assert.ok(rec.texts.some((x) => x.includes(LONG) || x === LONG) || rec.texts.join("").includes(LONG), "the long command is drawn whole");
+  let { root, rec } = draw(v, cx);
+  assert.ok(!rec.texts.join("").includes(LONG), "the long command is not drawn while Details are closed");
+  assert.ok(text(rec).includes("claude --model claude-sonnet-5-5"), "the one-line command of a new agent");
+  assert.equal(findNode(root, "agent:long-cmd"), undefined);
+  click(root, "details-agent:long", cx);
+  click(root, "details-agent:engineer", cx);
+  ({ root, rec } = draw(v, cx));
+  assert.ok(rec.texts.join("").includes(LONG), "the long command is drawn whole in Details");
   const t = text(rec);
   assert.ok(t.includes("claude --model local"), "your command");
   assert.ok(t.includes("claude --model incoming"), "the incoming command");
@@ -137,11 +148,11 @@ test("dialog: every command in full, a kept command beside the incoming one, lon
   assert.ok(box.calls.includes("overflow_y_scrollbar") && box.calls.includes("max_h"), "the box scrolls");
 });
 
-test("dialog: the Import button says 'Import N new items' and is enabled for a clean plan", async () => {
+test("dialog: the Import button says what it will do and is enabled for a clean plan", async () => {
   const { v, cx } = await dialog();
   const { rec } = draw(v, cx);
   assert.ok(text(rec).includes(v.dialog.view.buttonLabel));
-  assert.match(v.dialog.view.buttonLabel, /^Import \d+ new items?$/);
+  assert.equal(v.dialog.view.buttonLabel, "Restore 1, add 3");
   assert.equal(v.dialog.view.canImport, true);
 });
 
@@ -182,7 +193,6 @@ test("dialog: Cancel closes and writes nothing", async () => {
 test("dialog: Import writes the new items once; a double click does not duplicate", async () => {
   const { v, cx } = await dialog();
   const { root } = draw(v, cx);
-  const n = v.dialog.view.counts.newItems;
   click(root, "import", cx);
   click(root, "import", cx);
   await until(() => sets.length > 0, "the config was saved");
@@ -194,8 +204,9 @@ test("dialog: Import writes the new items once; a double click does not duplicat
   assert.equal(cfg.agents.find((a) => a.id === "engineer").command, "claude --model local", "yours is kept");
   assert.equal(writes.length, 1, "the souls are written once");
   assert.ok(writes[0].some((s) => s.name === "analyst"));
-  assert.equal(cfg.agents.length + cfg.squads.length, 2 + 3 + (n - writes[0].length), "only eligible new records");
-  assert.ok(text(draw(v, cx).rec).includes("Imported"), "the result is told");
+  assert.equal(cfg.agents.length, 4, "analyst and long are new");
+  assert.equal(cfg.squads.length, 4, "the new squad team");
+  assert.ok(text(draw(v, cx).rec).includes("Done: restored 1, added 3. Nothing was started."), "the result is told");
 });
 
 test("dialog: a refresh between the preview and Import refuses the click and previews again", async () => {
@@ -213,7 +224,7 @@ test("dialog: a refresh between the preview and Import refuses the click and pre
   assert.equal(JSON.stringify(host.state["drover.agents"]), before);
   const rec = draw(v, cx).rec;
   assert.match(text(rec), /changed since the preview/i);
-  assert.ok(text(rec).includes(`at ${C2}.`));
+  assert.ok(text(rec).includes(`@ ${C2.slice(0, 7)}`));
 });
 
 test("dialog: a change to your own herd between the preview and Import is also refused", async () => {
@@ -227,11 +238,10 @@ test("dialog: a change to your own herd between the preview and Import is also r
   assert.ok(!host.state["drover.agents"].agents.some((a) => a.id === "analyst"));
 });
 
-test("dialog: skipping a row changes the plan and the button count", async () => {
+test("dialog: unticking a row changes the plan and the button label", async () => {
   const { v, cx } = await dialog();
-  const n0 = v.dialog.view.counts.newItems;
-  await click(draw(v, cx).root, "skip-agent:long", cx);
-  await until(() => v.dialog.view.counts.newItems === n0 - 1, "one fewer");
+  await click(draw(v, cx).root, "part-agent:long-add", cx);
+  await until(() => v.dialog.view.buttonLabel === "Restore 1, add 2", "one fewer");
   assert.ok(text(draw(v, cx).rec).includes(v.dialog.view.buttonLabel));
 });
 
@@ -453,18 +463,19 @@ test("R1-5: files left behind by a failed write are reported with the exact mess
   assert.deepEqual(sets, []);
 });
 
-test("R1-2 (UI): an agent a new squad uses is listed with its effective detail, not folded into 'Identical to yours'", async () => {
+test("R1-2 (UI): a new squad lists the new agents it brings; their ticks are locked, with the reason", async () => {
   const c = fcfg();
-  c.squads.push({ id: "crew", name: "Crew", leader: "same", members: [{ agent: "same", role: "Lead" }], version: 1 });
+  c.squads.push({ id: "crew", name: "Crew", leader: "long", members: [{ agent: "long", role: "Lead" }], version: 1 });
   current = fetched(tree(c));
-  S.facts = async () => { const x = withWrites(ctx()); x.localSoulTexts._herd = "local shared rules"; return x; };
-  host.state["drover.agents"] = { ...localCfg(), agents: [localCfg().agents[0], { ...localCfg().agents[1], instructions: "keep me: my own extra" }] };
   const { v, cx } = await dialog();
+  await click(draw(v, cx).root, "part-agent:long-add", cx); // unticking is a no-op while the squad needs it
+  await drain();
   const { root, rec } = draw(v, cx);
-  assert.ok(findNode(root, "row-agent:same"), "listed on its own");
   const t = text(rec);
-  assert.ok(t.includes("keep me: my own extra"));
-  assert.ok(t.includes("local shared rules"));
+  assert.ok(t.includes("New agent long and its instructions"), "the squad says what comes along");
+  assert.ok(t.includes("brought by squad crew"), "the agent's tick says why it is locked");
+  assert.equal(v.dialog.view.rows.find((r) => r.key === "agent:long").parts[0].checked, true);
+  assert.ok(findNode(root, "row-agent:long"));
 });
 
 test("R1: the dialog line carries the time the catalog was last checked when it is offline", async () => {
@@ -539,35 +550,31 @@ test("bar: Change in Settings opens drover-config directly on the Squads & facto
   assert.deepEqual(o.props, { tab: "@factory" });
 });
 
-test("dialog: Update on a differing agent replaces its command from factory while keeping local extra instructions, even with 0 new items", async () => {
+test("dialog: Update on a differing agent replaces its command and instructions from factory while keeping local extra instructions, even with 0 new items", async () => {
   const full = fcfg();
   host.state["drover.agents"] = {
     agents: full.agents.map((a) => (a.id === "engineer" ? { ...a, command: "claude --model local", instructions: "local extra" } : { ...a, instructions: "" })),
     squads: full.squads.map((s) => ({ ...s })),
   };
-  const allSouls = { analyst: "# Soul: Analyst (a)\nCareful.\n", engineer: SOUL_ENG_IN, same: "# Soul: Same (s)\nSame.\n", _herd: "# Herd\n" };
-  S.facts = async () => ({
+  const allSouls = { analyst: "# Soul: Analyst (a)\nCareful.\n", engineer: SOUL_ENG_LOCAL, same: "# Soul: Same (s)\nSame.\n", _herd: "# Herd\n" };
+  S.facts = async () => withWrites({
     envIds: new Set(), home: "/home/me", supported: 1,
     localSouls: Object.fromEntries(Object.entries(allSouls).filter(([k]) => k !== "_herd").map(([k, val]) => [k, soulHash(val, allSouls._herd)])),
-    localSoulTexts: allSouls,
+    localSoulTexts: { ...allSouls },
   });
   const { v, cx } = await dialog();
   const initial = draw(v, cx);
-  assert.equal(v.dialog.view.canImport, false, "nothing opted in yet");
-  assert.ok(findNode(initial.root, "update-agent:engineer"));
-  assert.ok(findNode(initial.root, "update-all-agents"));
+  assert.equal(v.dialog.view.canImport, false, "nothing ticked yet");
+  assert.match(text(initial.rec), /Nothing is ticked/, "the reason sits in the footer");
+  assert.ok(findNode(initial.root, "update-all"));
 
-  click(initial.root, "update-agent:engineer", cx);
-  await until(() => v.dialog.view?.canImport === true, "engineer marked for update");
+  click(initial.root, "part-agent:engineer-update", cx);
+  await until(() => v.dialog.view?.canImport === true, "engineer ticked for update");
   const armed = draw(v, cx);
   const t = text(armed.rec);
-  assert.ok(t.includes("Update from factory"));
-  assert.ok(t.includes("New command (will replace yours)"));
-  assert.ok(t.includes("claude --model incoming"));
-  assert.ok(t.includes("Previous command (replaced)"));
-  assert.ok(t.includes("claude --model local"));
-  assert.ok(t.includes("Update 1 item"));
-  assert.ok(findNode(armed.root, "keep-agent:engineer"));
+  assert.ok(t.includes("Update command and instructions"));
+  assert.ok(t.includes("Replaces your edits to engineer.md"));
+  assert.ok(t.includes("Update 1"));
 
   sets.length = 0;
   click(armed.root, "import", cx);
@@ -577,10 +584,11 @@ test("dialog: Update on a differing agent replaces its command from factory whil
   assert.equal(saved.command, "claude --model incoming");
   assert.equal(saved.instructions, "local extra");
   assert.equal(saved.version, 2);
-  assert.ok(text(draw(v, cx).rec).includes("Updated 1 item from the factory. Nothing was started."));
+  assert.deepEqual(writes.at(-1), [{ name: "engineer", text: SOUL_ENG_IN, replace: true, expected: SOUL_ENG_LOCAL }]);
+  assert.ok(text(draw(v, cx).rec).includes("Done: updated 1. Nothing was started."));
 });
 
-test("dialog: Update all differing agents selects all differing agents and enforces env ack before confirming", async () => {
+test("dialog: Update all ticks every update and enforces the env confirmation, shown in the footer, before confirming", async () => {
   const full = fcfg();
   host.state["drover.agents"] = {
     agents: full.agents.map((a) => (a.id === "engineer"
@@ -595,16 +603,20 @@ test("dialog: Update all differing agents selects all differing agents and enfor
     localSoulTexts: allSouls,
   });
   const { v, cx } = await dialog();
-  click(draw(v, cx).root, "update-all-agents", cx);
-  await until(() => v.dialog.view?.rows.filter((r) => r.state === "overwrite").length === 2, "both differing agents selected");
+  click(draw(v, cx).root, "update-all", cx);
+  await until(() => v.dialog.view?.rows.filter((r) => r.parts.some((p) => p.id === "update" && p.checked)).length === 2, "both differing agents ticked");
   assert.equal(v.dialog.view.canImport, false, "held until engineer env ack is ticked");
   sets.length = 0;
   const heldDraw = draw(v, cx);
+  assert.match(text(heldDraw.rec), /Tick the confirmation above for Engineer/, "the reason is in the footer");
+  assert.ok(findNode(findNode(heldDraw.root, "import-confirmations"), "ack-env-agent:engineer"), "the confirmation is in the fixed footer area");
+  assert.equal(findNode(findNode(heldDraw.root, "row-agent:engineer"), "ack-env-agent:engineer"), undefined, "and not repeated in the row");
+  assert.ok(draw(v, cx).rec.texts.some((x) => /^☐ Engineer: keep TOKEN with the new command$/.test(x)), "it names the agent");
   click(heldDraw.root, "import", cx);
   await drain();
   assert.deepEqual(sets, [], "cannot confirm while env ack is missing");
-  assert.ok(findNode(heldDraw.root, "keep-all-agents"));
 
+  assert.ok(v.dialog.view.footer.confirmations.every((c) => !c.checked), "Update all never ticks a confirmation");
   click(heldDraw.root, "ack-env-agent:engineer", cx);
   await until(() => v.dialog.view?.canImport === true, "env ack ticked");
   click(draw(v, cx).root, "import", cx);
@@ -616,4 +628,104 @@ test("dialog: Update all differing agents selects all differing agents and enfor
   assert.equal(eng.instructions, "keep eng");
   assert.deepEqual(eng.envLog, ["2026-12-01 set TOKEN"]);
   assert.equal(same.command, "claude --model x");
+});
+
+// ---- T-MY0X5FGK5CQ: no dead end, and a replace that cannot be completed is put back
+
+test("dialog: whatever is ticked, a disabled Import always has its reason in the footer, next to the button", async () => {
+  const { v, cx } = await dialog();
+  const ids = ["part-rules:_herd-restore", "part-agent:analyst-add", "part-agent:long-add", "part-squad:team-add", "part-agent:engineer-update", "update-all"];
+  for (let i = 0; i < 12; i++) {
+    const { root, rec } = draw(v, cx);
+    const view = v.dialog.view;
+    if (!view.canImport) {
+      assert.ok(view.footer.reason, "a reason");
+      assert.ok(findNode(root, "import-why"), "in the fixed footer");
+      assert.ok(text(rec).includes(view.footer.reason), "drawn");
+    }
+    const n = findNode(root, ids[i % ids.length]);
+    if (n) { await click(root, ids[i % ids.length], cx); await until(() => !v.dialog.busy, "idle"); }
+  }
+  const last = draw(v, cx);
+  assert.ok(v.dialog.view.canImport || text(last.rec).includes(v.dialog.view.footer.reason));
+});
+
+const replaceWrite = () => { S.writeSouls = async (souls) => { writes.push(souls); return { created: souls.map((x) => x.name), replaced: souls.filter((x) => x.replace).map((x) => ({ name: x.name, previous: x.expected, text: x.text })) }; }; };
+
+test("dialog: a failure after a replace puts the previous text back, and says so", async () => {
+  const { v, cx } = await dialog();
+  click(draw(v, cx).root, "part-agent:engineer-update", cx);
+  await until(() => v.dialog.view?.parts !== undefined || v.dialog.view?.rows.some((r) => r.key === "agent:engineer" && r.parts.some((p) => p.id === "update" && p.checked)), "ticked");
+  replaceWrite();
+  const real = S.writeSouls;
+  S.writeSouls = async (souls) => { const r = await real(souls); current = fetched(tree(), { commit: C2 }); return r; }; // the catalog moves while the files are written
+  click(draw(v, cx).root, "import", cx);
+  await until(() => restores.length === 1, "restore called");
+  await until(() => !v.dialog.busy, "idle");
+  assert.deepEqual(restores[0], [{ name: "engineer", previous: SOUL_ENG_LOCAL, text: SOUL_ENG_IN }]);
+  assert.deepEqual(sets, [], "nothing imported");
+  const t = text(draw(v, cx).rec);
+  assert.ok(t.includes("Put back the previous text of engineer.md."), t);
+});
+
+test("dialog: a replaced file that changed since is left alone and named in the message", async () => {
+  S.restoreSouls = async (rep) => { restores.push(rep); return { restored: [], left: rep.map((x) => x.name), message: `${rep.map((x) => `${x.name}.md`).join(", ")} was left as it is (it changed since the import wrote it, or could not be written): check it.` }; };
+  const { v, cx } = await dialog();
+  click(draw(v, cx).root, "part-agent:engineer-update", cx);
+  await until(() => v.dialog.view?.rows.some((r) => r.key === "agent:engineer" && r.parts.some((p) => p.id === "update" && p.checked)), "ticked");
+  replaceWrite();
+  const real = S.writeSouls;
+  S.writeSouls = async (souls) => { const r = await real(souls); current = fetched(tree(), { commit: C2 }); return r; };
+  click(draw(v, cx).root, "import", cx);
+  await until(() => restores.length === 1, "restore called");
+  await until(() => !v.dialog.busy, "idle");
+  assert.deepEqual(sets, []);
+  assert.match(text(draw(v, cx).rec), /engineer\.md was left as it is/);
+});
+
+test("dialog: a file edited after the preview is not replaced: the click is refused and the new plan is shown", async () => {
+  const { v, cx } = await dialog();
+  click(draw(v, cx).root, "part-agent:engineer-update", cx);
+  await until(() => v.dialog.view?.rows.some((r) => r.key === "agent:engineer" && r.parts.some((p) => p.id === "update" && p.checked)), "ticked");
+  S.writeSouls = async (souls) => { writes.push(souls); return { error: "engineer.md changed since the preview, so it was not replaced. Review the new plan.", retained: 0, stale: true }; };
+  click(draw(v, cx).root, "import", cx);
+  await until(() => !v.dialog.busy && writes.length === 1, "refused");
+  await drain();
+  assert.deepEqual(sets, []);
+  assert.deepEqual(restores, []);
+  assert.match(text(draw(v, cx).rec), /changed since the preview/i);
+});
+
+test("Compare: the Shared rules row shows your rules and the factory's, read-only", async () => {
+  S.facts = async () => { const c = withWrites(ctx()); c.localSoulTexts._herd = "# My own rules\n"; return c; };
+  const { v, cx } = await mount({ factoryCompare: "rules:_herd" }, (x) => x.dialog?.phase === "ready");
+  const { root, rec } = draw(v, cx);
+  const t = text(rec);
+  for (const s of ["My own rules", "# Herd", "Shared rules", "Your copy", "In the factory"]) assert.ok(t.includes(s), `shows ${s}`);
+  assert.equal(rec.inputs.length + rec.textareas.length, 0);
+  assert.ok(findNode(root, "close"));
+});
+
+test("Details of a new agent whose instructions file exists locally show the file in use and, apart, the factory's text", async () => {
+  S.facts = async () => { const c = withWrites(ctx()); c.localSoulTexts.analyst = "# Soul: Analyst\nMY LOCAL ANALYST.\n"; c.localSouls.analyst = soulHash(c.localSoulTexts.analyst, ""); return c; };
+  const { v, cx } = await dialog();
+  click(draw(v, cx).root, "details-agent:analyst", cx);
+  const t = text(draw(v, cx).rec);
+  assert.ok(t.includes("MY LOCAL ANALYST."), "the file that will run");
+  assert.ok(t.includes("Careful."), "the factory's text");
+  assert.match(t, /Instructions in use \(analyst\.md; yours\)/);
+  assert.match(t, /In the factory \(not used; untrusted text\)/);
+});
+
+test("a late host refusal shows the new plan and keeps the restored-file message", async () => {
+  const { v, cx } = await dialog();
+  S.writeSouls = async () => ({ error: "engineer.md changed since the preview, so it was not replaced. Review the new plan. Put back the previous text of helper.md.", retained: 0, restored: ["helper"], left: [], stale: true });
+  let loads = 0; const f = S.facts; S.facts = async (...a) => { loads++; return f(...a); };
+  await click(draw(v, cx).root, "import", cx);
+  await until(() => !v.dialog.busy, "idle");
+  assert.ok(loads >= 1, "the plan was loaded again");
+  assert.deepEqual(sets, [], "nothing imported");
+  const t = text(draw(v, cx).rec);
+  assert.ok(t.includes("Put back the previous text of helper.md."), t);
+  assert.ok(v.dialog.view, "the new plan is shown");
 });

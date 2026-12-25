@@ -986,19 +986,50 @@ test("factory: a soul that differs keeps mine, with both texts for Compare; noth
   assert.equal(row(fplan(fac([fAgent("scout", { soul: "scout" })], [], { scout: "scout soul" })), "soul:scout").action, "skip");
 });
 
-test("factory: an installed soul or _herd is never overwritten, whatever the choice says; a missing _herd may be added", () => {
+test("factory: an installed soul or _herd is kept unless the choice is overwrite; a missing _herd may be added", () => {
   const f = fac([fAgent("scout", { soul: "scout" })], [], { scout: "THEIR", _herd: "THEIR RULES" });
-  const p = fplan(f, { "soul:scout": { action: "overwrite" }, "soul:_herd": { action: "overwrite" } });
-  assert.equal(row(p, "soul:scout").action, "keep");
-  assert.equal(row(p, "soul:_herd").action, "keep");
-  assert.equal(row(p, "soul:_herd").existing.text, "rules");
-  assert.deepEqual(apply(cfg0(), p, factsOf()).souls, []);
+  const kept = fplan(f, {});
+  assert.equal(row(kept, "soul:scout").action, "keep");
+  assert.equal(row(kept, "soul:_herd").action, "keep");
+  assert.equal(row(kept, "soul:_herd").existing.text, "rules");
+  assert.deepEqual(apply(cfg0(), kept, factsOf()).souls, []);
   const bare = factsOf({ scout: "scout soul" });
   const q = fplan(f, {}, cfg0(), bare);
   assert.equal(row(q, "soul:_herd").action, "add");
   // a hand-made plan that adds a soul that now exists is refused
   const t = fplan(fac([fAgent("n", { soul: "n" })], [], { n: "x" }));
   assert.ok(apply(cfg0(), t, factsOf({ ...TEXTS(), n: "mine" })).stale || apply(cfg0(), t, factsOf({ ...TEXTS(), n: "mine" })).error);
+});
+
+test("factory: an overwrite choice replaces an existing differing soul or _herd, only with the previewed text as the guard", () => {
+  const f = fac([fAgent("scout", { soul: "scout" })], [], { scout: "THEIR", _herd: "THEIR RULES" });
+  const p = fplan(f, { "soul:scout": { action: "overwrite" }, "soul:_herd": { action: "overwrite" } });
+  assert.equal(row(p, "soul:scout").action, "overwrite");
+  assert.equal(row(p, "soul:_herd").action, "overwrite");
+  assert.equal(row(p, "soul:scout").existing.text, "scout soul");
+  const out = apply(cfg0(), p, factsOf());
+  assert.equal(out.error, undefined, JSON.stringify(out));
+  assert.deepEqual(out.souls, [
+    { name: "_herd", text: "THEIR RULES", replace: true, expected: "rules" },
+    { name: "scout", text: "THEIR", replace: true, expected: "scout soul" },
+  ]);
+  // the file changed after the preview: stale, nothing to write
+  assert.equal(apply(cfg0(), p, factsOf({ ...TEXTS(), scout: "edited since the preview" })).stale, true);
+  assert.equal(apply(cfg0(), p, factsOf({ ...TEXTS(), _herd: "edited rules" })).stale, true);
+  // an identical file is never "overwritten"; a soul with no local text is not replaced by guess
+  const same = fplan(fac([fAgent("scout", { soul: "scout" })], [], { scout: "scout soul" }), { "soul:scout": { action: "overwrite" } });
+  assert.equal(row(same, "soul:scout").action, "skip");
+  const missing = fplan(fac([fAgent("n", { soul: "n" })], [], { n: "x" }), { "soul:n": { action: "overwrite" } });
+  assert.equal(row(missing, "soul:n").action, "add", "a missing file is created, never replaced");
+});
+
+test("factory: a skipped squad whose agent is skipped is not blocked (no dead end); a taken squad still needs its agents", () => {
+  const f = fac([fAgent("fresh")], [fSquad("crew", "fresh", [{ agent: "fresh", role: "x" }])]);
+  const off = fplan(f, { "agent:fresh": { action: "skip" }, "squad:crew": { action: "skip" } });
+  assert.equal(row(off, "squad:crew").action, "skip");
+  assert.equal(off.rows.some((r) => r.action === "blocked"), false);
+  const on = fplan(f, { "agent:fresh": { action: "skip" } });
+  assert.equal(row(on, "squad:crew").action, "blocked");
 });
 
 test("factory: origin {url, commit, version} is stored on each imported agent and squad, and only on those", () => {
@@ -1218,4 +1249,35 @@ test("herd apply refuses a final herd with two Main coordinators", () => {
 test("herd export refuses a non-boolean coordinator marker instead of dropping it", () => {
   const c = { agents: [agent("a", { coordinator: "true" })], squads: [] };
   assert.match(exportHerd(c, expOpts()).error ?? "", /coordinator/i);
+});
+
+// ---- T-MY0X5FGK5CQ fix round 1
+
+test("JSON import: a skipped NEW squad whose agent is skipped stays blocked, exactly as before (the leave-out rule is factory-only)", () => {
+  const f = file([fa("fresh")], [squad("crew", "fresh", [{ agent: "fresh", role: "x" }])]);
+  const p = plan(cfg0(), f, ctxOf(), { "agent:fresh": { action: "skip" }, "squad:crew": { action: "skip" } });
+  assert.equal(row(p, "squad:crew").action, "blocked");
+});
+
+test("factory: an existing differing squad that is not overwritten does not need the incoming agents; an overwrite does", () => {
+  // the factory's `drive` adds a new agent `fresh`; yours uses only wrangler and scout
+  const f = fac([fAgent("fresh")], [fSquad("drive", "wrangler", [{ agent: "scout", role: "Scout" }, { agent: "fresh", role: "x" }])]);
+  const kept = fplan(f, { "agent:fresh": { action: "skip" } });
+  assert.equal(row(kept, "squad:drive").action, "keep");
+  assert.equal(kept.rows.some((r) => r.action === "blocked"), false);
+  assert.equal(apply(cfg0(), kept, factsOf()).config.squads.find((s) => s.id === "drive").members.length, 1, "yours is kept as it is");
+  const over = fplan(f, { "agent:fresh": { action: "skip" }, "squad:drive": { action: "overwrite" } });
+  assert.equal(row(over, "squad:drive").action, "blocked", "taking the squad needs its agents");
+});
+
+test("factory: a soul whose text came from the legacy installed file is replaced through a guarded data copy, and the plan says so", () => {
+  const f = fac([fAgent("scout", { soul: "scout" })], [], { scout: "THEIR", _herd: "rules" });
+  const legacy = { ...factsOf(), legacySouls: ["scout"] };
+  const p = fplan(f, { "soul:scout": { action: "overwrite" } }, cfg0(), legacy);
+  assert.equal(row(p, "soul:scout").existing.legacy, true);
+  const out = apply(cfg0(), p, legacy);
+  assert.deepEqual(out.souls, [{ name: "scout", text: "THEIR", replace: true, expected: "scout soul", legacy: true }]);
+  const plain = fplan(f, { "soul:scout": { action: "overwrite" } });
+  assert.notEqual(p.token, plain.token, "where the text came from is bound by the token");
+  assert.equal(apply(cfg0(), p, factsOf()).stale, true, "a data copy that appeared since is stale");
 });

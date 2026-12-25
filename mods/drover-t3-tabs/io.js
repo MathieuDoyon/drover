@@ -14,7 +14,7 @@ import { LOCAL, createLocalRead, judge, limitsFor, sampleOfRow, reservedWarning 
 import { validate as validateLine, activeFor } from "./runline.js";
 import { WAKE_KEY, reschedule, retryWake, addWake, decide, setStatus, wakeOp } from "./wake.js";
 import { DISMISS_KEY, dismiss, restore, prune, clearFresh, helpMessage } from "./dismiss.js";
-import { INBOX_KEY, pruneMap, applyPatchToMap, settlePatch, snoozePatch, unsettlePatch, markUnreadPatch, SETTLED_LABEL, SNOOZED_LABEL, SEEN_LABEL } from "./inbox.js";
+import { INBOX_KEY, pruneMap, applyPatchToMap, settlePatch, snoozePatch, unsettlePatch, markUnreadPatch, SETTLED_LABEL, SNOOZED_LABEL, SEEN_LABEL, SESSION_LABEL, REVIVE_SESSION_LABEL } from "./inbox.js";
 import { apply as applyKey } from "./keys.js";
 import * as HE from "./herd-export.js";
 import { resolveWorkFolder, moveOffers, parseMove } from "./workfolder.js";
@@ -450,7 +450,7 @@ async function parkConfirmed(address) {
 export const sessionSettle = { tries: 20, ms: 1500 }; // Codex writes its rollout a moment after start: bounded retries
 // The label lets Drover resume and rebind find the session. A missing hc or a failed label never fails a launch, and nothing is logged (no ids in logs).
 async function labelSession(address, id) {
-  try { await hc(["label", address, `revive.session=${id}`]); } catch { /* best effort */ }
+  try { await hc(["label", address, `${SESSION_LABEL}=${id}`]); } catch { /* best effort */ }
 }
 // Rollout files sit in sessions/YYYY/MM/DD (host-local day): yesterday, today and tomorrow in both UTC and local time cover midnight and zone skew.
 function codexDays(now) {
@@ -1383,12 +1383,14 @@ const missingFile = (e) => e?.code === "ENOENT" || e?.code === "ENOTDIR";
 // The text an agent gets for a soul: the data-dir copy when there is one, else a legacy installed mod copy when that file exists
 // (upgraded installs may still carry it), null when neither. A failed data-dir read counts as absent (like soulDirs); an absent mod file is absence too.
 // modRead: how the caller read the installed copy before (the host reader, or the mod fs that throws when absent).
-export async function soulText(name, modRead = (p) => readTextFile(p)) {
+export async function soulText(name, modRead = (p) => readTextFile(p)) { return (await soulTextSource(name, modRead)).text; }
+// The same read with its provenance: { text, legacy } (legacy: the text is the installed mod file because there is no data copy), text null when neither exists.
+export async function soulTextSource(name, modRead = (p) => readTextFile(p)) {
   let mine = null;
   try { mine = await readTextFile(`${DATA_SOULS()}/${name}.md`); } catch (e) { logFailure("soul read", e); } // unreadable counts as absent, as in soulDirs (launch)
-  if (mine != null) return mine;
-  try { return await modRead(`${SOULS()}/${name}.md`); }
-  catch (e) { if (missingFile(e)) return null; throw e; }
+  if (mine != null) return { text: mine, legacy: false };
+  try { const t = await modRead(`${SOULS()}/${name}.md`); return t == null ? { text: null, legacy: false } : { text: t, legacy: true }; }
+  catch (e) { if (missingFile(e)) return { text: null, legacy: false }; throw e; }
 }
 // Where each soul is read from: the data dir (survives a reinstall and is the clean install's only source) when it holds <name>.md;
 // a legacy mod file only when that exact file exists; otherwise the data dir, so a missing mod folder never becomes the launch path.
@@ -1921,9 +1923,10 @@ export function observeEnded(now = Date.now()) {
   return next !== runs;
 }
 
-// #157: a resumed Drover has a new address but keeps its session, and Herdr's revive.session label names it. For each Drover
-// terminal whose address is gone, look the live terminal up by that label; one live match that no run owns takes over the old
+// #157: a resumed Drover has a new address but keeps its session, and the drover.session label (Drover's own; the revive.session label
+// Revive writes is the fallback) names it. For each Drover terminal whose address is gone, look the live terminal up by that label; one live match that no run owns takes over the old
 // address everywhere (its run, every reportTo, every wakeup target). A failed lookup changes nothing and is retried later.
+// The fallback label is asked only when the first gave no usable match (none alive and unowned, or the lookup failed); 2+ usable matches stay ambiguous.
 const rebindLooked = new Map();
 const REBIND_RETRY_MS = 30000, REBIND_MAX = 5;
 async function rebindResumed(alive) {
@@ -1934,13 +1937,35 @@ async function rebindResumed(alive) {
   for (const d of todo) {
     rebindLooked.set(d.address, now);
     try {
-      const r = await hc(["ls", "--label", `revive.session=${d.session}`, "--json"]);
-      if (r.code !== 0) continue;
-      const found = (JSON.parse(r.stdout).terminals ?? []).map((t) => t.address).filter((a) => alive.has(a));
-      const owned = new Set(loadRuns().flatMap((x) => (x.terminals ?? []).map((m) => m.address)));
-      const fresh = found.filter((a) => !owned.has(a));
+      const ownedNow = () => new Set(loadRuns().flatMap((x) => (x.terminals ?? []).map((m) => m.address)));
+      let fresh = [];
+      for (const label of [SESSION_LABEL, REVIVE_SESSION_LABEL]) {
+        let found = [];
+        try {
+          const r = await hc(["ls", "--label", `${label}=${d.session}`, "--json"]);
+          if (r.code === 0) found = (JSON.parse(r.stdout).terminals ?? []).map((t) => t.address).filter((a) => alive.has(a));
+        } catch { /* a failed lookup is no match: try the next label */ }
+        const owned = ownedNow();
+        fresh = found.filter((a) => !owned.has(a));
+        // A drover.session label outlives its session: Revive records the current one on the same terminal. Such a record names another session: not usable.
+        // `hc ls` returns no labels, so read them from `hc get`. A read that fails leaves the whole Drover alone this tick (retried later): never a guess.
+        if (label === SESSION_LABEL && fresh.length) {
+          const kept = [];
+          for (const a of fresh) {
+            const g = await hc(["get", a, "--json"]);
+            if (g.code !== 0) throw new Error("hc get failed");
+            const labels = JSON.parse(g.stdout).labels;
+            if (!labels || typeof labels !== "object") throw new Error("no labels");
+            if (!(labels["revive.agent"] && labels[REVIVE_SESSION_LABEL] !== d.session)) kept.push(a);
+          }
+          fresh = kept;
+        }
+        if (fresh.length) break;
+      }
       if (fresh.length !== 1) continue;
-      const runs = loadRuns(), wakes = loadWakes(), out = rebindDrover(runs, wakes, d.address, fresh[0], coordinatorNow());
+      const runs = loadRuns(), wakes = loadWakes(); // the same snapshot checks ownership and goes to rebindDrover: nothing awaits in between
+      if (runs.some((x) => (x.terminals ?? []).some((m) => m.address === fresh[0]))) continue; // a run took it while the lookup was pending
+      const out = rebindDrover(runs, wakes, d.address, fresh[0], coordinatorNow());
       if (out.runs !== runs) setShared(RUNS_KEY, out.runs);
       if (out.wakes !== wakes) setShared(WAKE_KEY, out.wakes);
     } catch { /* best effort: the next tick retries */ }
@@ -2782,34 +2807,82 @@ async function factoryFacts(cfg, snapshot, opts = {}) {
   const names = new Set(["_herd"]);
   for (const a of cfg.agents) if (a.soul) names.add(a.soul);
   if (parsed?.ok) { for (const k of Object.keys(parsed.souls)) names.add(k); for (const a of parsed.agents) if (a.soul) names.add(a.soul); }
-  const localSoulTexts = {}, texts = {};
+  const localSoulTexts = {}, texts = {}, legacySouls = [];
   for (const n of [...names].filter((x) => SOUL_NAME.test(x))) {
-    let t;
-    try { t = await soulText(n); } catch (e) { logFailure("soul read", e); return { error: "Cannot read the local soul files" }; }
-    if (t != null) texts[n] = t;
+    let r;
+    try { r = await soulTextSource(n); } catch (e) { logFailure("soul read", e); return { error: "Cannot read the local soul files" }; }
+    if (r.text != null) { texts[n] = r.text; if (r.legacy) legacySouls.push(n); }
   }
   const herd = texts._herd ?? "";
   const localSouls = {};
   for (const [n, t] of Object.entries(texts)) { localSoulTexts[n] = t; if (n !== "_herd") localSouls[n] = await HE.soulHashAsync(t, herd, opts.yielder); }
   const envIds = await envIdsFor([...cfg.agents.map((a) => a.id), ...(parsed?.ok ? parsed.agents.map((a) => a.id) : [])]);
-  return { localSouls, localSoulTexts, envIds, home: home(), supported: 1 };
+  return { localSouls, localSoulTexts, envIds, home: home(), supported: 1, legacySouls: legacySouls.sort() };
 }
 
 const soulPath = (name) => `${DATA_SOULS()}/${name}.md`;
-// Create-only: a file that exists is never replaced. Nothing is ever deleted: a failed write KEEPS every file it created and counts them.
-// { created: [names] } | { error, retained } (retained = new soul files that were saved before the failure).
+const soulFile = (name) => `${name}.md`;
+const readSoulFile = async (name) => { const t = await readTextFile(soulPath(name)); return t == null ? null : t; };
+
+// Put back the text a replace overwrote, but only for a file that still holds exactly what this import wrote (the host checks it again at the write).
+// A file the owner edited since, or one that cannot be written, is left as it is and named. Nothing is ever deleted.
+// replaced: [{ name, previous, text }] -> { restored: [names], left: [names], message }
+async function restoreSouls(replaced) {
+  const restored = [], left = [];
+  for (const x of Array.isArray(replaced) ? replaced : []) {
+    try {
+      if ((await readSoulFile(x.name)) !== x.text) { left.push(x.name); continue; }
+      await writeTextFile(soulPath(x.name), x.previous, x.text);
+      restored.push(x.name);
+    } catch (e) { logFailure("soul restore", e); left.push(x.name); }
+  }
+  const names = (l) => l.map(soulFile).join(", ");
+  const message = [restored.length ? `Put back the previous text of ${names(restored)}.` : "", left.length ? `${names(left)} was left as it is (it changed since the import wrote it, or could not be written): check it.` : ""].filter(Boolean).join(" ");
+  return { restored, left, message };
+}
+
+// A missing file is created (create-only). A replace (replace: true, expected: the previewed text) writes only while the file still holds that text,
+// checked for every replace BEFORE any write and again by the host at each write. Nothing is ever deleted: a failed write keeps every file it created and counts them;
+// the replaces done before the failure are put back (restoreSouls rules).
+// { created: [every name written], replaced: [{ name, previous, text }] } | { error, retained, restored, left, stale? }
 async function writeSouls(souls) {
   const list = Array.isArray(souls) ? souls : [];
-  if (!list.every((s) => s && typeof s.name === "string" && SOUL_NAME.test(s.name) && typeof s.text === "string")) return { error: "A soul name is not valid", retained: 0 };
-  const created = [];
+  if (!list.every((s) => s && typeof s.name === "string" && SOUL_NAME.test(s.name) && typeof s.text === "string" && (s.replace !== true || typeof s.expected === "string"))) return { error: "A soul name is not valid", retained: 0 };
+  const created = [], replaced = [];
+  try {
+    for (const s of list) {
+      if (s.replace !== true) continue;
+      // A legacy file (the installed mod copy, no data copy yet) is never written: the update is a create-only data copy, valid while there is still no data copy
+      // and the installed text is the previewed one. Any other file must still hold the previewed text.
+      const ok = s.legacy === true
+        ? (await readSoulFile(s.name)) === null && (await readTextFile(`${SOULS()}/${s.name}.md`).catch(() => null)) === s.expected
+        : (await readSoulFile(s.name)) === s.expected;
+      if (!ok) return { error: `${soulFile(s.name)} changed since the preview, so it was not replaced. Review the new plan.`, retained: 0, stale: true };
+    }
+  } catch (e) {
+    logFailure("soul read", e);
+    return { error: `Could not read the souls (${reasonCode(e)}). No soul file was written.`, retained: 0 };
+  }
+  let current = null; // the file being written: a refusal by the host's own guard is told apart from a failed disk
   try {
     await ensureWorkFolder({ mode: "global", path: DATA_SOULS() });
-    for (const s of list) { await writeTextFile(soulPath(s.name), s.text, null); created.push(s.name); }
+    for (const s of list) {
+      current = s;
+      if (s.replace === true) { await writeTextFile(soulPath(s.name), s.text, s.legacy === true ? null : s.expected); replaced.push({ name: s.name, previous: s.expected, text: s.text }); }
+      else await writeTextFile(soulPath(s.name), s.text, null);
+      created.push(s.name);
+    }
   } catch (e) {
     logFailure("soul write", e);
-    return { error: `Could not write the souls (${reasonCode(e)}).${created.length ? "" : " No soul file was created."}`, retained: created.length };
+    const back = await restoreSouls(replaced);
+    const kept = created.length - back.restored.length;
+    // The host refused the write because the file is no longer what the preview saw (edited, or a data copy appeared): the plan is stale, not the disk failing.
+    let changed = false;
+    if (current) { try { const now = await readSoulFile(current.name); changed = current.replace === true && current.legacy !== true ? now !== current.expected : now !== null; } catch { changed = false; } }
+    if (changed) return { error: `${soulFile(current.name)} changed since the preview, so it was not replaced. Review the new plan.${kept > 0 ? ` ${kept} new soul file${kept === 1 ? " was" : "s were"} already saved and kept.` : ""}${back.message ? ` ${back.message}` : ""}`, retained: kept, restored: back.restored, left: back.left, stale: true };
+    return { error: `Could not write the souls (${reasonCode(e)}).${created.length ? "" : " No soul file was created."}${back.message ? ` ${back.message}` : ""}`, retained: kept, restored: back.restored, left: back.left };
   }
-  return { created };
+  return replaced.length ? { created, replaced } : { created };
 }
 
 export const factoryServices = {
@@ -2833,6 +2906,7 @@ export const factoryServices = {
   },
   facts: factoryFacts,
   writeSouls,
+  restoreSouls,
   autoAt: 0, // when the panel last asked the network on open (the fetch layer also keeps its own 5 minute rule)
 };
 

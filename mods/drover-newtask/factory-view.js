@@ -8,32 +8,24 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const COMMIT = /^[0-9a-f]{7,64}$/;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-// Section 8 of the scope. The square brackets are filled by the code; nothing else in the text is computed.
+// The two lines the dialog shows above the rows. Everything else (commands, instructions) is in Details, closed by default.
 export const WORDING = {
-  template: [
-    "Import a local copy of [N agents] and [M squads] from [host/repository/folder] at [resolved commit].",
-    "Review every launch command and instruction below, including existing agents that these squads use. The list shows the full command, not a short form.",
-    "Items that already exist and differ are kept unchanged. Compare shows the differences.",
-    "Importing runs nothing. A command runs only when you start an agent or squad, and then it runs with your user permissions.",
-    "Agent instructions come from the factory and are untrusted text. Drover does not run them in a sandbox and does not audit them.",
-    "Refreshing the factory never changes the copies you imported. No environment values or secrets are imported.",
-    "Clicking Import confirms this exact plan.",
-  ].join("\n\n"),
+  safety: "Importing runs nothing: a command runs only when an agent starts. Instructions are untrusted text; review them.",
   cancel: "Cancel",
 };
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-export const buttonLabel = (n, updates = 0) => (updates > 0
-  ? (n > 0 ? `Import ${n} new, update ${updates}` : `Update ${plural(updates, "item")}`)
-  : `Import ${plural(n, "new item")}`);
+const cap = (t) => `${t.slice(0, 1).toUpperCase()}${t.slice(1)}`;
+const oneLine = (t, max = 100) => { const x = String(t ?? "").replace(/\s+/g, " ").trim(); return x.length > max ? `${x.slice(0, max - 1)}…` : x; };
 
-export function dialogText({ agents, squads, source, commit }) {
-  return WORDING.template
-    .replace("[N agents]", () => plural(agents, "agent"))
-    .replace("[M squads]", () => plural(squads, "squad"))
-    .replace("[host/repository/folder]", () => source)
-    .replace("[resolved commit]", () => commit);
+// The button says what it will do: "Restore 11, add 1, update 2". With nothing ticked it is a plain "Import" (and disabled, with a reason beside it).
+export function importLabel({ restore = 0, add = 0, update = 0 } = {}) {
+  const parts = [restore > 0 ? `restore ${restore}` : "", add > 0 ? `add ${add}` : "", update > 0 ? `update ${update}` : ""].filter(Boolean);
+  return parts.length ? cap(parts.join(", ")) : "Import";
 }
+
+// The header line: where the factory is and which commit. The full commit stays in view.fullCommit for Details.
+export const headerOf = (source, commit) => `${source} @ ${commit.slice(0, 7)}`;
 
 // host/repository/folder of a factory address, or null when it is not one.
 export function sourceOf(url) {
@@ -42,7 +34,10 @@ export function sourceOf(url) {
   return `${u.host}/${u.repo}${u.folder ? `/${u.folder}` : ""}`;
 }
 
-const STATE = { add: ["add", "Add"], overwrite: ["overwrite", "Update from factory"], keep: ["differs", "Differs · yours kept"], skip: ["skip", "Skip"], blocked: ["blocked", "Blocked"] };
+const STATE_LABEL = { new: "New agent", "instructions-missing": "Instructions missing", update: "Update available", "up-to-date": "Up to date", blocked: "Blocked" };
+const RULES_LABEL = { "instructions-missing": "Rules missing", update: "Update available" };
+const RULES_NOTE = "Rules read by every agent before its own instructions. Not an agent.";
+const FILTERED = new Set(["command-changed", "instructions-changed", "soul-differs"]); // the state and the parts already say these
 
 // Why a row is blocked, in words. A secret-shaped value is never echoed: only the field and the rule name.
 function reasonOf(blocked) {
@@ -54,20 +49,15 @@ function reasonOf(blocked) {
   }).join("; ");
 }
 
-// Choices the person can make in Review import: skip a new item, or explicitly overwrite a differing agent/squad (with required acks).
-// Souls remain add/skip/keep-only and are never overwritten.
+// The person's ticks: { "agent:<id>": { add?, restore?, update?: boolean, ackEnv?, ackSoul?: true }, "squad:<id>": { add?, update? }, "rules:_herd": { restore?, update? } }.
+// A tick the person did not touch is absent and takes its default. Anything else (the old Skip/Update picks, a soul key) is ignored: it can never hold a plan.
 function sanitizePicks(picks) {
   const out = {};
   if (!isObj(picks)) return out;
   for (const k of Object.keys(picks).sort()) {
-    if (!/^(agent|squad|soul):/.test(k) || !isObj(picks[k])) continue;
-    const v = picks[k];
-    if (k.startsWith("soul:")) {
-      if (v.action === "skip") out[k] = { action: "skip" };
-      continue;
-    }
-    const e = {};
-    if (v.action === "skip" || v.action === "overwrite") e.action = v.action;
+    if (!/^(agent|squad):.+|^rules:_herd$/.test(k) || !isObj(picks[k])) continue;
+    const v = picks[k], e = {};
+    for (const p of ["add", "restore", "update"]) if (typeof v[p] === "boolean") e[p] = v[p];
     if (v.ackEnv === true) e.ackEnv = true;
     if (v.ackSoul === true) e.ackSoul = true;
     if (Object.keys(e).length) out[k] = e;
@@ -75,9 +65,11 @@ function sanitizePicks(picks) {
   return out;
 }
 
+const emptyFooter = (reason) => ({ label: importLabel(), reason, confirmations: [] });
 const empty = (extra) => ({
-  ok: false, errors: [], rows: [], counts: { agents: 0, squads: 0, newItems: 0, updates: 0, held: 0, differs: 0, skip: 0, blocked: 0 },
-  buttonLabel: buttonLabel(0), canImport: false, why: "", text: "", token: null, picks: {}, commit: "", url: "", source: "", ...extra,
+  ok: false, errors: [], rows: [], upToDate: null, updateAll: { available: 0, on: false },
+  counts: { agents: 0, squads: 0, newItems: 0, updates: 0, held: 0, differs: 0, skip: 0, blocked: 0 },
+  buttonLabel: importLabel(), footer: emptyFooter(extra?.why ?? ""), canImport: false, why: "", text: "", header: "", safety: WORDING.safety, fullCommit: "", token: null, picks: {}, commit: "", url: "", source: "", ...extra,
 });
 
 const hide = (obj, name, value) => Object.defineProperty(obj, name, { value, enumerable: false });
@@ -153,8 +145,14 @@ export async function prewarmImport(cfg, snapshot, ctx = {}, yielder) {
   return true;
 }
 
+const WRITE_ACTIONS = ["add", "copy", "overwrite"];
+
 // cfg: the local herd. snapshot: { files: {path: text}, commit, url, fetchedAt, stale, error }. ctx: the local facts of herd-export plan.
-// picks: { "agent:<id>": { action: "skip" } }. The result is plain data (plus the hidden plan that confirmImport applies).
+// picks: the person's ticks (see sanitizePicks). The result is plain data (plus the hidden plan that confirmImport applies).
+//
+// One row per agent (its instructions belong to it), one "Shared rules" row for _herd, one row per new or different squad; what is identical collapses into view.upToDate.
+// The ticks compile to the choices of the one planner (herd-export): an agent brings its instructions, a squad brings its missing agents, so no tick can leave a hold
+// that is not on screen. Two passes: the first plan (no choices) tells what differs, the second is the plan the ticks stand for.
 export function importView(cfg, snapshot, ctx = {}, picks = {}) {
   const chosen = sanitizePicks(picks);
   const base = (extra) => empty({ picks: chosen, ...extra });
@@ -172,97 +170,244 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
     return base({ ...meta, why: "The factory is not valid; nothing can be imported", errors });
   }
   const factory = { origin: { url, commit }, agents: parsed.agents, squads: parsed.squads, souls: parsed.souls };
-  const plan = factoryPlan(cfg, factory, ctx, chosen);
-  if (!plan.ok) return base({ ...meta, why: "The plan could not be made", errors: plan.errors.slice() });
+  const plan1 = factoryPlan(cfg, factory, ctx, {});
+  if (!plan1.ok) return base({ ...meta, why: "The plan could not be made", errors: plan1.errors.slice() });
 
-  const details = {};
-  // Soul text is shown only from planner rows that were not blocked: a blocked (secret-shaped) soul never reaches a row, an agent or Compare.
-  const soulTexts = {};
-  for (const r of plan.rows) if (r.kind === "soul" && r.action !== "blocked" && r.item && typeof r.item.text === "string") soulTexts[r.id] = r.item.text;
   const localTexts = isObj(ctx.localSoulTexts) ? ctx.localSoulTexts : {};
-  const textOf = (map, name) => (name && own(map, name) ? map[name] : "");
-  // The soul text a start would read, by the planner's own kept-or-added result: a kept local soul wins over the incoming one (with or without a
-  // local agent record), an added soul is the incoming text, a soul that is not written (skipped, blocked) is nothing; no row = what is local.
-  const soulNow = {};
-  for (const r of plan.rows) if (r.kind === "soul" && r.action !== "blocked") soulNow[r.id] = r.existing ? r.existing.text : r.action === "add" && r.item ? r.item.text : "";
-  const soulUsed = (name) => (!name ? "" : own(soulNow, name) ? soulNow[name] : textOf(localTexts, name));
-  // The agents a NEW squad of this plan uses, whatever their own row says: they stay inspectable.
-  const used = new Set();
-  for (const r of plan.rows) if (r.kind === "squad" && r.action === "add" && r.item) for (const id of [r.item.leader, ...r.item.members.map((m) => m.agent)]) used.add(id);
-  const rows = plan.rows.map((r) => {
-    const [state, stateLabel] = STATE[r.action] ?? ["blocked", "Blocked"];
-    const it = r.item;
-    const row = {
-      key: r.key, kind: r.kind, id: r.id, name: r.name, state, stateLabel,
-      reason: r.action === "blocked" ? reasonOf(r.blocked) : "",
-      warnings: (r.warnings ?? []).map((w) => w.text),
-      pendingAck: Array.isArray(r.pendingAck) ? r.pendingAck.slice() : [],
-      held: Array.isArray(r.pendingAck) && r.pendingAck.length > 0,
-    };
-    if (r.kind === "agent") {
-      row.command = it ? it.command : "";
-      row.instructions = it ? textOf(soulTexts, it.soul) : "";
-      row.soul = it?.soul ?? "";
-      row.inUse = used.has(r.id);
-      row.hasEnv = Boolean(r.hasEnv);
-      row.envNames = Array.isArray(r.envNames) ? r.envNames.slice() : [];
-      row.ackEnv = chosen[r.key]?.ackEnv === true;
-      row.ackSoul = chosen[r.key]?.ackSoul === true;
-      if (r.existing) row.localCommand = r.existing.command;
-      if (it && (row.inUse || state === "differs" || state === "add" || state === "overwrite")) {
-        // What a start would really use: your agent when kept, or the incoming command/soul when added or explicitly updated (preserving your Extra instructions).
-        const mine = r.existing;
-        const takingIncoming = !mine || state === "overwrite";
-        const soulName = takingIncoming ? it.soul ?? "" : mine.soul ?? "";
-        row.effective = {
-          command: takingIncoming ? it.command : mine.command,
-          extra: mine ? mine.instructions ?? "" : "",
-          soul: soulName,
-          soulText: soulUsed(soulName),
-          sharedRules: soulUsed("_herd"),
-          ...(mine && state !== "overwrite" ? { incomingCommand: it.command, incomingSoulText: textOf(soulTexts, it.soul) } : {}),
-          ...(mine && state === "overwrite" ? { previousCommand: mine.command } : {}),
-        };
-      }
-      if (it) {
-        const local = r.existing ? { name: r.existing.name, soul: r.existing.soul ?? "", command: r.existing.command, instructions: r.existing.instructions ?? "", soulText: textOf(localTexts, r.existing.soul), version: r.existing.version } : null;
-        details[r.key] = { key: r.key, kind: "agent", id: r.id, local, incoming: { name: it.name, soul: it.soul ?? "", command: it.command, instructions: "", soulText: textOf(soulTexts, it.soul), version: factory.agents.find((a) => a.id === r.id)?.version ?? 1 } };
-      }
-    } else if (r.kind === "squad") {
-      row.leader = it ? it.leader : "";
-      row.members = it ? it.members.map((m) => ({ agent: m.agent, role: m.role })) : [];
-      if (it && r.action === "add") row.uses = [...new Set([it.leader, ...it.members.map((m) => m.agent)])];
-      if (r.clashes) row.clashes = r.clashes.map((c) => ({ agent: c.agent, localCommand: c.localCommand, incomingCommand: c.incomingCommand }));
-      if (it) {
-        const ex = (cfg.squads ?? []).find((s) => s.id === r.id);
-        details[r.key] = {
-          key: r.key, kind: "squad", id: r.id,
-          local: ex ? { name: ex.name, leader: ex.leader, members: ex.members.map((m) => ({ agent: m.agent, role: m.role })), version: ex.version } : null,
-          incoming: { name: it.name, leader: it.leader, members: row.members },
-        };
-      }
-    } else if (r.kind === "soul") {
-      row.text = it ? it.text : "";
-      if (r.existing) row.localText = r.existing.text;
-      if (it) details[r.key] = { key: r.key, kind: "soul", id: r.id, local: r.existing ? { name: r.id, soulText: r.existing.text } : null, incoming: { name: r.id, soulText: it.text } };
-    }
-    return row;
-  });
+  const textOf = (map, name) => (name && own(map, name) && typeof map[name] === "string" ? map[name] : "");
+  const factorySoul = (name) => (name && own(parsed.souls, name) && typeof parsed.souls[name] === "string" ? parsed.souls[name] : undefined);
+  const tick = (key, part, def) => (typeof chosen[key]?.[part] === "boolean" ? chosen[key][part] : def);
+  const p1 = new Map(plan1.rows.map((r) => [r.key, r]));
+  const localAgent = (id) => (cfg.agents ?? []).find((a) => a.id === id);
+  const localSquad = (id) => (cfg.squads ?? []).find((s) => s.id === id);
+  const fileOf = (name) => `${name}.md`;
+  const legacy = new Set(Array.isArray(ctx.legacySouls) ? ctx.legacySouls : []); // texts read from the installed mod file: an update is a data copy
+  const LEGACY_NOTE = "Your copy is the older installed file; Update saves the new text as your own copy in your data folder and leaves the installed file as it is.";
 
-  const adds = plan.rows.filter((r) => (r.action === "add" || r.action === "copy") && !(r.pendingAck ?? []).length).length;
-  const updates = plan.rows.filter((r) => r.action === "overwrite" && !(r.pendingAck ?? []).length).length;
-  const writes = adds + updates;
-  const counts = {
-    agents: parsed.count.agents, squads: parsed.count.squads, newItems: adds, updates,
-    held: rows.filter((r) => r.held).length, differs: rows.filter((r) => r.state === "differs").length,
-    skip: rows.filter((r) => r.state === "skip").length, blocked: rows.filter((r) => r.state === "blocked").length,
+  // ---- pass 1: what each item is, before any tick
+  const soulBlock = (name) => { const r = name ? p1.get(`soul:${name}`) : null; return r?.action === "blocked" ? r.blocked : null; };
+  const agents = [], squads = [], hard = [];
+  for (const r1 of plan1.rows) {
+    if (r1.kind === "agent") {
+      const ex = r1.id ? localAgent(r1.id) : undefined;
+      const fa = r1.id ? factory.agents.find((a) => a.id === r1.id) : undefined;
+      const orphan = r1.action === "blocked" && !ex && r1.blocked.length > 0 && r1.blocked.every((b) => b.code === "env-orphan"); // clears by leaving the agent out
+      const viaSoul = fa && !ex ? soulBlock(fa.soul) : fa ? soulBlock(fa.soul) : null;
+      if ((r1.action === "blocked" && !orphan) || viaSoul || !fa) { hard.push({ key: r1.key, kind: "agent", id: r1.id, reason: reasonOf(viaSoul ?? r1.blocked) }); continue; }
+      const soulName = fa.soul, soulText = factorySoul(soulName);
+      const soulSt = !soulName || soulText === undefined ? "none" : !own(localTexts, soulName) ? "missing" : localTexts[soulName] === soulText ? "same" : "differs";
+      agents.push({ key: r1.key, id: r1.id, ex, fa, soulName, soulText, soulSt, recordDiff: Boolean(ex) && r1.action === "keep" });
+    } else if (r1.kind === "squad") {
+      const ex = r1.id ? localSquad(r1.id) : undefined;
+      const fs = r1.id ? factory.squads.find((s) => s.id === r1.id) : undefined;
+      const refBlock = r1.action === "blocked" && r1.blocked.every((b) => b.code === "ref-unavailable" || b.code === "ref-missing");
+      if ((r1.action === "blocked" && !refBlock) || !fs) { hard.push({ key: r1.key, kind: "squad", id: r1.id, reason: reasonOf(r1.blocked) }); continue; }
+      squads.push({ key: r1.key, id: r1.id, ex, fs, same: Boolean(ex) && r1.action === "skip", refs: [...new Set([fs.leader, ...fs.members.map((m) => m.agent)])] });
+    }
+  }
+  const rulesText = factorySoul("_herd");
+  const rulesBlock = soulBlock("_herd");
+  let rules = null;
+  if (rulesBlock) hard.push({ key: "rules:_herd", kind: "rules", id: "_herd", reason: reasonOf(rulesBlock) });
+  else if (rulesText !== undefined) rules = { key: "rules:_herd", st: !own(localTexts, "_herd") ? "missing" : localTexts._herd === rulesText ? "same" : "differs" };
+  // a soul file that is not valid and that no agent names has no row of its own to hang on: it still stops the plan, by name of its position
+  const named = new Set(factory.agents.map((a) => a.soul).filter(Boolean));
+  for (const r of plan1.rows) if (r.kind === "soul" && r.action === "blocked" && r.id !== "_herd" && !named.has(r.id)) hard.push({ key: r.key, kind: "file", id: r.id, reason: reasonOf(r.blocked) });
+
+  // ---- the ticks
+  const squadState = (s) => (s.ex ? (s.same ? "same" : "differs") : "new");
+  const squadPart = (s) => { const st = squadState(s); return st === "new" ? "add" : st === "differs" ? "update" : null; };
+  const squadOn = (s) => { const p = squadPart(s); return p ? tick(s.key, p, p === "add") : false; };
+  const impliedBy = new Map(); // new agent id -> squads that need it
+  for (const s of squads) if (squadOn(s)) for (const ref of s.refs) if (agents.some((a) => a.id === ref && !a.ex)) impliedBy.set(ref, [...(impliedBy.get(ref) ?? []), s.id]);
+  const needAdd = new Set(), needOver = new Set(), bringers = {};
+  const bring = (name, how, id) => { (how === "add" ? needAdd : needOver).add(name); (bringers[name] ??= []).push({ id, how }); };
+  for (const a of agents) {
+    if (!a.ex) {
+      const picked = tick(a.key, "add", true), implied = impliedBy.get(a.id) ?? [];
+      a.add = { picked, implied, checked: picked || implied.length > 0 };
+      if (a.add.checked && a.soulSt === "missing") bring(a.soulName, "add", a.id);
+    } else {
+      const hasUpdate = a.recordDiff || a.soulSt === "differs";
+      a.update = hasUpdate ? { picked: tick(a.key, "update", false) } : null;
+      if (a.soulSt === "missing") a.restore = { picked: tick(a.key, "restore", true) };
+      a.restoreOn = Boolean(a.restore?.picked || a.update?.picked);
+      if (a.restoreOn && a.soulSt === "missing") bring(a.soulName, "add", a.id);
+      if (a.update?.picked && a.soulSt === "differs") bring(a.soulName, "over", a.id);
+    }
+  }
+  if (rules) {
+    if (rules.st === "missing") { rules.picked = tick("rules:_herd", "restore", true); if (rules.picked) bring("_herd", "add", "rules"); }
+    else if (rules.st === "differs") { rules.picked = tick("rules:_herd", "update", false); if (rules.picked) bring("_herd", "over", "rules"); }
+  }
+
+  // ---- compile to the planner's choices
+  const choices = {};
+  for (const a of agents) {
+    if (!a.ex) {
+      if (!a.add.checked) choices[a.key] = { action: "skip" };
+      else if (chosen[a.key]?.ackSoul) choices[a.key] = { ackSoul: true };
+    } else if (a.update?.picked && a.recordDiff) {
+      choices[a.key] = { action: "overwrite", ...(chosen[a.key]?.ackEnv ? { ackEnv: true } : {}), ...(chosen[a.key]?.ackSoul ? { ackSoul: true } : {}) };
+    }
+  }
+  for (const s of squads) {
+    const st = squadState(s);
+    if (st === "new" && !squadOn(s)) choices[s.key] = { action: "skip" };
+    else if (st === "differs" && squadOn(s)) choices[s.key] = { action: "overwrite" };
+  }
+  for (const r of plan1.rows) {
+    if (r.kind !== "soul" || r.action === "blocked") continue;
+    if (r.action === "add" && !needAdd.has(r.id) && !needOver.has(r.id)) choices[r.key] = { action: "skip" };
+    else if (r.action === "keep" && needOver.has(r.id)) choices[r.key] = { action: "overwrite" };
+  }
+  const plan = Object.keys(choices).length ? factoryPlan(cfg, factory, ctx, choices) : plan1;
+  if (!plan.ok) return base({ ...meta, why: "The plan could not be made", errors: plan.errors.slice() });
+  const p2 = new Map(plan.rows.map((r) => [r.key, r]));
+
+  // ---- rows
+  const details = {};
+  const cover = (name, how, self) => (bringers[name] ?? []).filter((b) => b.how === how && b.id !== self).map((b) => b.id);
+  const ackList = (r2, key) => {
+    const out = [];
+    const want = (kind) => (r2.pendingAck ?? []).includes(kind);
+    if (want("env") || (r2.action === "overwrite" && r2.hasEnv && chosen[key]?.ackEnv === true)) out.push({ kind: "env", checked: !want("env"), label: `Keep the saved environment${r2.envNames?.length ? ` (${r2.envNames.join(", ")})` : ""} with the new command`, short: `keep ${r2.envNames?.length ? r2.envNames.join(", ") : "its saved environment"} with the new command` });
+    const dropped = (r2.warnings ?? []).some((w) => w.code === "soul-dropped");
+    if (want("soul") || (dropped && WRITE_ACTIONS.includes(r2.action) && chosen[key]?.ackSoul === true)) out.push({ kind: "soul", checked: !want("soul"), label: "Add it without instructions (the factory has none for it)", short: "add it without instructions (the factory has none)" });
+    return out;
   };
-  let why = "";
-  if (snapshot.stale === true) why = "The factory is offline: this is the last copy that was fetched. Refresh before importing.";
-  else if (counts.blocked) why = `${plural(counts.blocked, "row")} blocked: a blocked row stops the whole plan. Fix the factory, then refresh.`;
-  else if (counts.held) why = "Tick the acknowledgement on each held item before confirming.";
-  else if (writes === 0) why = "Nothing new to import.";
-  const canImport = why === "";
+  const warningsOf = (r2) => (r2.warnings ?? []).filter((w) => !FILTERED.has(w.code)).map((w) => w.text);
+  const blockedRow = (h) => ({ key: h.key, kind: h.kind, id: h.id, name: h.id, state: "blocked", stateLabel: STATE_LABEL.blocked, reason: h.reason, parts: [], changes: [], comesAlong: [], warnings: [], acks: [], pendingAck: [], held: false });
+  const groups = { blocked: hard.map(blockedRow), rules: [], fresh: [], missing: [], changed: [], sqNew: [], sqChanged: [] };
+  const upToDate = { agents: [], squads: [], rules: false };
+  const counts = { restore: new Set(), add: 0, update: 0 };
+
+  for (const a of agents) {
+    const r2 = p2.get(a.key);
+    if (!r2) continue;
+    if (r2.action === "blocked") { groups.blocked.push({ ...blockedRow({ key: a.key, kind: "agent", id: a.id, reason: reasonOf(r2.blocked) }), name: a.fa.name }); continue; }
+    const it = r2.item ?? { command: a.fa.command, name: a.fa.name };
+    const sharedWith = a.ex && a.soulName ? (cfg.agents ?? []).filter((x) => x.soul === a.soulName && x.id !== a.id).map((x) => x.id) : [];
+    const changes = a.ex ? [...(a.recordDiff ? ["command"] : []), ...(a.soulSt === "differs" ? ["instructions"] : [])] : [];
+    const state = !a.ex ? "new" : a.soulSt === "missing" ? "instructions-missing" : changes.length ? "update" : "up-to-date";
+    if (state === "up-to-date") { upToDate.agents.push(a.id); continue; }
+    const parts = [], comes = [];
+    const soulFile = a.soulName ? fileOf(a.soulName) : "";
+    if (!a.ex) {
+      parts.push({ id: "add", label: "Add", checked: a.add.checked, picked: a.add.picked, default: true, locked: a.add.implied.length > 0, implied: a.add.implied.map((s) => `squad ${s}`) });
+      if (a.add.implied.length) comes.push(`Needed by squad ${a.add.implied.join(", ")}`);
+      if (a.add.checked) {
+        counts.add++;
+        if (a.soulSt === "missing") comes.push(`Its instructions (${soulFile})`);
+        if (a.soulSt === "differs") { /* planner keeps the local file */ }
+      }
+    } else {
+      if (a.restore) {
+        const on = a.restoreOn;
+        const by = on ? [] : cover(a.soulName, "add", a.id);
+        parts.push({ id: "restore", label: "Restore instructions", checked: on, picked: a.restore.picked, default: true, locked: false, implied: [], coveredBy: by });
+        if (on) { counts.restore.add(a.soulName); if (!a.restore.picked) comes.push(`Its instructions (${soulFile}) come with the update`); }
+        else if (by.length) comes.push(`Its instructions (${soulFile}) come anyway with ${by.join(", ")}`);
+      }
+      if (a.update) {
+        const by = a.update.picked ? [] : a.soulSt === "differs" ? cover(a.soulName, "over", a.id) : [];
+        const what = changes.length === 2 ? "command and instructions" : changes[0] === "instructions" ? "instructions" : "command";
+        parts.push({ id: "update", label: `Update ${what}`, checked: a.update.picked, picked: a.update.picked, default: false, locked: false, implied: [], coveredBy: by });
+        if (a.update.picked) counts.update++;
+        else if (by.length) comes.push(`Its instructions (${soulFile}) are replaced anyway with ${by.join(", ")}`);
+      }
+    }
+    const acks = ackList(r2, a.key);
+    const lost = a.ex && a.soulSt === "differs";
+    const row = {
+      key: a.key, kind: "agent", id: a.id, name: r2.name || a.fa.name, state, stateLabel: STATE_LABEL[state], changes, parts, comesAlong: comes,
+      warnings: warningsOf(r2), acks, pendingAck: Array.isArray(r2.pendingAck) ? r2.pendingAck.slice() : [], held: acks.some((x) => !x.checked),
+      command: it.command, commandLine: oneLine(it.command), soul: a.soulName ?? "", instructions: a.soulText ?? "",
+      sharedWith, hasEnv: Boolean(r2.hasEnv), envNames: Array.isArray(r2.envNames) ? r2.envNames.slice() : [],
+      ...(a.ex ? { localCommand: a.ex.command, extra: a.ex.instructions ?? "", localInstructions: textOf(localTexts, a.ex.soul) } : {}),
+      ...(lost ? { warning: `Replaces your edits to ${soulFile}.${sharedWith.length ? ` Also used by ${sharedWith.join(", ")}.` : ""}${legacy.has(a.soulName) ? ` ${LEGACY_NOTE}` : ""}`, ...(legacy.has(a.soulName) ? { legacyInstructions: true } : {}) } : {}),
+    };
+    if (!a.ex && a.soulSt === "differs") {
+      // The file that will run is yours: it is shown apart from the factory's text (which is not used).
+      row.usesLocalInstructions = true;
+      row.localInstructions = textOf(localTexts, a.soulName);
+      row.warnings.push(`Your ${soulFile} differs from the factory's; yours is used`);
+    }
+    (state === "new" ? groups.fresh : state === "instructions-missing" ? groups.missing : groups.changed).push(row);
+    details[a.key] = {
+      key: a.key, kind: "agent", id: a.id,
+      local: a.ex ? { name: a.ex.name, soul: a.ex.soul ?? "", command: a.ex.command, instructions: a.ex.instructions ?? "", soulText: textOf(localTexts, a.ex.soul), version: a.ex.version }
+        : a.soulSt === "differs" ? { soul: a.soulName, soulText: textOf(localTexts, a.soulName) } : null, // a new agent: only the file that will run
+      incoming: { name: it.name, soul: a.soulName ?? "", command: it.command, instructions: "", soulText: a.soulText ?? "", version: a.fa.version ?? 1 },
+    };
+  }
+
+  if (rules) {
+    const r2 = p2.get("soul:_herd");
+    const state = rules.st === "same" ? "up-to-date" : rules.st === "missing" ? "instructions-missing" : "update";
+    if (state === "up-to-date") upToDate.rules = true;
+    else if (r2) {
+      const partId = rules.st === "missing" ? "restore" : "update";
+      if (rules.picked) (partId === "restore" ? counts.restore.add("_herd") : counts.update++);
+      groups.rules.push({
+        key: "rules:_herd", kind: "rules", id: "_herd", name: "Shared rules", label: "Shared rules", note: RULES_NOTE, state, stateLabel: RULES_LABEL[state], changes: state === "update" ? ["instructions"] : [],
+        parts: [{ id: partId, label: partId === "restore" ? "Restore shared rules" : "Replace shared rules", checked: rules.picked, picked: rules.picked, default: partId === "restore", locked: false, implied: [] }],
+        comesAlong: [], warnings: [], acks: [], pendingAck: [], held: false, instructions: rulesText, localInstructions: textOf(localTexts, "_herd"),
+        ...(state === "update" ? { warning: `Replaces your edits to the shared rules. Every agent reads them (${plural((cfg.agents ?? []).length, "agent")} here).${legacy.has("_herd") ? ` ${LEGACY_NOTE}` : ""}`, ...(legacy.has("_herd") ? { legacyInstructions: true } : {}) } : {}),
+      });
+      details["rules:_herd"] = { key: "rules:_herd", kind: "rules", id: "_herd", local: own(localTexts, "_herd") ? { name: "_herd", soulText: localTexts._herd } : null, incoming: { name: "_herd", soulText: rulesText } };
+    }
+  }
+
+  for (const s of squads) {
+    const r2 = p2.get(s.key);
+    if (!r2) continue;
+    if (r2.action === "blocked") { groups.blocked.push({ ...blockedRow({ key: s.key, kind: "squad", id: s.id, reason: reasonOf(r2.blocked) }), name: s.fs.name }); continue; }
+    const st = squadState(s);
+    if (st === "same") { upToDate.squads.push(s.id); continue; }
+    const it = r2.item ?? { leader: s.fs.leader, members: s.fs.members };
+    const on = squadOn(s), partId = st === "new" ? "add" : "update";
+    if (on) (partId === "add" ? counts.add++ : counts.update++);
+    const bringsAgents = on ? s.refs.filter((id) => agents.some((a) => a.id === id && !a.ex)) : [];
+    const row = {
+      key: s.key, kind: "squad", id: s.id, name: r2.name || s.fs.name, state: st === "new" ? "new" : "update", stateLabel: st === "new" ? "New squad" : "Update available", changes: st === "new" ? [] : ["squad"],
+      parts: [{ id: partId, label: partId === "add" ? "Add" : "Update squad", checked: on, picked: on, default: partId === "add", locked: false, implied: [] }],
+      comesAlong: bringsAgents.map((id) => `New agent ${id} and its instructions`), warnings: warningsOf(r2), acks: [], pendingAck: [], held: false,
+      leader: it.leader, members: it.members.map((m) => ({ agent: m.agent, role: m.role })), uses: s.refs,
+      ...(r2.clashes ? { clashes: r2.clashes.map((c) => ({ agent: c.agent, localCommand: c.localCommand, incomingCommand: c.incomingCommand })) } : {}),
+    };
+    (st === "new" ? groups.sqNew : groups.sqChanged).push(row);
+    const ex = s.ex;
+    details[s.key] = {
+      key: s.key, kind: "squad", id: s.id,
+      local: ex ? { name: ex.name, leader: ex.leader, members: ex.members.map((m) => ({ agent: m.agent, role: m.role })), version: ex.version } : null,
+      incoming: { name: it.name, leader: it.leader, members: row.members },
+    };
+  }
+
+  const rows = [...groups.blocked, ...groups.rules, ...groups.fresh, ...groups.missing, ...groups.changed, ...groups.sqNew, ...groups.sqChanged];
+  const held = rows.filter((r) => r.held), blockedRows = rows.filter((r) => r.state === "blocked");
+  const writes = plan.rows.filter((r) => WRITE_ACTIONS.includes(r.action) && !(r.pendingAck ?? []).length).length;
+  const changed = rows.filter((r) => r.state === "update");
+  const shownNames = (list) => list.slice(0, 3).map((r) => r.name || r.id || "?").join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
+  let reason = "";
+  if (snapshot.stale === true) reason = "The factory is offline: this is the last copy that was fetched. Refresh before importing.";
+  else if (held.length) reason = held.length === 1 ? `Tick the confirmation above for ${shownNames(held)} to continue.` : `Tick the ${held.length} confirmations above (${shownNames(held)}) to continue.`;
+  else if (blockedRows.length) reason = `${plural(blockedRows.length, "row")} blocked (${shownNames(blockedRows)}): a blocked row stops the whole plan. Fix the factory, then refresh.`;
+  else if (writes === 0) reason = rows.length ? "Nothing is ticked: tick at least one row." : "Everything is up to date.";
+  // One checkbox per agent and kind, for the fixed footer: the person ticks it where the button is, not in a row off screen. Never ticked by "Update all".
+  const confirmations = rows.flatMap((r) => (r.acks ?? []).map((a) => ({ key: r.key, name: r.name || r.id || "?", kind: a.kind, checked: a.checked, label: `${r.name || r.id || "?"}: ${a.short ?? a.label}` })));
+  const updRows = rows.filter((r) => r.parts.some((p) => p.id === "update"));
+  const label = importLabel({ restore: counts.restore.size, add: counts.add, update: counts.update });
+  const countsOut = {
+    agents: parsed.count.agents, squads: parsed.count.squads,
+    newItems: rows.filter((r) => r.state === "new" || r.state === "instructions-missing").length, updates: counts.update,
+    held: held.length, differs: changed.length, skip: upToDate.agents.length + upToDate.squads.length + (upToDate.rules ? 1 : 0), blocked: blockedRows.length,
+  };
+  const upLine = [upToDate.agents.length ? plural(upToDate.agents.length, "agent") : "", upToDate.squads.length ? plural(upToDate.squads.length, "squad") : "", upToDate.rules ? "the shared rules" : ""].filter(Boolean);
+  upToDate.line = upLine.length ? `${upLine.join(", ")} up to date` : "";
+  upToDate.count = countsOut.skip;
+
   // Rows carry the full soul texts only so the person can read them. Small plans keep the exact legacy token bytes;
   // a large plan must not hash that display text again. Its content is already bound by plan.token (file, herd, facts
   // and choices), so the large-row component is a compact structural digest of the rows rather than their full text.
@@ -274,14 +419,24 @@ export function importView(cfg, snapshot, ctx = {}, picks = {}) {
   }
   const token = sha256(stableJson({ v: 1, commit, url, plan: plan.token, rows: rowsDigest }));
 
+  const header = headerOf(source, commit);
   const view = {
-    ok: true, errors: [], stale: snapshot.stale === true, rows, counts, buttonLabel: buttonLabel(adds, updates), canImport, why, token, picks: chosen, commit, url, source,
-    text: dialogText({ agents: parsed.count.agents, squads: parsed.count.squads, source, commit }),
-    cancelLabel: WORDING.cancel,
+    ok: true, errors: [], stale: snapshot.stale === true, rows, upToDate: upToDate.count ? upToDate : null,
+    updateAll: { available: updRows.length, on: updRows.length > 0 && updRows.every((r) => r.parts.find((p) => p.id === "update").checked) },
+    counts: countsOut, buttonLabel: label, footer: { label, reason, confirmations }, canImport: reason === "", why: reason, token, picks: chosen, commit, fullCommit: commit, url, source,
+    header, safety: WORDING.safety, text: `${header}\n${WORDING.safety}`, cancelLabel: WORDING.cancel,
   };
   hide(view, "plan", plan);
   hide(view, "details", details);
   return view;
+}
+
+// "Update all": tick every update the view offers (agents, shared rules, squads), or clear those ticks. Other ticks stay as they are.
+export function setAllUpdates(picks, view, on) {
+  const out = {};
+  for (const [k, v] of Object.entries(isObj(picks) ? picks : {})) out[k] = { ...v };
+  for (const r of view?.rows ?? []) if (r.parts?.some((p) => p.id === "update")) out[r.key] = { ...(out[r.key] ?? {}), update: on === true };
+  return out;
 }
 
 // The Import click. The plan is rebuilt from the snapshot and the local facts as they are now; if it is not exactly the one
@@ -359,12 +514,14 @@ export function barView(meta, counts, opts = {}) {
 
 // Is `fresh` (a view rebuilt just now) the plan that `reviewed` confirmed? Same source, same choices, same normalized rows (what would be written).
 // `created`: the soul names this run wrote since the preview: their rows now read "skip" (the file exists), and they count as the add that was confirmed.
+// A soul file the run wrote (created or replaced) now holds the incoming text, so its row reads "skip": it counts as the write that was confirmed.
+const soulWritten = (r, mine) => (r.kind === "soul" && (r.action === "overwrite" || (r.action === "skip" && mine.includes(r.id))) ? "add" : r.action);
 export function sameConfirmedPlan(reviewed, fresh, created = []) {
   if (!isObj(reviewed) || !isObj(fresh) || !reviewed.plan || !fresh.plan || fresh.ok !== true || fresh.stale || fresh.counts.blocked) return false;
   if (created.length === 0 && reviewed.token !== fresh.token) return false;
   const sig = (v, mine) => ({
     commit: v.commit, url: v.url, picks: v.picks,
-    rows: v.plan.rows.map((r) => [r.key, r.kind, r.kind === "soul" && r.action === "skip" && mine.includes(r.id) ? "add" : r.action, r.item ?? null, r.blocked ?? []]),
+    rows: v.plan.rows.map((r) => [r.key, r.kind, soulWritten(r, mine), r.item ?? null, r.blocked ?? []]),
   });
   return sameJson(sig(reviewed, []), sig(fresh, created));
 }

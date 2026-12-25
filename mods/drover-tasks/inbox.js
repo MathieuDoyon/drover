@@ -5,6 +5,9 @@
 //  - card / wake: the same two strings live in a shared map { key: { settled, snoozed } }; turn = the card's change counter (a wake: its time).
 // Settle means "done until new work": the item returns on a HIGHER turn, never by time. Snooze hides it only while it does not need you.
 export const SETTLED_LABEL = "settled", SNOOZED_LABEL = "snoozed", SEEN_LABEL = "herdr.seen";
+// The terminal label that names a Drover-launched session. Drover writes only SESSION_LABEL: the revive.* namespace belongs to the Revive mod,
+// whose dialog breaks on a record it did not write. REVIVE_SESSION_LABEL is read only, as a permanent lookup fallback (Revive labels its own terminals).
+export const SESSION_LABEL = "drover.session", REVIVE_SESSION_LABEL = "revive.session";
 export const INBOX_KEY = "drover.needs.inbox"; // the shared map of the cards, asks and failed wakeups
 export const FIRST = 10, MORE = 25; // the Settled shelf: first 10, then 25 more per step
 const HOUR = 3600000;

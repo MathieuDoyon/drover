@@ -8,7 +8,7 @@
 
 ## Tests
 
-`cd mods && ./install.sh` runs no tests: it copies the shared library, links the mods into your Herdr home and checks them (seconds, not minutes). To run the tests: `node --test mods/_lib/*.test.js mods/_test/*.test.js`. CI runs the same globs. The globs do not recurse into subfolders: that is the whole rule.
+`cd mods && ./install.sh` runs no tests: it copies the shared library, links the mods into your Herdr home and checks them (seconds, not minutes). To run the tests: `node --test mods/_lib/*.test.js mods/_test/*.test.js`. CI runs the same globs. To run the same files as independent shards at once, `scripts/test-parallel.sh [-s shards] [-c concurrency]` (default 2 shards x 2, never more than 8 files at a time; each shard has its own isolated `TMPDIR` and the same leak guard as CI; no test is dropped, CI is unchanged). The globs do not recurse into subfolders: that is the whole rule.
 
 The slow install tests live in `mods/_test/install/` (`install-1..8`, `install-sweep`, `machines-install-1..3`, and the fake remote-machine harness tests `machine-rt` and `machines-fixture-children` with their helpers `machines-install-fixture.js` and `stubs/`): neither CI nor the pre-PR gate runs them. Run them by hand after any change to `mods/install.sh`, the machines install code (`mods/_lib/machines.js` and what it ships), the fake remote-machine harness (`mods/_test/install/machines-install-fixture.js`, `install/stubs/`), or code they run, and before you hand such a change over: `node --test --test-concurrency=4 mods/_test/install/*.test.js`. Put a new slow test in that folder; every other test goes in `mods/_test/`. Use `HERDR_APP_HOME=$(mktemp -d)` (with `mods` and `layouts` inside) to try the installer without touching your real home.
 

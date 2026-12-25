@@ -6,6 +6,7 @@ import { register } from "node:module";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { until, drain } from "./stubs/until.js";
+import { SESSION_LABEL } from "../_lib/inbox.js";
 
 register("./hooks.js", import.meta.url);
 const CFG = { agents: [
@@ -74,7 +75,7 @@ test("Claude leader: argv gets --session-id, the record keeps the same id and th
   assert.equal(lead.session, id);
   assert.equal(lead.kind, "claude");
   assert.equal(lead.cwd, "/r/proj");
-  assert.deepEqual(host.labels.filter((l) => l[1] === lead.address), [["label", lead.address, `revive.session=${id}`]]);
+  assert.deepEqual(host.labels.filter((l) => l[1] === lead.address), [["label", lead.address, `${SESSION_LABEL}=${id}`]]);
   assert.equal(sessionOf(run.id, lead.address), id, "saved in drover.runs");
 });
 
@@ -119,7 +120,7 @@ test("Codex: the prompt holds the marker once; the id is recorded after the roll
   const t = savedRuns()[0].terminals.find((x) => x.address === cx.address);
   assert.equal(t.kind, "codex");
   assert.equal(t.parked, true, "the patch keeps the other fields");
-  assert.deepEqual(host.labels.filter((l) => l[1] === cx.address), [["label", cx.address, `revive.session=${uuidFor(token)}`]]);
+  assert.deepEqual(host.labels.filter((l) => l[1] === cx.address), [["label", cx.address, `${SESSION_LABEL}=${uuidFor(token)}`]]);
 });
 
 test("Codex: grep reads paths only (-l), covers yesterday, today and tomorrow, and the record holds ids and folders only", async () => {
@@ -233,7 +234,7 @@ test("no leak: no notice, and the grep and label calls hold ids only", async () 
   const run = await launch(null, { kind: "squad", id: "s1" }, { folder: "/r" });
   await until(() => sessionOf(run.id, run.terminals.find((t) => t.agent === "cx").address), "found");
   assert.deepEqual(host.notified, []);
-  for (const l of host.labels) assert.match(l[2], /^revive\.session=[0-9a-f-]{36}$/);
+  for (const l of host.labels) assert.match(l[2], /^drover\.session=[0-9a-f-]{36}$/);
 });
 
 test("a failed directory listing is unknown: partial stdout plus a non-absent error never yields a match", async () => {

@@ -7,6 +7,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { until, drain } from "./stubs/until.js";
 import { makeSim, OK, SID } from "./stubs/resume-sim.js";
+import { SESSION_LABEL } from "../_lib/inbox.js";
 
 register("./hooks.js", import.meta.url);
 const FROZEN = "claude --model claude-sonnet-5-5 --permission-mode auto";
@@ -74,11 +75,11 @@ test("happy path: members first, then the leader whose first message holds the e
   for (const t of n.terminals) assert.equal(t.sourceSession, t.session);
 });
 
-test("T-MWMG01KB8MW: every resumed Claude terminal is labeled revive.session=<its session>", async () => {
+test("T-MWMG01KB8MW: every resumed Claude terminal is labeled drover.session=<its session>", async () => {
   const r = await io.resumeSquad("R-OLD");
   assert.equal(r.error, undefined);
   const labels = sim.hc.filter((a) => a[0] === "label");
-  const want = r.run.terminals.map((t) => ["label", t.address, `revive.session=${t.session}`]);
+  const want = r.run.terminals.map((t) => ["label", t.address, `${SESSION_LABEL}=${t.session}`]);
   assert.equal(want.length, 3);
   assert.deepEqual(labels.sort(), want.sort());
 });

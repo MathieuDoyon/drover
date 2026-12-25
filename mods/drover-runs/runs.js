@@ -632,7 +632,7 @@ export function droverTerminal(runs, onScreen, coordinator) {
 }
 
 // A resumed Drover gets a new terminal address (#157). Drover terminals recorded with a session id whose address is not alive,
-// newest run first: the sweep looks each session up by its revive.session label. Pure.
+// newest run first: the sweep looks each session up by its drover.session label (then revive.session). Pure.
 export function staleDrovers(runs, alive, coordinator) {
   const out = [];
   for (const r of [...runs].sort((a, b) => (b.started ?? 0) - (a.started ?? 0)))
